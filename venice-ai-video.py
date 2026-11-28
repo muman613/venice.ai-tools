@@ -79,6 +79,7 @@ DEFAULT_TEXT_VIDEO_MODEL = os.environ.get(
 ).strip()
 VIDEO_RESOLUTION = "1080p"
 VIDEO_ASPECT_RATIO = "16:9"
+WAN_3_ASPECT_RATIOS = ("adaptive", "16:9", "9:16", "1:1", "4:3", "3:4")
 
 SEEDANCE_ENHANCED_R2V_MODEL = (
     "seedance-2-0-enhanced-reference-to-video"
@@ -181,11 +182,41 @@ class VeniceAPIError(RuntimeError):
         self.url = url
         self.body = body
 
+        missing = self.missing_queue_fields() if url == VIDEO_QUEUE_URL else []
+        summary = (
+            "Required video parameters missing from the request: "
+            + ", ".join(missing)
+            + "\n\n"
+            if missing else ""
+        )
         super().__init__(
             f"Venice API returned HTTP {status_code} for:\n"
             f"{url}\n\n"
+            f"{summary}"
             f"{body or '<empty response>'}"
         )
+
+    def missing_queue_fields(self):
+        """Read missing parameter paths from Venice's validation response."""
+        try:
+            data = json.loads(self.body)
+        except (TypeError, ValueError):
+            return []
+
+        issues = data.get("issues") if isinstance(data, dict) else None
+        if not isinstance(issues, list):
+            return []
+
+        fields = []
+        for issue in issues:
+            if not isinstance(issue, dict) or issue.get("message") != "Required":
+                continue
+            path = issue.get("path")
+            if isinstance(path, list) and path:
+                field = ".".join(str(part) for part in path)
+                if field not in fields:
+                    fields.append(field)
+        return fields
 
 
 class GenerationCancelled(RuntimeError):
@@ -545,6 +576,9 @@ def fallback_reference_image_limit(model_id):
 def fallback_video_aspect_ratios(model_id):
     """Return conservative aspect ratios for a manually entered model ID."""
     model_id_lower = model_id.lower()
+
+    if model_id_lower.startswith("wan-3"):
+        return WAN_3_ASPECT_RATIOS
 
     if "seedance" in model_id_lower:
         return (
@@ -947,7 +981,7 @@ class VeniceVideoWorker(QObject):
         if self.video_resolution:
             payload["resolution"] = self.video_resolution
 
-        if not self.is_image_to_video and self.video_aspect_ratio:
+        if self.video_aspect_ratio:
             payload["aspect_ratio"] = self.video_aspect_ratio
 
         return payload
@@ -1920,7 +1954,7 @@ Original video concept:
 
         if self.is_image_to_video:
             payload["image_url"] = source_data_url
-        elif self.video_aspect_ratio:
+        if self.video_aspect_ratio:
             payload["aspect_ratio"] = self.video_aspect_ratio
 
         if reference_data_urls:
@@ -3466,7 +3500,11 @@ class VideoWindow(QMainWindow):
             preferred=is_preferred_video_model_id(model_id_lower),
             durations=fallback_video_durations(model_id),
             resolutions=fallback_video_resolutions(model_id),
-            aspect_ratios=fallback_video_aspect_ratios(model_id),
+            aspect_ratios=(
+                fallback_video_aspect_ratios(model_id)
+                if self.selected_generation_mode() == TEXT_TO_VIDEO_MODE
+                else ()
+            ),
             max_reference_images=fallback_reference_image_limit(model_id),
         )
 
@@ -3529,26 +3567,6 @@ class VideoWindow(QMainWindow):
             video_option.resolutions,
             VIDEO_RESOLUTION,
         )
-        video_aspect_ratio = self.choose_preferred_value(
-            video_option.aspect_ratios,
-            VIDEO_ASPECT_RATIO,
-        )
-
-        if (
-            generation_mode == TEXT_TO_VIDEO_MODE
-            and video_option.aspect_ratios
-            and not video_aspect_ratio
-        ):
-            QMessageBox.warning(
-                self,
-                "Unsupported aspect ratio",
-                (
-                    "The selected text-to-video model does not support "
-                    f"{VIDEO_ASPECT_RATIO}."
-                ),
-            )
-            return
-
         if (
             video_option.resolutions
             and not video_resolution
@@ -3674,6 +3692,39 @@ class VideoWindow(QMainWindow):
             )
             return
 
+        aspect_ratios = video_option.aspect_ratios
+        is_wan_3_image_to_video = (
+            generation_mode == IMAGE_TO_VIDEO_MODE
+            and video_model.lower().startswith("wan-3")
+        )
+        if is_wan_3_image_to_video:
+            aspect_ratios = tuple(
+                ratio for ratio in aspect_ratios
+                if ratio in WAN_3_ASPECT_RATIOS
+            ) or WAN_3_ASPECT_RATIOS
+
+        video_aspect_ratio = None
+        if aspect_ratios:
+            preferred = (
+                "adaptive" if is_wan_3_image_to_video else VIDEO_ASPECT_RATIO
+            )
+            default_ratio = self.choose_preferred_value(aspect_ratios, preferred)
+            if generation_mode == IMAGE_TO_VIDEO_MODE and not is_wan_3_image_to_video:
+                aspect_ratios = ("Use model default", *aspect_ratios)
+                default_ratio = aspect_ratios[0]
+            video_aspect_ratio, accepted = QInputDialog.getItem(
+                self,
+                "Aspect ratio",
+                "Choose the output aspect ratio:",
+                aspect_ratios,
+                aspect_ratios.index(default_ratio),
+                editable=False,
+            )
+            if not accepted:
+                return
+            if video_aspect_ratio == "Use model default":
+                video_aspect_ratio = None
+
         output_path = Path(output_file)
 
         if output_path.suffix.lower() != ".mp4":
@@ -3720,7 +3771,7 @@ class VideoWindow(QMainWindow):
         self.append_log(
             f"Mode: {generation_mode}"
         )
-        if generation_mode == TEXT_TO_VIDEO_MODE:
+        if video_aspect_ratio or generation_mode == TEXT_TO_VIDEO_MODE:
             self.append_log(
                 "Aspect ratio: "
                 + (video_aspect_ratio or "model default")

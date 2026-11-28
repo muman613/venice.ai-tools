@@ -196,7 +196,14 @@ def transcribe_words(vocal_path, model_name="small", cancel_event=None):
             "faster-whisper is not installed. Install it with: pip install faster-whisper"
         ) from exc
     model = WhisperModel(model_name, device="auto", compute_type="int8")
-    segments, _info = model.transcribe(str(vocal_path), word_timestamps=True)
+    # Singing can score lower than speech in the voice activity detector.
+    segments, _info = model.transcribe(
+        str(vocal_path),
+        word_timestamps=True,
+        vad_filter=True,
+        vad_parameters={"threshold": 0.25, "min_silence_duration_ms": 900},
+        condition_on_previous_text=False,
+    )
     words = []
     for segment in segments:
         if _cancelled(cancel_event):
@@ -218,9 +225,8 @@ def lyric_lines(text):
 def align_lyrics_to_words(lyrics, words):
     """Map authoritative lyric lines onto ordered speech-to-text word timestamps.
 
-    The transcript supplies timing only. Tokens are assigned in proportion to the
-    authoritative line word counts, which keeps repeated/misrecognized sung text
-    from replacing the user's lyrics.
+    Recognized words anchor the timing. Interpolate through transcription errors
+    while keeping the supplied lyric text.
     """
     lines = lyric_lines(lyrics)
     words = list(words)
@@ -233,14 +239,19 @@ def align_lyrics_to_words(lyrics, words):
             "Speech-to-text returned fewer timestamped words than lyric lines; "
             "combine short lyric lines or edit an SRT manually."
         )
-    weights = [max(1, len(re.findall(r"\S+", line))) for line in lines]
-    total_weight = sum(weights)
+    line_tokens = [
+        [token for token in map(_alignment_token, line.split()) if token] or [""]
+        for line in lines
+    ]
+    lyric_tokens = [token for tokens in line_tokens for token in tokens]
+    transcript_tokens = [_alignment_token(word.text) for word in words]
+    transcript_positions = _align_tokens(lyric_tokens, transcript_tokens)
     total_words = len(words)
     boundaries = [0]
     cumulative = 0
-    for weight in weights[:-1]:
-        cumulative += weight
-        target = round(total_words * cumulative / total_weight)
+    for tokens in line_tokens[:-1]:
+        cumulative += len(tokens)
+        target = transcript_positions[cumulative]
         minimum = boundaries[-1] + 1
         remaining_lines = len(lines) - len(boundaries)
         maximum = total_words - remaining_lines
@@ -248,13 +259,60 @@ def align_lyrics_to_words(lyrics, words):
     boundaries.append(total_words)
 
     cues = []
+    cumulative = 0
     for index, line in enumerate(lines):
+        cumulative += len(line_tokens[index])
         start_index = min(boundaries[index], total_words - 1)
-        end_index = max(start_index, min(boundaries[index + 1] - 1, total_words - 1))
+        end_index = max(
+            start_index,
+            min(boundaries[index + 1] - 1, transcript_positions[cumulative - 1]),
+        )
         start = words[start_index].start
         end = max(words[end_index].end, start + 0.2)
         cues.append(SubtitleCue(start, end, line))
-    return cues
+    return _resolve_generated_cue_overlaps(cues)
+
+
+def _alignment_token(text):
+    return re.sub(r"[^\w]", "", text.casefold())
+
+
+def _align_tokens(lyrics, transcript):
+    """Find a minimum-cost alignment across the entire track, including repeats."""
+    diagonal, skip_word, skip_lyric = range(3)
+    previous = list(range(len(transcript) + 1))
+    directions = []
+    for lyric_index, lyric in enumerate(lyrics, 1):
+        current = [lyric_index]
+        row = bytearray([skip_lyric])
+        for word_index, word in enumerate(transcript, 1):
+            match = previous[word_index - 1] + (0 if lyric and lyric == word else 1)
+            insert = current[-1] + 1
+            delete = previous[word_index] + 1
+            if match <= min(insert, delete):
+                current.append(match)
+                row.append(diagonal)
+            elif insert <= delete:
+                current.append(insert)
+                row.append(skip_word)
+            else:
+                current.append(delete)
+                row.append(skip_lyric)
+        directions.append(row)
+        previous = current
+
+    positions = [0] * len(lyrics)
+    lyric_index, word_index = len(lyrics), len(transcript)
+    while lyric_index:
+        direction = directions[lyric_index - 1][word_index]
+        if direction == skip_word:
+            word_index -= 1
+            continue
+        lyric_index -= 1
+        if direction == diagonal:
+            word_index -= 1
+        positions[lyric_index] = min(word_index, len(transcript) - 1)
+    return positions
 
 
 def cues_from_words(words, words_per_cue=6):
@@ -273,7 +331,26 @@ def cues_from_words(words, words_per_cue=6):
                 " ".join(word.text.strip() for word in group if word.text.strip()),
             )
         )
-    return cues
+    return _resolve_generated_cue_overlaps(cues)
+
+
+def _resolve_generated_cue_overlaps(cues):
+    """Keep cue starts where possible and trim ends at the next cue."""
+    # SRT has millisecond precision. Give duplicate or out-of-order
+    # starts separate slots so every lyric line keeps a positive duration.
+    starts = []
+    for cue in cues:
+        start = round(cue.start * 1000)
+        starts.append(max(start, starts[-1] + 1) if starts else max(0, start))
+
+    resolved = []
+    for index, cue in enumerate(cues):
+        start = starts[index]
+        end = max(round(cue.end * 1000), start + 1)
+        if index + 1 < len(starts):
+            end = min(end, starts[index + 1])
+        resolved.append(SubtitleCue(start / 1000, end / 1000, cue.text))
+    return resolved
 
 
 def validate_cues(cues, media_duration=None):
