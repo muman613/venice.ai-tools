@@ -19,9 +19,10 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
+from uuid import UUID
 
 import requests
 from PySide6.QtCore import QObject, QSettings, Qt, QThread, QTimer, Signal
@@ -29,6 +30,9 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
@@ -39,6 +43,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QTextBrowser,
     QTextEdit,
@@ -172,6 +177,7 @@ class VideoModelOption:
     resolutions: tuple = ()
     aspect_ratios: tuple = ()
     max_reference_images: int = 0
+    constraints: dict = field(default_factory=dict)
 
 
 class VeniceAPIError(RuntimeError):
@@ -280,6 +286,10 @@ def is_text_to_video_model(model):
     if model_type and model_type != "video":
         return False
 
+    advertised_mode = model_constraints(model).get("model_type")
+    if advertised_mode:
+        return advertised_mode == TEXT_TO_VIDEO_MODE
+
     text_to_video_markers = {
         "text-to-video",
         "text to video",
@@ -301,6 +311,10 @@ def is_image_to_video_model(model):
 
     if model_type and model_type != "video":
         return False
+
+    advertised_mode = model_constraints(model).get("model_type")
+    if advertised_mode:
+        return advertised_mode == IMAGE_TO_VIDEO_MODE
 
     image_to_video_markers = {
         "image-to-video",
@@ -384,6 +398,12 @@ def reference_image_limit(model):
     ):
         return 0
 
+    if model_id.startswith("wan-3"):
+        return 10
+
+    if model_id.startswith("wan-2-7"):
+        return 5
+
     if "seedance-2-5" in model_id:
         return 30
 
@@ -427,6 +447,7 @@ def model_option(model):
         resolutions=tuple_constraint(constraints, "resolutions"),
         aspect_ratios=tuple_constraint(constraints, "aspect_ratios"),
         max_reference_images=reference_image_limit(model),
+        constraints=constraints,
     )
 
 
@@ -467,6 +488,7 @@ def known_video_model_options(generation_mode):
                 "9:16",
             ),
             max_reference_images=9,
+            constraints={"audio_configurable": True},
         ),
     ]
 
@@ -680,6 +702,7 @@ class VeniceVideoWorker(QObject):
         video_aspect_ratio,
         reference_files,
         retain_intermediate_files,
+        model_settings=None,
     ):
         super().__init__()
 
@@ -698,6 +721,7 @@ class VeniceVideoWorker(QObject):
             for path in reference_files
         ]
         self.retain_intermediate_files = retain_intermediate_files
+        self.model_settings = dict(model_settings or {})
         self.destination_dir = self.output_file.parent
         self.output_stem = self.output_file.stem
         self.intermediate_files = []
@@ -739,6 +763,9 @@ class VeniceVideoWorker(QObject):
             if (
                 self.is_image_to_video
                 and self.source_file is None
+                and not self.model_settings.get("draft_task_id")
+                and not self.reference_files
+                and not has_visual_references(self.model_settings)
             ):
                 raise RuntimeError(
                     "Image-to-video mode requires a starting "
@@ -785,7 +812,7 @@ class VeniceVideoWorker(QObject):
                 self.track_intermediate_file(output_path)
 
                 source_data_url = None
-                if self.is_image_to_video:
+                if self.is_image_to_video and current_image_path is not None:
                     source_data_url = self.image_to_data_url(
                         current_image_path
                     )
@@ -806,7 +833,7 @@ class VeniceVideoWorker(QObject):
                 self.segment_ready.emit(str(output_path))
 
                 if (
-                    self.is_image_to_video
+                    current_image_path is not None
                     and segment.number < segment_count
                 ):
                     continuation_frame = (
@@ -971,8 +998,8 @@ class VeniceVideoWorker(QObject):
             f"Removed {removed} intermediate file(s).",
         )
 
-    def quote_payload(self, duration_seconds):
-        """Return Venice video quote inputs for one segment."""
+    def clip_payload(self, duration_seconds):
+        """Return model, duration, and framing fields shared by quote and queue."""
         payload = {
             "model": self.video_model,
             "duration": f"{duration_seconds}s",
@@ -984,6 +1011,16 @@ class VeniceVideoWorker(QObject):
         if self.video_aspect_ratio:
             payload["aspect_ratio"] = self.video_aspect_ratio
 
+        return payload
+
+    def quote_payload(self, duration_seconds):
+        """Return Venice video quote inputs for one segment."""
+        payload = self.clip_payload(duration_seconds)
+        for key in ("audio", "hdr", "draft", "draft_task_id", "reference_video_total_duration"):
+            if key in self.model_settings:
+                payload[key] = self.model_settings[key]
+        if self.source_file and self.video_aspect_ratio == "auto":
+            payload["image_url"] = self.image_to_data_url(self.source_file)
         return payload
 
     def estimate_generation_cost(self):
@@ -1127,6 +1164,10 @@ class VeniceVideoWorker(QObject):
                 description[key] = VeniceVideoWorker.describe_image_value(
                     value
                 )
+            elif key.endswith(("_url", "_urls", "_references")) or key in {
+                "elements", "keyframes",
+            }:
+                description[key] = f"{len(value)} item(s)" if isinstance(value, list) else "provided"
             elif key == "prompt":
                 text = str(value or "")
                 description["prompt_chars"] = len(text)
@@ -1497,7 +1538,7 @@ class VeniceVideoWorker(QObject):
             )
         example_json = ",\n".join(example_items)
 
-        if self.is_image_to_video:
+        if self.is_image_to_video and self.source_file:
             mode_context = """
 The first segment starts from a reference image supplied separately.
 Each later segment starts from the extracted final frame of the preceding
@@ -1508,6 +1549,9 @@ first frame, not as loose inspiration.
                 "Each description must work as a continuation-focused "
                 "image-to-video prompt."
             )
+        elif self.is_image_to_video:
+            mode_context = "The model uses supplied visual references to maintain continuity."
+            mode_requirement = "Keep the shared references consistent across clip descriptions."
         else:
             mode_context = (
                 "All segments are generated from text prompts only; "
@@ -1551,6 +1595,7 @@ Requirements:
 13. {mode_requirement}
 14. Do not mention API parameters, duration fields, or source-image URLs
     inside the descriptions.
+15. Preserve reference tags and names in the original concept exactly where used.
 
 Return only a JSON array in exactly this form:
 
@@ -1847,7 +1892,7 @@ Original video concept:
         """Build the Venice prompt with explicit continuity guidance."""
         lines = []
 
-        if self.is_image_to_video:
+        if self.is_image_to_video and self.source_file:
             lines.extend(
                 [
                     (
@@ -1866,23 +1911,6 @@ Original video concept:
                     ),
                 ]
             )
-            if self.reference_files:
-                tags = ", ".join(
-                    reference_image_tag(
-                        self.video_model,
-                        index,
-                    )
-                    for index in range(
-                        1,
-                        len(self.reference_files) + 1,
-                    )
-                )
-                lines.append(
-                    "Use the uploaded reference images as identity, "
-                    "object, scene, and style anchors. They are available "
-                    f"in order as {tags}; preserve their appearance when "
-                    "the prompt refers to them."
-                )
         elif segment.number > 1:
             lines.extend(
                 [
@@ -1896,6 +1924,24 @@ Original video concept:
                         "previous segment."
                     ),
                 ]
+            )
+
+        if self.reference_files:
+            tags = ", ".join(
+                reference_image_tag(
+                    self.video_model,
+                    index,
+                )
+                for index in range(
+                    1,
+                    len(self.reference_files) + 1,
+                )
+            )
+            lines.append(
+                "Use the uploaded reference images as identity, "
+                "object, scene, and style anchors. They are available "
+                f"in order as {tags}; preserve their appearance when "
+                "the prompt refers to them."
             )
 
         if segment.first_frame_continuity:
@@ -1943,26 +1989,26 @@ Original video concept:
         video_prompt = self.video_prompt_for_segment(
             segment
         )
-        payload = {
-            "model": self.video_model,
-            "prompt": video_prompt,
-            "duration": segment.duration,
-        }
+        payload = self.clip_payload(segment.duration_seconds)
+        payload["prompt"] = video_prompt
 
-        if self.video_resolution:
-            payload["resolution"] = self.video_resolution
+        for key, value in self.model_settings.items():
+            if key != "reference_video_total_duration":
+                payload[key] = value
 
-        if self.is_image_to_video:
+        if self.is_image_to_video and source_data_url:
             payload["image_url"] = source_data_url
-        if self.video_aspect_ratio:
-            payload["aspect_ratio"] = self.video_aspect_ratio
+
+        if "end_image_url" in payload:
+            if segment.number == len(self.segment_durations):
+                end_image = payload["end_image_url"]
+                if not end_image.startswith(("http://", "https://", "data:")):
+                    payload["end_image_url"] = self.image_to_data_url(end_image)
+            else:
+                del payload["end_image_url"]
 
         if reference_data_urls:
-            payload[
-                self.reference_image_payload_key()
-            ] = reference_data_urls
-
-        # Deliberately omitted: audio, because model support varies.
+            payload[self.reference_image_payload_key()] = reference_data_urls
 
         self.progress.emit(
             segment.number - 1,
@@ -2018,6 +2064,11 @@ Original video concept:
         # The retrieve endpoint requires the model ID used to queue the
         # generation. Some queue responses include nested or provider-facing
         # model values, so keep the submitted Venice model ID.
+        if self.model_settings.get("draft") and queue_id:
+            self.progress.emit(
+                segment.number - 1,
+                f"Segment {segment.number} draft ID: {queue_id}",
+            )
         queued_model = self.video_model
         queued_download_url = self.get_download_url(
             queue_data
@@ -2610,6 +2661,301 @@ Original video concept:
 # Qt GUI
 # ---------------------------------------------------------------------------
 
+def has_visual_references(settings):
+    """Return whether optional model settings provide image or video references."""
+    return any(settings.get(key) for key in (
+        "image_references", "reference_video_urls", "video_references",
+        "elements", "scene_image_urls",
+    ))
+
+
+def default_model_settings(model, mode):
+    """Choose initial clip settings from the options the model advertises."""
+    resolution = next(iter(model.resolutions), None)
+    if VIDEO_RESOLUTION in model.resolutions:
+        resolution = VIDEO_RESOLUTION
+    ratio = None
+    if mode == TEXT_TO_VIDEO_MODE:
+        ratio = next(iter(model.aspect_ratios), None)
+        if VIDEO_ASPECT_RATIO in model.aspect_ratios:
+            ratio = VIDEO_ASPECT_RATIO
+    elif model.model_id.startswith("wan-3") and "adaptive" in model.aspect_ratios:
+        ratio = "adaptive"
+    return {"duration": None, "resolution": resolution, "aspect_ratio": ratio}
+
+
+class VideoSettingsDialog(QDialog):
+    """Edit the public queue settings available for a selected video model."""
+
+    def __init__(self, model, mode, settings, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Model Settings · {model.model_id}")
+        self.resize(640, 480)
+        self.model = model
+        self.settings = settings
+        self.values = {}
+        self.readers = {}
+        panel = QWidget()
+        self.form = QFormLayout(panel)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(panel)
+
+        self.add_choices("duration", "Clip length", model.durations, "Automatic")
+        self.add_choices("resolution", "Resolution", model.resolutions)
+        self.add_choices("aspect_ratio", "Aspect ratio", model.aspect_ratios)
+        self.add_queue_fields(mode)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.addWidget(scroll)
+        layout.addWidget(buttons)
+
+    def add_choices(self, key, label, choices, empty_label="Model default"):
+        """Show a dropdown when the model publishes selectable values."""
+        box = QComboBox()
+        requires_ratio = (
+            key == "aspect_ratio" and self.model.model_id.startswith("wan-3") and choices
+        )
+        if not requires_ratio:
+            box.addItem(empty_label, None)
+        for value in choices:
+            box.addItem(str(value), value)
+        box.setCurrentIndex(max(0, box.findData(self.settings.get(key))))
+        box.setEnabled(bool(choices))
+        self.form.addRow(label, box)
+        self.readers[key] = box.currentData
+
+    def add_checkbox(self, key, label, optional=False):
+        """Add a checkbox with an optional third state for the model default."""
+        box = QCheckBox()
+        box.setTristate(optional)
+        value = self.settings.get(key)
+        if optional and value is None:
+            box.setCheckState(Qt.CheckState.PartiallyChecked)
+            box.setToolTip("Mixed state uses the model default.")
+        else:
+            box.setChecked(bool(value))
+        self.form.addRow(label, box)
+        self.readers[key] = lambda: (
+            None if box.checkState() == Qt.CheckState.PartiallyChecked else box.isChecked()
+        )
+
+    def add_text(self, key, label, placeholder="", max_length=32767):
+        """Add an optional textual queue parameter."""
+        edit = QLineEdit(self.settings.get(key, ""))
+        edit.setPlaceholderText(placeholder)
+        edit.setMaxLength(max_length)
+        self.form.addRow(label, edit)
+        self.readers[key] = lambda: edit.text().strip() or None
+        return edit
+
+    def add_number(self, key, label, maximum):
+        """Add an optional decimal input whose minimum state omits the field."""
+        box = QDoubleSpinBox()
+        box.setDecimals(3)
+        box.setRange(-0.001, maximum)
+        box.setSingleStep(0.05)
+        box.setSpecialValueText("Model default")
+        box.setValue(self.settings.get(key, box.minimum()))
+        self.form.addRow(label, box)
+        self.readers[key] = lambda: (
+            None if box.value() == box.minimum() else box.value()
+        )
+
+    def add_list(self, key, label, limit, example):
+        """Add a JSON array editor for URLs or structured media references."""
+        edit = QTextEdit()
+        edit.setAcceptRichText(False)
+        edit.setFixedHeight(70)
+        edit.setPlaceholderText(example)
+        if key in self.settings:
+            edit.setPlainText(json.dumps(self.settings[key], ensure_ascii=False))
+        self.form.addRow(label, edit)
+
+        def read():
+            raw = edit.toPlainText().strip()
+            if not raw:
+                return None
+            try:
+                values = json.loads(raw)
+            except ValueError as exc:
+                raise ValueError(f"{label} requires a JSON array.") from exc
+            if (
+                not isinstance(values, list) or len(values) > limit
+                or any(not isinstance(value, str if key.endswith("_urls") else dict)
+                       for value in values)
+            ):
+                raise ValueError(f"{label} accepts up to {limit} entries in the shown format.")
+            if key.endswith("_urls") and any(
+                not value.startswith(("http://", "https://", "data:")) for value in values
+            ):
+                raise ValueError(f"{label} requires HTTP, HTTPS, or data URLs.")
+            required_url = {"image_references": "image_url", "video_references": "video_url"}.get(key)
+            if required_url and any(
+                not isinstance(value.get(required_url), str)
+                or not value[required_url].startswith(("http://", "https://", "data:"))
+                for value in values
+            ):
+                raise ValueError(f"Each entry in {label} needs a valid {required_url}.")
+            return values or None
+
+        self.readers[key] = read
+
+    def add_queue_fields(self, mode):
+        """Add optional controls using catalog capabilities and API model rules."""
+        c = self.model.constraints
+        model_id = self.model.model_id.lower()
+        reference = self.model.max_reference_images > 0
+        image_mode = mode == IMAGE_TO_VIDEO_MODE
+        wan3 = model_id.startswith("wan-3")
+        seedance = model_id.startswith("seedance-")
+        seedance25 = model_id.startswith("seedance-2-5")
+        kling_elements = model_id.startswith(("kling-o3", "kling-v4")) and reference
+
+        if c.get("audio_configurable"):
+            self.add_checkbox("audio", "Generate audio", optional=True)
+        if c.get("supportsHdr"):
+            self.add_checkbox("hdr", "HDR")
+        if c.get("supportsDraftMode", seedance25):
+            self.add_checkbox("draft", "480p draft", optional=True)
+            self.add_text("draft_task_id", "Upgrade draft ID", "Queue ID of a completed draft")
+        if c.get("negative_prompt", not wan3):
+            self.add_text("negative_prompt", "Negative prompt", max_length=32000)
+
+        if image_mode and (
+            c.get("end_image") or c.get("supportsEndImage")
+            or ("image-to-video" in model_id and model_id.startswith(
+                ("wan-", "seedance-", "veo3.1", "kling-")
+            ))
+            or kling_elements or "-transition" in model_id or "-first-last-frame-" in model_id
+        ):
+            edit = self.add_text("end_image_url", "Final clip end image", "Image URL or local file")
+            browse = QPushButton("Browse…")
+            browse.clicked.connect(lambda: self.browse_end_image(edit))
+            self.form.addRow("", browse)
+        if c.get("image_strength") or c.get("supportsImageStrength"):
+            self.add_number("image_strength", "Image strength", 1)
+        if c.get("audio_input") and not (seedance and reference):
+            self.add_text("audio_url", "Input audio", "WAV or MP3 URL")
+        if model_id.startswith(("seedance-2-0", "seedance-2-5")):
+            self.add_choices("bitrate_mode", "Output bitrate", ("standard", "high"))
+        if seedance25 and reference:
+            self.add_choices(
+                "omni_reference_task_type", "Reference task",
+                ("auto", "reference", "edit", "extend"),
+            )
+        if reference and (seedance or wan3 or c.get("per_reference_audio") or c.get("video_input")):
+            self.add_list(
+                "reference_video_urls", "Reference video URLs",
+                5 if wan3 or c.get("per_reference_audio") else 10 if seedance25 else 3,
+                '["https://example.com/clip.mp4"]',
+            )
+            if seedance:
+                self.add_number(
+                    "reference_video_total_duration", "Reference video seconds for quote",
+                    30 if seedance25 else 15,
+                )
+        if reference and (seedance or wan3):
+            self.add_list(
+                "reference_audio_urls", "Reference audio URLs",
+                5 if wan3 else 10 if seedance25 else 3,
+                '["https://example.com/voice.mp3"]',
+            )
+        if reference and (c.get("per_reference_audio") or model_id.startswith("pixverse-c1")):
+            example = (
+                '[{"image_url":"https://example.com/image.png","type":"subject","ref_name":"Image1"}]'
+                if model_id.startswith("pixverse-c1")
+                else '[{"image_url":"https://example.com/image.png","audio_url":"https://example.com/voice.mp3"}]'
+            )
+            self.add_list("image_references", "Structured image references", self.model.max_reference_images, example)
+        if reference and c.get("per_reference_audio"):
+            self.add_list(
+                "video_references", "Structured video references", 5,
+                '[{"video_url":"https://example.com/clip.mp4","audio_url":"https://example.com/voice.mp3"}]',
+            )
+        if kling_elements:
+            self.add_list(
+                "elements", "Character or object elements", 4,
+                '[{"frontal_image_url":"https://example.com/image.png"}]',
+            )
+            self.add_list(
+                "scene_image_urls", "Scene image URLs", 4,
+                '["https://example.com/scene.png"]',
+            )
+        if c.get("keyframes") or c.get("supportsKeyframes"):
+            self.add_list(
+                "keyframes", "Keyframes", 10,
+                '[{"image_url":"https://example.com/image.png","frame_index":0}]',
+            )
+        if model_id == "minimax-h3-max-multi-angle":
+            self.add_list(
+                "camera_trajectory", "Camera trajectory", 12,
+                '[{"time":0,"azimuth":0,"elevation":0,"distance":1},'
+                '{"time":1,"azimuth":45,"elevation":10,"distance":1}]',
+            )
+
+    def browse_end_image(self, edit):
+        """Choose a local image to send as the last frame."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Choose End Image", "", "Images (*.png *.jpg *.jpeg *.webp)"
+        )
+        if path:
+            edit.setText(path)
+
+    def accept(self):
+        """Validate selections and keep only values relevant to the chosen model."""
+        try:
+            values = {key: read() for key, read in self.readers.items()}
+            if values.get("hdr") and values["resolution"] not in self.model.constraints.get("hdrResolutions", ()):
+                resolutions = ", ".join(self.model.constraints.get("hdrResolutions", ()))
+                raise ValueError(f"Select an HDR resolution ({resolutions}) or turn HDR off.")
+            draft_id = values.get("draft_task_id")
+            if values.get("draft") and values["resolution"] not in (None, "480p"):
+                raise ValueError("Select 480p or Model default for a draft.")
+            if draft_id:
+                try:
+                    values["draft_task_id"] = str(UUID(draft_id))
+                except ValueError as exc:
+                    raise ValueError("Enter the draft's queue ID as a UUID.") from exc
+                if values.get("draft") or values["resolution"] not in (None, "1080p", "4k"):
+                    raise ValueError("Turn off draft mode and select 1080p, 4k, or Model default to upgrade.")
+                values.pop("draft", None)
+            end_image = values.get("end_image_url")
+            if (
+                end_image and not end_image.startswith(("http://", "https://", "data:image/"))
+                and not Path(end_image).is_file()
+            ):
+                raise ValueError("Choose an existing end image or enter an image URL.")
+            frames = values.get("keyframes") or []
+            indices = [frame.get("frame_index") for frame in frames]
+            if any(type(index) is not int or index < 0 for index in indices):
+                raise ValueError("Each keyframe needs a nonnegative integer frame_index.")
+            if len(set(indices)) != len(indices) or any(not frame.get("image_url") for frame in frames):
+                raise ValueError("Each keyframe needs an image_url and a unique frame_index.")
+            videos = values.get("reference_video_urls")
+            if videos and values.get("video_references"):
+                raise ValueError("Use either reference video URLs or structured video references.")
+            if not videos:
+                values.pop("reference_video_total_duration", None)
+            elif "reference_video_total_duration" in values and not values["reference_video_total_duration"]:
+                raise ValueError("Enter the combined reference video duration for the price quote.")
+        except ValueError as exc:
+            QMessageBox.warning(self, "Invalid model settings", str(exc))
+            return
+
+        common_fields = {"duration", "resolution", "aspect_ratio"}
+        self.values = {
+            key: value for key, value in values.items()
+            if value is not None or key in common_fields
+        }
+        super().accept()
+
+
 class PromptEdit(QTextEdit):
     """Plain-text prompt editor."""
 
@@ -2633,6 +2979,7 @@ class VideoWindow(QMainWindow):
         self.model_thread = None
         self.model_worker = None
         self.generating = False
+        self.model_settings = {}
 
         self.api_key = os.environ.get(
             "VENICE_API_KEY",
@@ -2747,6 +3094,9 @@ class VideoWindow(QMainWindow):
             self.load_video_models
         )
 
+        self.model_settings_button = QPushButton("Model Settings…")
+        self.model_settings_button.clicked.connect(self.edit_model_settings)
+
         self.prompt_input = PromptEdit()
 
         self.load_prompt_button = QPushButton(
@@ -2837,6 +3187,7 @@ class VideoWindow(QMainWindow):
             self.video_model_combo,
             1,
         )
+        model_row.addWidget(self.model_settings_button)
         model_row.addWidget(
             self.refresh_models_button
         )
@@ -2935,6 +3286,9 @@ class VideoWindow(QMainWindow):
 
             QLineEdit,
             QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
             QTextBrowser,
             QTextEdit {
                 background: #2f3136;
@@ -3343,6 +3697,7 @@ class VideoWindow(QMainWindow):
         )
 
         if option.max_reference_images > 0:
+            self.source_file_edit.setPlaceholderText("Optional when image or video references are supplied")
             first_tag = reference_image_tag(
                 option.model_id,
                 1,
@@ -3424,11 +3779,28 @@ class VideoWindow(QMainWindow):
 
     def video_models_loaded(self, options, message):
         """Populate the video model dropdown with API results."""
+        if self.model_worker.generation_mode != self.selected_generation_mode():
+            return
         current_model = self.selected_video_model()
 
         self.video_model_combo.clear()
 
         for option in options:
+            key = (self.selected_generation_mode(), option.model_id)
+            saved = self.model_settings.get(key)
+            if saved:
+                for field_name, allowed in (
+                    ("duration", option.durations),
+                    ("resolution", option.resolutions),
+                    ("aspect_ratio", option.aspect_ratios),
+                ):
+                    if saved.get(field_name) is not None and saved[field_name] not in allowed:
+                        saved.pop(field_name)
+                if not option.constraints.get("audio_configurable"):
+                    saved.pop("audio", None)
+                resolution = saved.get("resolution", default_model_settings(option, key[0])["resolution"])
+                if resolution not in option.constraints.get("hdrResolutions", ()):
+                    saved.pop("hdr", None)
             self.video_model_combo.addItem(
                 option.label,
                 option,
@@ -3461,10 +3833,13 @@ class VideoWindow(QMainWindow):
 
     def clear_model_worker(self):
         """Clear model-loader references after thread termination."""
+        previous_mode = self.model_worker.generation_mode
         self.model_thread = None
         self.model_worker = None
         if self.thread is None:
             self.refresh_models_button.setDisabled(False)
+            if previous_mode != self.selected_generation_mode():
+                self.load_video_models()
 
     def find_video_model_index(self, model_id):
         """Find a model option by model ID."""
@@ -3502,7 +3877,8 @@ class VideoWindow(QMainWindow):
             resolutions=fallback_video_resolutions(model_id),
             aspect_ratios=(
                 fallback_video_aspect_ratios(model_id)
-                if self.selected_generation_mode() == TEXT_TO_VIDEO_MODE
+                if (self.selected_generation_mode() == TEXT_TO_VIDEO_MODE
+                    or model_id_lower.startswith("wan-3"))
                 else ()
             ),
             max_reference_images=fallback_reference_image_limit(model_id),
@@ -3512,17 +3888,22 @@ class VideoWindow(QMainWindow):
         """Return the selected Venice video model ID."""
         return self.selected_video_option().model_id
 
-    @staticmethod
-    def choose_preferred_value(values, preferred):
-        """Return a preferred supported value or the first supported value."""
-        values = tuple(value for value in values if value)
-        if not values:
-            return None
+    def current_model_settings(self):
+        """Return remembered choices and generation defaults for this model."""
+        model = self.selected_video_option()
+        key = (self.selected_generation_mode(), model.model_id)
+        return {
+            **default_model_settings(model, key[0]),
+            **self.model_settings.get(key, {}),
+        }
 
-        if preferred in values:
-            return preferred
-
-        return values[0]
+    def edit_model_settings(self):
+        """Edit generation parameters for the currently selected model."""
+        model = self.selected_video_option()
+        key = (self.selected_generation_mode(), model.model_id)
+        dialog = VideoSettingsDialog(model, key[0], self.current_model_settings(), self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.model_settings[key] = dialog.values
 
     def generate(self):
         """Validate input and start generation."""
@@ -3547,12 +3928,16 @@ class VideoWindow(QMainWindow):
                 .strip()
             )
             reference_files = list(self.reference_files)
+        settings = self.current_model_settings()
+        video_resolution = settings.pop("resolution")
+        video_aspect_ratio = settings.pop("aspect_ratio")
+        clip_duration = settings.pop("duration")
         total_seconds = self.output_seconds_spin.value()
         try:
             segment_durations = (
                 VeniceVideoWorker.plan_segment_durations(
                     total_seconds,
-                    video_option.durations,
+                    (clip_duration,) if clip_duration else video_option.durations,
                 )
             )
         except ValueError as exc:
@@ -3560,24 +3945,6 @@ class VideoWindow(QMainWindow):
                 self,
                 "Unsupported video length",
                 str(exc),
-            )
-            return
-
-        video_resolution = self.choose_preferred_value(
-            video_option.resolutions,
-            VIDEO_RESOLUTION,
-        )
-        if (
-            video_option.resolutions
-            and not video_resolution
-        ):
-            QMessageBox.warning(
-                self,
-                "Unsupported resolution",
-                (
-                    "The selected video model does not support "
-                    f"{VIDEO_RESOLUTION} or a usable fallback."
-                ),
             )
             return
 
@@ -3594,14 +3961,15 @@ class VideoWindow(QMainWindow):
         if not self.ensure_api_key():
             return
 
-        if generation_mode == IMAGE_TO_VIDEO_MODE and not source_file:
+        if (
+            generation_mode == IMAGE_TO_VIDEO_MODE and not source_file
+            and not settings.get("draft_task_id")
+            and not reference_files and not has_visual_references(settings)
+        ):
             QMessageBox.warning(
                 self,
                 "Missing starting image",
-                (
-                    "Image-to-video mode requires a starting "
-                    "reference image."
-                ),
+                "Choose a starting image or provide visual media for a reference-to-video model.",
             )
             return
 
@@ -3692,38 +4060,61 @@ class VideoWindow(QMainWindow):
             )
             return
 
-        aspect_ratios = video_option.aspect_ratios
-        is_wan_3_image_to_video = (
-            generation_mode == IMAGE_TO_VIDEO_MODE
-            and video_model.lower().startswith("wan-3")
-        )
-        if is_wan_3_image_to_video:
-            aspect_ratios = tuple(
-                ratio for ratio in aspect_ratios
-                if ratio in WAN_3_ASPECT_RATIOS
-            ) or WAN_3_ASPECT_RATIOS
+        if settings.get("draft_task_id") and len(segment_durations) != 1:
+            QMessageBox.warning(
+                self, "Draft upgrade requires one clip",
+                "Set Output length to the length of the draft clip.",
+            )
+            return
 
-        video_aspect_ratio = None
-        if aspect_ratios:
-            preferred = (
-                "adaptive" if is_wan_3_image_to_video else VIDEO_ASPECT_RATIO
+        requires_end_image = (
+            "-transition" in video_model or "-first-last-frame-" in video_model
+        )
+        if requires_end_image and (
+            not settings.get("end_image_url") or len(segment_durations) != 1
+        ):
+            QMessageBox.warning(
+                self, "Start and end frames required",
+                "Set an end image in Model Settings and choose an output length "
+                "that produces one clip.",
             )
-            default_ratio = self.choose_preferred_value(aspect_ratios, preferred)
-            if generation_mode == IMAGE_TO_VIDEO_MODE and not is_wan_3_image_to_video:
-                aspect_ratios = ("Use model default", *aspect_ratios)
-                default_ratio = aspect_ratios[0]
-            video_aspect_ratio, accepted = QInputDialog.getItem(
-                self,
-                "Aspect ratio",
-                "Choose the output aspect ratio:",
-                aspect_ratios,
-                aspect_ratios.index(default_ratio),
-                editable=False,
+            return
+
+        if reference_files and settings.get("image_references"):
+            QMessageBox.warning(
+                self, "Two sets of image references",
+                "Use either the Reference images picker or Structured image "
+                "references in Model Settings.",
             )
-            if not accepted:
+            return
+
+        if settings.get("reference_audio_urls") and not (
+            reference_files or has_visual_references(settings)
+        ):
+            QMessageBox.warning(
+                self, "Missing visual reference",
+                "Reference audio requires at least one reference image or video.",
+            )
+            return
+
+        if video_model.startswith("wan-2-7") and (
+            len(reference_files) + sum(len(settings.get(key, [])) for key in (
+                "image_references", "reference_video_urls", "video_references",
+            )) > 5
+        ):
+            QMessageBox.warning(
+                self, "Too many references",
+                "Wan 2.7 supports up to five reference images and videos combined.",
+            )
+            return
+
+        for frame in settings.get("keyframes", []):
+            if frame["frame_index"] > min(segment_durations) * 24:
+                QMessageBox.warning(
+                    self, "Keyframe is beyond the clip",
+                    "Each keyframe must fit within the shortest planned clip.",
+                )
                 return
-            if video_aspect_ratio == "Use model default":
-                video_aspect_ratio = None
 
         output_path = Path(output_file)
 
@@ -3758,16 +4149,6 @@ class VideoWindow(QMainWindow):
         self.append_log(
             "Resolution: " + (video_resolution or "model default")
         )
-        if (
-            video_resolution
-            and video_resolution != VIDEO_RESOLUTION
-        ):
-            self.append_log(
-                (
-                    f"Selected model does not support {VIDEO_RESOLUTION}; "
-                    f"using {video_resolution}."
-                )
-            )
         self.append_log(
             f"Mode: {generation_mode}"
         )
@@ -3780,13 +4161,16 @@ class VideoWindow(QMainWindow):
             self.append_log(
                 "Aspect ratio: derived from source image"
             )
-        self.append_log(
-            "Audio field: omitted; model default is used"
-        )
-        if generation_mode == IMAGE_TO_VIDEO_MODE:
+        if settings:
             self.append_log(
-                "Continuity: each segment uses the preceding final frame"
+                "Additional model settings "
+                + VeniceVideoWorker.describe_payload(settings)
             )
+        if generation_mode == IMAGE_TO_VIDEO_MODE:
+            if source_file:
+                self.append_log(
+                    "Continuity: each segment uses the preceding final frame"
+                )
             if reference_files:
                 self.append_log(
                     "Reference images: "
@@ -3832,6 +4216,7 @@ class VideoWindow(QMainWindow):
             video_aspect_ratio=video_aspect_ratio,
             reference_files=reference_files,
             retain_intermediate_files=retain_intermediate_files,
+            model_settings=settings,
         )
 
         self.worker.moveToThread(
@@ -4012,6 +4397,8 @@ class VideoWindow(QMainWindow):
         self.generation_mode_combo.setDisabled(
             generating
         )
+
+        self.model_settings_button.setDisabled(generating)
 
         self.video_model_combo.setDisabled(
             generating

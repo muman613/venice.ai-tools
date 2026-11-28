@@ -66,6 +66,9 @@ SAVE_DIRECTORY_SETTING = "paths/save_directory"
 TTS_MODEL_SETTING = "tts/model"
 TTS_VOICE_SETTING_PREFIX = "tts/voice"
 GENRES_FILENAME = "venice-ai-story-writer-genres.json"
+NO_GENRE_NAME = "None"
+# Stored genre names are stripped, so this value cannot collide with a custom name.
+NO_GENRE_DATA = "None "
 DEFAULT_GENRES = (
     {
         "name": "General",
@@ -250,7 +253,9 @@ def save_genres(path, genres):
 
 
 def build_system_prompt(genre):
-    """Append the selected genre instructions to the stock system prompt."""
+    """Build the system prompt, or omit it when the None genre is selected."""
+    if genre is None:
+        return None
     name = str(genre.get("name", "")).strip()
     prompt = str(genre.get("prompt", "")).strip()
     if not name or not prompt:
@@ -260,7 +265,9 @@ def build_system_prompt(genre):
 
 def build_chat_messages(system_prompt, history, prompt):
     """Return the messages included in a story-generation request."""
-    messages = [{"role": "system", "content": system_prompt}]
+    messages = []
+    if system_prompt:
+        messages.append({"role": "system", "content": system_prompt})
     for entry in history:
         messages.append({"role": "user", "content": entry.prompt})
         messages.append({"role": "assistant", "content": entry.response})
@@ -586,16 +593,84 @@ class StorySpeechWorker(QObject):
         self.finished.emit(str(output_path))
 
 
+def markdown_html(text):
+    """Render Markdown as HTML using the story writer's extensions."""
+    return markdown.markdown(
+        text,
+        extensions=MARKDOWN_EXTENSIONS,
+        output_format="html5",
+    )
+
+
+def markdown_plain_text(text):
+    """Extract plain text from rendered Markdown."""
+    document = QTextDocument()
+    document.setHtml(markdown_html(text))
+    return document.toPlainText()
+
+
 class PromptEdit(QTextEdit):
-    """Text edit that submits with Ctrl+Enter."""
+    """Request editor that submits with Ctrl+Enter and imports dropped text files."""
 
     submitted = Signal()
 
     def keyPressEvent(self, event):
+        """Submit on Ctrl+Enter and delegate other keys to Qt."""
         if event.key() in (Qt.Key_Return, Qt.Key_Enter) and event.modifiers() & Qt.ControlModifier:
             self.submitted.emit()
             return
         super().keyPressEvent(event)
+
+    def canInsertFromMimeData(self, source):
+        """Accept local file drops and retain Qt's support for ordinary text."""
+        return any(url.isLocalFile() for url in source.urls()) or super().canInsertFromMimeData(source)
+
+    def dropEvent(self, event):
+        """Append dropped UTF-8 text files at the end of the request."""
+        paths = [Path(url.toLocalFile()) for url in event.mimeData().urls() if url.isLocalFile()]
+        if not paths:
+            super().dropEvent(event)
+            return
+        if self.isReadOnly():
+            event.ignore()
+            return
+
+        chunks = []
+        errors = []
+        for path in paths:
+            suffix = path.suffix.lower()
+            if suffix not in {".txt", ".md"}:
+                continue
+            try:
+                content = path.read_text(encoding="utf-8-sig")
+            except (OSError, UnicodeError) as exc:
+                errors.append(f"{path.name}: {exc}")
+                continue
+            if suffix == ".md":
+                content = markdown_plain_text(content)
+            if content:
+                chunks.append(content)
+
+        if chunks:
+            existing = self.toPlainText()
+            cursor = self.textCursor()
+            cursor.movePosition(QTextCursor.End)
+            cursor.beginEditBlock()
+            for content in chunks:
+                if existing and not existing.endswith("\n") and not content.startswith("\n"):
+                    cursor.insertText("\n")
+                cursor.insertText(content)
+                existing = content
+            cursor.endEditBlock()
+            self.setTextCursor(cursor)
+            self.ensureCursorVisible()
+            event.setDropAction(Qt.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
+
+        if errors:
+            QMessageBox.warning(self, "Could not read dropped files", "\n".join(errors))
 
 
 class StoryWriterWindow(QMainWindow):
@@ -922,7 +997,10 @@ class StoryWriterWindow(QMainWindow):
         self.genre_combo.blockSignals(True)
         self.genre_combo.clear()
         for genre in self.genres:
-            self.genre_combo.addItem(genre["name"], genre["name"])
+            name = genre["name"]
+            label = f"{name} (custom)" if name == NO_GENRE_NAME else name
+            self.genre_combo.addItem(label, name)
+        self.genre_combo.addItem(NO_GENRE_NAME, NO_GENRE_DATA)
         index = self.genre_combo.findData(selected_name)
         if index < 0 and self.genre_combo.count():
             index = 0
@@ -938,8 +1016,10 @@ class StoryWriterWindow(QMainWindow):
             self.settings.setValue(SELECTED_GENRE_SETTING, name)
 
     def selected_genre(self):
-        """Return the complete selected genre record."""
+        """Return the selected genre record, or None for the built-in None option."""
         selected_name = self.genre_combo.currentData()
+        if selected_name == NO_GENRE_DATA:
+            return None
         for genre in self.genres:
             if genre["name"] == selected_name:
                 return genre
@@ -1115,7 +1195,7 @@ class StoryWriterWindow(QMainWindow):
 
     def response_html(self, response):
         """Return a styled HTML document for the latest model response."""
-        body = self.markdown_html(response) or "<p class=\"empty\">No response yet.</p>"
+        body = markdown_html(response) or "<p class=\"empty\">No response yet.</p>"
 
         return "\n".join(
             [
@@ -1164,7 +1244,7 @@ class StoryWriterWindow(QMainWindow):
     def entry_html(self, index, entry):
         """Return the rendered HTML for one prompt and response pair."""
         prompt_html = self.plain_text_html(entry.prompt)
-        response_html = self.markdown_html(entry.response)
+        response_html = markdown_html(entry.response)
         return "\n".join(
             [
                 "<section class=\"turn\">",
@@ -1203,22 +1283,6 @@ class StoryWriterWindow(QMainWindow):
     def blockquote_text(text):
         """Render user prompts as Markdown block quotes."""
         return "\n".join(f"> {line}" if line else ">" for line in text.splitlines())
-
-    @staticmethod
-    def markdown_html(text):
-        """Convert model Markdown into HTML."""
-        return markdown.markdown(
-            text,
-            extensions=MARKDOWN_EXTENSIONS,
-            output_format="html5",
-        )
-
-    @classmethod
-    def markdown_plain_text(cls, text):
-        """Convert Markdown to plain text through the same rendered HTML path."""
-        document = QTextDocument()
-        document.setHtml(cls.markdown_html(text))
-        return document.toPlainText()
 
     @staticmethod
     def plain_text_html(text):
@@ -1422,7 +1486,7 @@ class StoryWriterWindow(QMainWindow):
 
     def story_html(self):
         """Return generated responses as a styled HTML document."""
-        body = self.markdown_html(self.story_markdown())
+        body = markdown_html(self.story_markdown())
         return "\n".join(
             [
                 "<!doctype html>",
@@ -1444,7 +1508,7 @@ class StoryWriterWindow(QMainWindow):
 
     def story_plain_text(self):
         """Return generated responses as plain text with Markdown syntax removed."""
-        return self.markdown_plain_text(self.story_markdown())
+        return markdown_plain_text(self.story_markdown())
 
     def story_content_for_format(self, file_format):
         """Return story content converted for the selected save format."""

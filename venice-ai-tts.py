@@ -30,7 +30,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from modules.html_text_extractor import extract_text
+from markdown import markdown
+
+from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules.tts import (
     TTS_MODELS,
     TextToSpeechError,
@@ -108,17 +110,26 @@ def prepare_source_text(source_file, output_dir, progress_callback=None, *, revi
     output_file = output_dir / f"{source_file.stem}.mp3"
     suffix = source_file.suffix.lower()
 
-    if suffix in {".html", ".htm"}:
+    if suffix in {".html", ".htm", ".md"}:
         if progress_callback:
             progress_callback(0, 1, f"Extracting text from {source_file.name}")
-        extracted_text = extract_text(source_file)
+        if suffix == ".md":
+            try:
+                markdown_text = source_file.read_text(encoding="utf-8-sig")
+            except UnicodeDecodeError as exc:
+                raise TextToSpeechError(f"Markdown input must be UTF-8: {source_file}") from exc
+            html = markdown(markdown_text, extensions=["fenced_code", "tables"])
+            extracted_text = extract_text_from_html(html, source=source_file)
+        else:
+            extracted_text = extract_text(source_file)
+        review = review_html and suffix != ".md"
         LOGGER.info(
-            "Extracted HTML text: source=%s chars=%s review=%s",
+            "Extracted text: source=%s chars=%s review=%s",
             source_file,
             len(extracted_text),
-            review_html,
+            review,
         )
-        if review_html:
+        if review:
             editable_text_file = output_dir / f"{source_file.stem}.txt"
             editable_text_file.write_text(extracted_text, encoding="utf-8")
             if progress_callback:
@@ -139,7 +150,7 @@ def prepare_source_text(source_file, output_dir, progress_callback=None, *, revi
     if suffix == ".txt":
         return source_file, output_file, False
 
-    raise TextToSpeechError(f"Choose a .txt, .html, or .htm file: {source_file}")
+    raise TextToSpeechError(f"Choose a .txt, .md, .html, or .htm file: {source_file}")
 
 
 def open_text_for_review(text_file):
@@ -220,7 +231,7 @@ class TextToSpeechWindow(QMainWindow):
         self.progress = QProgressBar()
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
-        self.status_label = QLabel("Select .txt, .html, or .htm files to add to the queue.")
+        self.status_label = QLabel("Select .txt, .md, .html, or .htm files to add to the queue.")
 
         self.queue_list = QListWidget()
         self.queue_list.itemSelectionChanged.connect(self.queue_selection_changed)
@@ -341,13 +352,14 @@ class TextToSpeechWindow(QMainWindow):
         return container
 
     def choose_source_files(self):
-        """Prompt for one or more input story text or HTML files."""
+        """Prompt for one or more plain text, Markdown, or HTML files."""
         filenames, _ = QFileDialog.getOpenFileNames(
             self,
             "Choose input files",
             self.saved_source_dir(),
-            "Text and HTML files (*.txt *.html *.htm);;"
+            "Supported files (*.txt *.md *.html *.htm);;"
             "Text files (*.txt);;"
+            "Markdown files (*.md);;"
             "HTML files (*.html *.htm);;"
             "All files (*)",
         )
@@ -450,7 +462,7 @@ class TextToSpeechWindow(QMainWindow):
             QMessageBox.warning(
                 self,
                 "Missing input files",
-                "Choose one or more .txt, .html, or .htm files first.",
+                "Choose one or more .txt, .md, .html, or .htm files first.",
             )
             return
         if not output_dir:

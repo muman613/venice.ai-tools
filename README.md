@@ -77,8 +77,8 @@ Use the Story Writer to develop prompts and produce long-form Markdown:
 
 1. Choose a chat model. Select **Refresh Models** to retrieve the current uncensored text models and their pricing metadata from Venice.
 2. Set **Max tokens** to limit the size of the response.
-3. Choose a genre. Select **Edit Genres** to add, change, or delete reusable genre instructions.
-4. Enter a request and select **Send**, or press `Ctrl+Enter`.
+3. Choose a genre. Select **None** to send your prompt and any prior turns without the app's system prompt. Select **Edit Genres** to add, change, or delete reusable genre instructions.
+4. Enter a request and select **Send**, or press `Ctrl+Enter`. You can drop UTF-8 `.txt` and `.md` files into **Request** to append their contents. Markdown files are converted to plain text.
 5. Revise the request and send it again to continue the in-memory conversation.
 6. Save the latest response as TXT, Markdown, or HTML, or export all session prompts and responses as Markdown.
 7. To create an MP3 narration of the latest response, choose a speech model and voice, then select **Save Audio** and choose an output file.
@@ -229,7 +229,7 @@ Start the application:
 python venice-ai-tts.py
 ```
 
-Convert one or more `.txt`, `.html`, or `.htm` files to MP3:
+Convert one or more `.txt`, `.md`, `.html`, or `.htm` files to MP3. The app extracts readable text from UTF-8 Markdown before generating speech.
 
 1. Select **Choose Input Files** and pick one or more documents.
 2. Choose an output directory.
