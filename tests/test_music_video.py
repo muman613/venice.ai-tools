@@ -5,6 +5,8 @@ import threading
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from modules.music_video import (
     ProjectPaths,
@@ -12,6 +14,7 @@ from modules.music_video import (
     SubtitleCue,
     TimedWord,
     align_lyrics_to_words,
+    cues_from_words,
     format_srt,
     offset_cues,
     parse_srt,
@@ -19,11 +22,30 @@ from modules.music_video import (
     run_cancellable,
     stored_project_path,
     subtitle_filter,
+    transcribe_words,
     validate_cues,
 )
 
 
 class MusicVideoTests(unittest.TestCase):
+    def test_transcription_filters_non_vocal_audio_and_keeps_word_timestamps(self):
+        word = SimpleNamespace(word=" Hello", start=37.7, end=38.0)
+        model = Mock()
+        model.transcribe.return_value = ([SimpleNamespace(words=[word])], None)
+        whisper = SimpleNamespace(WhisperModel=Mock(return_value=model))
+
+        with patch.dict(sys.modules, {"faster_whisper": whisper}):
+            words = transcribe_words(Path("vocals.wav"))
+
+        model.transcribe.assert_called_once_with(
+            "vocals.wav",
+            word_timestamps=True,
+            vad_filter=True,
+            vad_parameters={"threshold": 0.25, "min_silence_duration_ms": 900},
+            condition_on_previous_text=False,
+        )
+        self.assertEqual(words, [TimedWord(37.7, 38.0, "Hello")])
+
     def test_project_paths_create_expected_layout_and_clean_tmp(self):
         with tempfile.TemporaryDirectory() as directory:
             paths = ProjectPaths(Path(directory)).create()
@@ -68,6 +90,46 @@ class MusicVideoTests(unittest.TestCase):
         self.assertEqual(parse_srt(text), cues)
         shifted = offset_cues(cues, 7)
         self.assertEqual((shifted[0].start, shifted[-1].end), (8.25, 11.125))
+
+    def test_lyric_alignment_anchors_line_starts_after_recognition_errors(self):
+        words = [
+            TimedWord(index, index + 0.5, text)
+            for index, text in enumerate("The very long winding road take me home".split())
+        ]
+        cues = align_lyrics_to_words("The road\nTake me home!", words)
+        self.assertEqual(cues[1].start, 5)
+
+    def test_lyric_alignment_keeps_repeated_choruses_in_order(self):
+        words = [
+            TimedWord(index, index + 0.5, text)
+            for index, text in enumerate(
+                "intro i have heard things rain falls bridge i have seen things rain falls".split()
+            )
+        ]
+        lyrics = "Intro\nI have seen things\nRain falls\nBridge\nI have seen things\nRain falls"
+        cues = align_lyrics_to_words(lyrics, words)
+        self.assertEqual([cue.start for cue in cues], [0, 1, 5, 7, 8, 12])
+
+    def test_generated_cues_trim_overlaps_and_keep_duplicate_starts(self):
+        words = [
+            TimedWord(1.0, 1.4, "One"),
+            TimedWord(1.1, 1.15, "Two"),
+            TimedWord(1.1, 1.5, "Three"),
+            TimedWord(1.6, 1.65, "Four"),
+            TimedWord(1.7, 2.0, "Five"),
+        ]
+        expected = [
+            SubtitleCue(1.0, 1.1, "One"),
+            SubtitleCue(1.1, 1.101, "Two"),
+            SubtitleCue(1.101, 1.5, "Three"),
+            SubtitleCue(1.6, 1.7, "Four"),
+            SubtitleCue(1.7, 2.0, "Five"),
+        ]
+        for cues in (
+            align_lyrics_to_words("One\nTwo\nThree\nFour\nFive", words),
+            cues_from_words(words, words_per_cue=1),
+        ):
+            self.assertEqual(parse_srt(format_srt(cues)), expected)
 
     def test_validation_rejects_overlap_and_media_overrun(self):
         with self.assertRaisesRegex(ValueError, "overlaps"):
