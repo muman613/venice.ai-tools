@@ -39,6 +39,8 @@ ready to review and share.
    portraits, and title artwork with Venice. Use the Character Editor to
    generate front, side and back views of recurring subjects, save character
    descriptions, and refine the art through successive prompt-driven edits.
+   Reference-based generation combines the available views into one image per
+   character so the model can see the character from several angles.
 4. **Build the visual production.** Import the chosen soundtrack into the Video
    Project Builder or Music Slideshow. Both can prepare a timeline that covers
    the song, giving the creator a framework for introducing scenes, characters,
