@@ -59,6 +59,8 @@ downloads together. Screenshot from the application's offline demonstration.*
 
 ### Cinematic music videos
 
+The **Suno Library CLI** can search and export the completed-song catalog, retrieve lyrics, and retain a local searchable SQLite catalog using the Music Project's existing OAuth authorization and browser preference.
+
 The **Video Project Builder** gives creators scene-by-scene control over a
 long-form visual production. Establish an overall visual style, write the action
 for each scene, and select recurring characters from the global or project-specific library.
@@ -128,11 +130,12 @@ and details before committing it to a larger production.
 selected image. Screenshot from the application's offline demonstration.*
 
 The **Character Editor** provides a dedicated workspace to establish a cast's
-visual identity. Describe each character, generate three turnaround views,
-and refine individual views using the Image Editor's revision workflow. Keep
+visual identity. Describe each character, generate three turnaround views from
+text or a reference image, and refine individual views using the Image Editor's revision workflow. Keep
 widely reusable characters in the shared global library or save characters
 within a particular project's own directory. The video and slideshow tools
-use the selected character's primary reference and description.
+use the selected character's description and available views, combining multiple
+views into one reference sheet for reference-based generation.
 
 ![Character Editor showing the front, side and back views of a character](../images/character-editor/01-turnaround.png)
 
@@ -193,8 +196,10 @@ between the first prompt and the final export.
 - **A foundation for developers.** The repository contains readable Python
   implementations of Venice API integration, Suno's authenticated MCP service,
   live model discovery, background processing, cost estimation, and local
-  media assembly. Command-line image editing and a model-metadata helper also
-  provide useful starting points for custom scripts and integrations.
+  media assembly. Shared Qt geometry handling keeps every desktop application
+  usable across laptop screens, scaled desktops and changing monitor layouts.
+  Command-line image editing and a model-metadata helper also provide useful
+  starting points for custom scripts and integrations.
 
 ## What could you create?
 
@@ -224,6 +229,7 @@ project.
 
 [Installation and tool guide](../README.md) ·
 [Suno Music Project manual](suno-ai-music-project-user-manual.md) ·
+[Suno Library CLI manual](suno-library-user-manual.md) ·
 [Video Project Builder manual](venice-ai-video-project-user-manual.md) ·
 [Image Editor manual](venice-ai-image-edit-user-manual.md) ·
 [Character Editor manual](venice-ai-character-editor-user-manual.md)

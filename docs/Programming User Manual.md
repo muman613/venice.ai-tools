@@ -86,6 +86,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution. The script contains the video-model, quote, generation and stitching worker used by the Project Builder. |
 | Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `music_video`, `project_wizard`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
 | Music Slideshow | [venice-ai-slideshow-project.py](../venice-ai-slideshow-project.py) | `slideshow_project`, `image_edit`, `music_video`, `video_project`, `project_wizard`, `title_preview`, `tts`, `qt_theme`. |
+| Suno Library CLI | [suno-library.py](../suno-library.py) | `suno_mcp`, SQLite, CSV, JSON. |
 | Suno Music Project | [suno-ai-music-project.py](../suno-ai-music-project.py) | `suno_mcp`, `suno_music_project`, `venice_songwriting`, `tts`, `qt_theme`. |
 | Classic Video Generator | [venice-ai-video-classic.py](../venice-ai-video-classic.py) | Contains its fixed-length video workflow and worker in the script. |
 | Text to Speech | [venice-ai-tts.py](../venice-ai-tts.py) | `tts` and `html_text_extractor`. |
@@ -684,9 +685,10 @@ Source files [modules/character_editor.py](../modules/character_editor.py) and
 | `VIEWS` | Ordered mapping of `Front`, `Side` and `Back` to the three character image-path fields. |
 | `VIEW_DIRECTIONS` | Required angle instructions for each single-view generation. |
 | `character_project_paths(project_file)` | Validates a supported video, slideshow or Suno project document and returns its `ProjectPaths`. Video projects can have a separately recorded media root. |
-| `view_prompt(character, view)` | Combines the character name, description and authored generation prompt with the required angle, full-body composition and continuity instructions. |
+| `view_prompt(character, view, *, use_reference=None)` | Combines the character name, description and authored generation prompt with the required angle and full-body composition. When `use_reference=True`, includes reference-image continuity instructions for any angle. The default includes continuity instructions for side and back views. |
 | `generation_settings(model, aspect_ratio)` | Validates applicable model framing and returns the shared text-image generation settings, choosing the advertised default or first resolution tier when available. |
-| `generate_character_views(character, text_model, edit_model, api_key, *, aspect_ratio="9:16", existing=None, on_view=None)` | Returns a mapping of the three view names to validated `EditImage` objects. Generates a front view from text, then uses that same front image for both side and back edits. `existing` is an optional mapping of completed decoded images to reuse. `on_view(view, image)` is called after each newly completed request, so successful views can be retained if a later request fails. |
+| `generate_character_view(character, view, reference, edit_model, api_key, *, aspect_ratio="9:16")` | Generates one front, side or back view using the supplied `EditImage` or image path. Optional character text and the requested orientation enter the image-edit prompt. Returns the generated `EditImage`. |
+| `generate_character_views(character, text_model, edit_model, api_key, *, aspect_ratio="9:16", existing=None, on_view=None)` | Returns a mapping of the three view names to validated `EditImage` objects. Generates a front view from text, then uses that same front image for both side and back edits. `existing` is an optional mapping of completed decoded images to reuse. With an existing front reference, other views can be generated without a text model or identity text. `on_view(view, image)` is called after each newly completed request, so successful views can be retained if a later request fails. |
 
 `CharacterEditorWindow(project_file=None, global_library=CHARACTERS_PATH)` is a
 Qt window holding the current character library, selected original record,
@@ -696,6 +698,12 @@ the shared Qt palette (`"light"` or `"dark"`) and stores the selection in
 `VeniceAI/CharacterEditor` QSettings. `generated_view(str, object)` relays
 completed views to the GUI thread. `closeEvent(event)` resolves unsaved work
 and cleans up the temporary images after the request worker finishes.
+
+Each view's **Generate from Image…** button selects an image file or an
+available character view, loads a decoded snapshot and runs
+`generate_character_view()` through the shared `RequestWorker`. The returned
+image is staged only for the selected target view. The user can review and save
+the character draft after completion.
 
 `CharacterViewEditor(parent, view, path, api_key, model, on_accept)` extends
 `ImageEditorWindow` using the selected character view and the inherited image
@@ -1186,6 +1194,8 @@ python -m modules.suno_mcp
 python -m modules.suno_mcp --no-browser
 ```
 
+The read-only Suno Library CLI (`suno-library.py`) also uses `connect_suno(manual=args.no_browser)` without supplying an alternate browser or token storage. It discovers tool schemas and calls only `library-list`, `library-search`, or `audio-retrieve`. The `SunoClient.songs()` method enumerates cursor pages and deduplicates track IDs; `detail()` retrieves a single track. The CLI stores its local catalog separately from the shared OAuth credential file. See the [Suno Library CLI manual](suno-library-user-manual.md).
+
 The user responds to Suno's authorization and consent screen when required. Keep the MCP session inside the async context manager. The GUI application uses cancellation events and background workers to manage account connectivity. See the [Suno OAuth setup guide](suno-oauth-setup.md) for additional setup details.
 
 ## 14. Suno music projects
@@ -1386,6 +1396,28 @@ assert palette.color(QPalette.ColorRole.Window).name() == "#202124"
 
 A desktop application can keep the theme name in `QSettings` and apply the corresponding palette during startup or when its preferences change.
 
+### Keeping Qt windows on the active display
+
+`modules.qt_window` provides shared geometry handling for every desktop entry
+point. Call `fit_window_to_available_screen()` after building the interface and
+restoring saved geometry. It bounds the size and position to the active
+screen's available work area; pass `center=True` for a new, unsaved window. A
+queued post-show pass measures native frame decorations, keeping Windows title
+bars and borders inside the work area as well as the Qt client geometry.
+
+```python
+from modules.qt_window import fit_window_to_available_screen
+
+self.build_layout()
+self.restoreGeometry(saved_geometry)
+fit_window_to_available_screen(self)
+```
+
+`available_screen_geometry(window, margin=16)` returns the same inset work-area
+rectangle for tests or additional placement logic. Content whose minimum size
+can exceed that rectangle should be placed in a resizable `QScrollArea`, with
+primary actions kept outside the scrolled region when they must remain visible.
+
 ## 17. Integration, testing and maintenance
 
 ### Calling synchronous APIs from a desktop application
@@ -1431,6 +1463,7 @@ The offscreen Qt platform allows GUI tests to run without a visible display. Med
 | [test_video_project.py](../tests/test_video_project.py) | Project and scene helpers, file organization and character library behavior. |
 | [test_video_project_image_to_video.py](../tests/test_video_project_image_to_video.py) | Image-to-video scene recurrence, opening image caching and resume behavior. |
 | [test_project_wizard.py](../tests/test_project_wizard.py) | Offscreen Qt project creation, opening and renderer/media settings. |
+| [test_qt_window.py](../tests/test_qt_window.py) | Oversized and off-screen geometry, centered startup placement and preservation of valid saved geometry. |
 | [test_slideshow_project.py](../tests/test_slideshow_project.py) | Slideshow timeline, project resources, cached stills and local rendering. |
 | [test_suno_music_project.py](../tests/test_suno_music_project.py) | Draft validation, music project persistence, lyrics export, songwriting and resumable Suno generation. |
 

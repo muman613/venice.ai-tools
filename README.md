@@ -20,11 +20,12 @@ The repository is available on GitHub at [muman613/venice.ai-tools](https://gith
 | Story Writer | `venice-ai-story-writer.py` | Write and revise long-form Markdown with Venice chat models. |
 | Image Generator | `venice-ai-image.py` | Generate image variants with model-aware dimensions, styles, and parameters. |
 | Image Editor | `venice-ai-image-edit.py` | Compare an original image with successive prompt-driven edits and export revisions. |
-| Character Editor | `venice-ai-character-editor.py` | Manage global and project-local characters, generate matching front, side and back views, and refine each image. |
+| Character Editor | `venice-ai-character-editor.py` | Manage global and project-local characters, generate matching front, side and back views from text or reference images, and refine each image. |
 | Video Generator | `venice-ai-video.py` | Build variable-length image-to-video or text-to-video projects from sequential clips. |
 | Video Project Builder | `venice-ai-video-project.py` | Build music videos with reusable scenes, vocal isolation, lyric SRT timing, title cards, previews, and captioned renders. |
 | Music Slideshow | `venice-ai-slideshow-project.py` | Turn WAV or MP3 soundtracks into still-image videos with reusable character references, FFmpeg transitions, title cards, and timed lyrics. |
 | Suno Music Project | `suno-ai-music-project.py` | Draft lyrics and music styles with Venice text models, generate songs with Suno, and maintain a portable music project. |
+| Suno Library CLI | `suno-library.py` | List and search your songs, export metadata and lyrics, and synchronize a local catalog using the shared Suno authorization. |
 | Classic Video Generator | `venice-ai-video-classic.py` | Build a fixed one-minute video from four Wan 2.7 image-to-video clips. |
 | Text to Speech | `venice-ai-tts.py` | Queue TXT and HTML documents for conversion to MP3. |
 | Model Listing Helper | `list-models.py` | Print model metadata matching Wan 2.7 from the Venice models endpoint. |
@@ -69,6 +70,15 @@ After installing the dependencies in your virtual environment, run the same test
 ```bash
 QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
 ```
+
+## Desktop window sizing
+
+Every desktop application bounds and centers its initial window within the
+current display's available work area. If a saved window position came from a
+larger or disconnected monitor, the application reduces and repositions it so
+the title bar and controls remain reachable. Content-heavy editors expose
+scrollbars on constrained displays while retaining their normal layout on
+larger screens.
 
 ## API key configuration
 
@@ -198,8 +208,8 @@ python venice-ai-character-editor.py
 You can also pass an existing video, slideshow or Suno music project JSON file on the command line, or choose **Open Project…** in the editor. Use **Global Library** for reusable characters and the project library for characters specific to that production. Video and slideshow projects offer a **Character Editor…** button and a character-library reload control.
 
 1. Select a character or choose **New Character**. Enter its name, description and generation prompt.
-2. Choose the front image model, side/back editing model and aspect ratio. Select **Generate All 3 Views** to generate a front view and derive separate side and back views from it. **Generate Missing Views** can complete an existing character.
-3. Import or clear individual views, or choose **Edit…** to refine an image with the Image Editor's comparison, prompt and revision-history features. Choose **Use This View** to return the selected revision.
+2. Choose the text-to-image model, image-to-image model and aspect ratio. Select **Generate All 3 Views** to generate a front view and derive separate side and back views from it. **Generate Missing Views** can complete a character from an existing front image.
+3. Choose **Generate from Image…** for any view to create that angle from an existing character view or a local image file. Import or clear individual views, or choose **Edit…** to refine an image with the Image Editor's comparison, prompt and revision-history features. Choose **Use This View** to return the selected revision.
 4. Select **Save Character**. Global definitions and images are stored under `~/.local/share/venice-ai-video/`. Project-local definitions and images are stored under `<project>/characters/`. Reference-based video, slideshow and Image Generator requests automatically combine the available front, side and back views into one reference sheet per character, alongside its description. A single available view is sent directly.
 
 ![Character Editor showing three character views](images/character-editor/01-turnaround.png)
@@ -374,6 +384,24 @@ Use the numbered file that matches the chosen soundtrack. Use
 repeat a missing download. The application retains the original generation's
 idempotency key so a retry within Suno's 24-hour window reuses the same request.
 Select a saved take to play it in the GUI or open the project folder.
+
+## Suno Library CLI
+
+Use the same Suno account and saved Chrome profile configured in the Music
+Project GUI to browse your complete finished-song library from a terminal.
+
+```bash
+python suno-library.py login
+python suno-library.py list
+python suno-library.py search "A Perfect World"
+python suno-library.py export --format csv -o songs.csv
+python suno-library.py sync --with-lyrics
+python suno-library.py list --offline
+```
+
+The CLI makes read-only requests; it does not generate or download songs.
+See the [Suno Library CLI manual](docs/suno-library-user-manual.md) for
+account switching, exports, and offline catalog usage.
 
 ## Classic one-minute video generator
 
