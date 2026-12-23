@@ -141,9 +141,20 @@ def _desktop_exec(path):
     return f"/bin/sh {_desktop_string(quoted)}"
 
 
+def _run_desktop_utility(executable, *args):
+    """Run an optional desktop utility without failing the installation."""
+    try:
+        result = subprocess.run([executable, *args], capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
 def _install_desktop_entries(current, data_dir, desktop):
     menu = data_dir / "applications"
     menu.mkdir(parents=True, exist_ok=True)
+    gio = shutil.which("gio") if desktop else None
+    trust_failed = False
     for command, (name, categories) in APPLICATIONS.items():
         icon = "suno.png" if command.startswith("suno-") else "venice.png"
         filename = f"io.github.muman613.{command}.desktop"
@@ -155,7 +166,19 @@ def _install_desktop_entries(current, data_dir, desktop):
         )
         _write_file(menu / filename, content)
         if desktop:
-            _write_file(desktop / filename, content, mode=0o755)
+            shortcut = desktop / filename
+            _write_file(shortcut, content, mode=0o755)
+            # GNOME Desktop Icons also requires trusted metadata on executable launchers.
+            if not gio or not _run_desktop_utility(gio, "set", "-t", "string", str(shortcut),
+                                                   "metadata::trusted", "true"):
+                trust_failed = True
+
+    if trust_failed:
+        print("Could not mark all desktop shortcuts trusted automatically. If prompted, "
+              "right-click a shortcut and select Allow Launching.", file=sys.stderr)
+    refresh_menu = shutil.which("update-desktop-database")
+    if refresh_menu and not _run_desktop_utility(refresh_menu, str(menu)):
+        print(f"Could not refresh the application menu database at {menu}.", file=sys.stderr)
 
 
 def _configure_path(config, bin_dir):
