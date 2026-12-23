@@ -281,12 +281,13 @@ Open an image, choose a Venice vision model, and review the estimated USD cost
 before sending it. The default model is **Venice Uncensored 1.2**. Edit the
 instructions to request a caption, alt text, or a transcription of visible
 text, then copy the response or save it as TXT. Save frequently used
-instructions as named custom prompts in the desktop app. Create a project
-to move successfully described images into its `images/` folder with numbered
-project filenames starting at revision `r01`, save
+instructions as named custom prompts in the desktop app. Create a project by
+choosing a parent directory and entering a project name. Move successfully
+described images into its `images/` folder with numbered project filenames
+starting at revision `r01`, save
 numbered stories in `descriptions/`, and browse prior images and results in
 **Project History**. The desktop app also remembers
-your last image source and text export directories across restarts, and
+your last model, token limit, image source and text export directories across restarts, and
 preselects the loaded image when you reopen the file picker.
 
 ```bash

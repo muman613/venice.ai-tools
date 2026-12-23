@@ -21,12 +21,13 @@ file. You can also enter it in **Venice API key** in the desktop app.
 ## Describe an image
 
 1. Select **Open Image…** and choose an image.
-2. Select a **Vision model**. The initial choice is **Venice Uncensored 1.2**.
+2. Select a **Vision model**. On first launch, the default is **Venice Uncensored 1.2**.
    Select **Refresh Models** to reload available models and prices from Venice.
 3. Edit **Instructions** or choose a saved prompt for the result you want.
    For example, enter “Transcribe the visible text, preserving line breaks.”
 4. Set **Max tokens** and review **Cost**. The limit includes reasoning
-   tokens when the model uses them.
+   tokens when the model uses them. The desktop app remembers the selected
+   vision model and token limit across restarts.
 5. Select **Describe Image** to send the image and instructions to Venice.
    Use **Copy Text** or **Save Text…** to keep the result.
 
@@ -36,9 +37,14 @@ file. You can also enter it in **Venice API key** in the desktop app.
 
 ### Work with a project
 
-1. Click **New Project…** or choose it from **File**. Select a directory
-   (create a new folder in the picker if needed). The directory's name becomes
-   the project name.
+1. Click **New Project…** or choose it from **File**. Select the parent
+   directory where the project should live, then enter the **Project name**
+   and click **OK**. The app immediately creates a folder with that name,
+   the project manifest, and the `images/` and `descriptions/` directories.
+   For example, choosing `Documents/Projects` and naming the project
+   `Cedar Lake` creates `Documents/Projects/Cedar Lake/`.
+
+   ![New Project name dialog after selecting the parent directory](../images/image-to-text-new-project.png)
 2. Open an image from your source directory and click **Describe Image**.
    After Venice returns a description, the app saves the original image bytes
    in the project's `images/` directory with a name such as `Cedar Lake-001-r01.png`.
@@ -62,7 +68,9 @@ image again. Generated results are stored in the project even before text export
 
 ![Project History displaying a numbered image and its generated stories](../images/image-to-text-project-history.png)
 
-Use **Open Project…** to reopen its directory and continue working. The whole
+Use **Open Project…** to reopen its directory and continue working. The vision
+model and token limit from the project's latest generated description are
+restored when available. The whole
 project directory is portable and contains the manifest, archived images, and
 exported stories. Use **Close Project** to return to the standalone workflow.
 If project archiving fails after a successful description, **Save Text** retries

@@ -62,10 +62,14 @@ class ImageToTextWindow(QMainWindow):
         self.model_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.model_combo.setMinimumContentsLength(25)
         self.model_combo.addItem(DEFAULT_MODEL_NAME, VisionModel(DEFAULT_MODEL, DEFAULT_MODEL_NAME))
+        self._model_catalog_loaded = False
+        saved_model = self.settings.value("generation/model", DEFAULT_MODEL, str)
+        if saved_model:
+            self._select_model(saved_model, self.settings.value("generation/model_name", saved_model, str))
         self.refresh_button = QPushButton("Refresh Models")
         self.max_tokens = QSpinBox()
         self.max_tokens.setRange(1, 8192)
-        self.max_tokens.setValue(DEFAULT_MAX_TOKENS)
+        self.max_tokens.setValue(self.settings.value("generation/max_tokens", DEFAULT_MAX_TOKENS, int))
         self.max_tokens.setToolTip("Maximum completion tokens, including reasoning when the model uses it.")
         self.cost_label = QLabel()
         self.cost_label.setWordWrap(True)
@@ -104,8 +108,8 @@ class ImageToTextWindow(QMainWindow):
         self._build_layout()
         self.key_edit.textChanged.connect(self._update_controls)
         self.key_edit.editingFinished.connect(self._refresh_models)
-        self.model_combo.currentIndexChanged.connect(self._update_estimate)
-        self.max_tokens.valueChanged.connect(self._update_estimate)
+        self.model_combo.currentIndexChanged.connect(self._generation_settings_changed)
+        self.max_tokens.valueChanged.connect(self._generation_settings_changed)
         self.prompt.textChanged.connect(self._update_estimate)
         self.prompt_combo.currentIndexChanged.connect(self._load_prompt)
         self.prompt_combo.activated.connect(self._load_prompt)
@@ -262,10 +266,13 @@ class ImageToTextWindow(QMainWindow):
     def _new_project(self):
         if not self._confirm_pending():
             return
-        directory = self._choose_project_directory("New Image to Text Project Directory")
-        if directory:
+        directory = self._choose_project_directory("Choose Project Parent Directory")
+        if not directory:
+            return
+        name, accepted = QInputDialog.getText(self, "New Project", "Project name")
+        if accepted:
             try:
-                self._set_project(ImageToTextProject.create(directory))
+                self._set_project(ImageToTextProject.create(directory, name))
             except (OSError, ValueError) as exc:
                 self.status.setText(f"Could not create project: {exc}")
 
@@ -300,10 +307,19 @@ class ImageToTextWindow(QMainWindow):
         if project:
             self.settings.setValue("paths/project", str(project.root.parent))
             self.settings.sync()
+        message = f"Opened project {project.name}." if project else "Project closed."
+        if project and project.descriptions:
+            latest = max(project.descriptions, key=lambda description: description.number)
+            with QSignalBlocker(self.model_combo), QSignalBlocker(self.max_tokens):
+                restored = self._select_model(latest.model)
+                self.max_tokens.setValue(latest.max_tokens)
+            self._generation_settings_changed()
+            if not restored:
+                message += f" Model {latest.model} is unavailable; using {self.model_combo.currentText()}."
         self._refresh_history()
         self.tabs.setTabEnabled(1, project is not None)
         self.tabs.setCurrentIndex(1 if project and project.images else 0)
-        self.status.setText(f"Opened project {project.name}." if project else "Project closed.")
+        self.status.setText(message)
         self._update_estimate()
 
     def _selected_history_image(self):
@@ -503,8 +519,31 @@ class ImageToTextWindow(QMainWindow):
             self._start_request("Loading vision models and pricing…",
                                 partial(fetch_vision_models, api_key=key), self._set_models)
 
+    def _select_model(self, model_id, display_name=None):
+        for index in range(self.model_combo.count()):
+            if self.model_combo.itemData(index).model_id == model_id:
+                self.model_combo.setCurrentIndex(index)
+                return True
+        if self._model_catalog_loaded:
+            self.model_combo.setCurrentIndex(0)
+            return False
+        # Restore a saved ID before the asynchronous catalog supplies names and pricing.
+        model = VisionModel(model_id, display_name or model_id)
+        self.model_combo.addItem(model.name, model)
+        self.model_combo.setCurrentIndex(self.model_combo.count() - 1)
+        return True
+
+    def _generation_settings_changed(self):
+        model = self.model_combo.currentData()
+        self.settings.setValue("generation/model", model.model_id)
+        self.settings.setValue("generation/model_name", model.name)
+        self.settings.setValue("generation/max_tokens", self.max_tokens.value())
+        self.settings.sync()
+        self._update_estimate()
+
     def _set_models(self, models):
         selected_id = self.model_combo.currentData().model_id
+        self._model_catalog_loaded = bool(models)
         available = {model.model_id: model for model in models}
         default_model = available.pop(DEFAULT_MODEL, VisionModel(DEFAULT_MODEL, DEFAULT_MODEL_NAME))
         self.model_combo.blockSignals(True)
@@ -517,7 +556,10 @@ class ImageToTextWindow(QMainWindow):
         self.model_combo.blockSignals(False)
         self._update_estimate()
         if models:
-            self.status.setText(f"Loaded {len(models)} vision models.")
+            message = f"Loaded {len(models)} vision models."
+            if self.model_combo.currentData().model_id != selected_id:
+                message += f" Model {selected_id} is unavailable; using {self.model_combo.currentText()}."
+            self.status.setText(message)
         else:
             self.status.setText("Venice returned no online vision models.")
 
@@ -557,6 +599,7 @@ class ImageToTextWindow(QMainWindow):
     def _describe(self):
         if not self._confirm_pending():
             return
+        self._generation_settings_changed()
         self._pending_description = None
         prompt = self.prompt.toPlainText()
         model = self.model_combo.currentData().model_id

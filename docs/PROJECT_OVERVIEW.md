@@ -233,8 +233,10 @@ image. The tool starts with Venice Uncensored 1.2 and supports both desktop
 and command-line use. The desktop app remembers image and text export
 directories across sessions, preselects the current image in the file picker,
 and lets you save and reuse named custom prompts. An optional project archives
-successfully described images under numbered project filenames starting at revision `r01` and records every
-generated description. Export stories as numbered TXT files and revisit images,
+successfully described images under numbered project filenames starting at
+revision `r01` and records every generated description. New projects create a
+named folder in the selected parent directory. The desktop app remembers the
+vision model and completion token limit. Export stories as numbered TXT files and revisit images,
 instructions, and results in **Project History**.
 
 ### Give images motion

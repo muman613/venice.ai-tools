@@ -310,11 +310,15 @@ class ImageToTextDesktopTests(unittest.TestCase):
     def test_project_archives_named_images_and_browses_multiple_descriptions(self):
         """Create and reopen a project through File, export stories, and browse history."""
         root = self.destination / "Cedar Lake"
-        root.mkdir()
         window = self._window()
-        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(root)):
+        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
+              patch.object(QInputDialog, "getText", return_value=("Cedar Lake", True))):
             window.new_project_action.trigger()
         self.assertIsNotNone(window.project)
+        self.assertEqual(window.project.root, root)
+        self.assertTrue(window.project.file.is_file())
+        self.assertTrue((root / "images").is_dir())
+        self.assertTrue((root / "descriptions").is_dir())
 
         def describe(text):
             window.key_edit.setText("offline-test-key")
@@ -344,6 +348,10 @@ class ImageToTextDesktopTests(unittest.TestCase):
                          "Another description of the first image\n")
         start, _ = self._select_image(window.open_action.trigger, self.second)
         self.assertEqual(start, str(self.first.parent))
+        model = image_to_text.VisionModel("other-vision", "Other Vision", 1, 2)
+        window._set_models([model])
+        window.model_combo.setCurrentIndex(1)
+        window.max_tokens.setValue(2048)
         describe("Second image")
         self.assertFalse(self.second.exists())
         self.assertEqual(window.image_path, root / "images" / "Cedar Lake-002-r01.png")
@@ -351,8 +359,13 @@ class ImageToTextDesktopTests(unittest.TestCase):
         window.close()
 
         reopened = self._window()
+        reopened._set_models([model])
+        reopened.model_combo.setCurrentIndex(0)
+        reopened.max_tokens.setValue(512)
         with patch.object(QFileDialog, "getExistingDirectory", return_value=str(root)):
             reopened.open_project_action.trigger()
+        self.assertEqual(reopened.model_combo.currentData(), model)
+        self.assertEqual(reopened.max_tokens.value(), 2048)
         self.assertEqual(reopened.tabs.currentIndex(), 1)
         reopened.history_images.setCurrentRow(0)
         self.assertEqual(reopened.history_descriptions.count(), 2)
@@ -372,9 +385,9 @@ class ImageToTextDesktopTests(unittest.TestCase):
     def test_project_failed_request_and_archive_retry_keep_source_safe(self):
         """Only remove the image after a successful request and committed project history."""
         root = self.destination / "Retry Project"
-        root.mkdir()
         window = self._window()
-        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(root)):
+        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
+              patch.object(QInputDialog, "getText", return_value=("Retry Project", True))):
             window.new_project_action.trigger()
         window.open_image(self.first)
         window.key_edit.setText("offline-test-key")
@@ -404,6 +417,46 @@ class ImageToTextDesktopTests(unittest.TestCase):
             request.assert_not_called()
         self.assertFalse(self.first.exists())
         self.assertEqual((root / "descriptions" / "Retry Project-001.txt").read_text(), result.text + "\n")
+
+    def test_new_project_name_is_requested_only_after_directory_selection(self):
+        """Cancel either wizard step without creating anything and preserve an existing project."""
+        window = self._window()
+        with (patch.object(QFileDialog, "getExistingDirectory", return_value=""),
+              patch.object(QInputDialog, "getText") as name_dialog):
+            window.new_project_action.trigger()
+            name_dialog.assert_not_called()
+        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
+              patch.object(QInputDialog, "getText", return_value=("Canceled", False))):
+            window.new_project_action.trigger()
+        self.assertEqual(list(self.destination.iterdir()), [])
+        self.assertIsNone(window.project)
+        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
+              patch.object(QInputDialog, "getText", return_value=("Named Project", True))):
+            window.new_project_button.click()
+            existing = window.project
+            window.new_project_button.click()
+        self.assertIs(window.project, existing)
+        self.assertTrue(existing.file.is_file())
+
+    def test_model_and_token_preferences_restore_before_and_after_model_refresh(self):
+        """Persist the selected model identity and token size across sessions."""
+        window = self._window()
+        model = image_to_text.VisionModel("other-vision", "Other Vision", 1, 2)
+        window._set_models([model])
+        window.model_combo.setCurrentIndex(1)
+        window.max_tokens.setValue(4096)
+        window.close()
+
+        reopened = self._window()
+        self.assertEqual(reopened.model_combo.currentData().model_id, model.model_id)
+        self.assertEqual(reopened.model_combo.currentText(), model.name)
+        self.assertEqual(reopened.max_tokens.value(), 4096)
+        reopened._set_models([model])
+        self.assertEqual(reopened.model_combo.currentData(), model)
+        self.assertEqual(reopened.max_tokens.value(), 4096)
+        reopened._set_models([image_to_text.VisionModel("another-model", "Another Model")])
+        self.assertEqual(reopened.model_combo.currentData().model_id, image_to_text.DEFAULT_MODEL)
+        self.assertIn("unavailable", reopened.status.text())
 
 
 class ImageToTextProjectTests(unittest.TestCase):
@@ -439,6 +492,17 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertFalse(self.source.exists())
         self.assertEqual(image.path, "images/My Project-001-r01.jpg")
         self.assertEqual(description.image_number, image.number)
+
+    def test_named_project_creation_validates_name_and_rolls_back_empty_folder(self):
+        """Reject path escapes and clean up an unsuccessful creation attempt."""
+        parent = self.project.root.parent
+        for name in ("", "../escape", "a/b", "a\\b"):
+            with self.assertRaises(ValueError):
+                image_to_text_project.ImageToTextProject.create(parent, name)
+        with patch.object(image_to_text_project, "_write_new_file", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                image_to_text_project.ImageToTextProject.create(parent, "New Project")
+        self.assertFalse((parent / "New Project").exists())
 
     def test_changed_source_and_preexisting_destinations_are_preserved(self):
         """Archive the exact described snapshot and skip colliding project names."""

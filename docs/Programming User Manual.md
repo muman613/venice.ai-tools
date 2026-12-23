@@ -2040,7 +2040,8 @@ the full multiline `text`. Prompt names are unique regardless of case.
 
 The optional [modules.image_to_text_project](../modules/image_to_text_project.py)
 project API uses a version 1 `project.venice-image-to-text-project.json` manifest
-in a user-selected directory. The directory name becomes the project name, and
+in a named directory created beneath the selected parent directory. The name
+entered in the New Project dialog becomes the project name, and
 `images/` and `descriptions/` contain numbered project-named assets. New images
 use the filename `<project>-<image number>-r01.<extension>` and story exports
 use `<project>-<description number>.txt`. Existing image paths without the
@@ -2054,7 +2055,7 @@ description have been recorded successfully.
 
 | Project API | Behavior |
 | --- | --- |
-| `ImageToTextProject.create(directory)` | Initialize a new project in an existing named directory, refusing to replace an existing manifest. |
+| `ImageToTextProject.create(directory, name=None)` | Create the named project folder beneath an existing parent, immediately including the manifest and resource directories. With `name=None`, initialize the supplied existing directory. Existing projects are protected from replacement. |
 | `ImageToTextProject.load(directory)` | Load and validate the manifest and internal file references. |
 | `project.record_description(source, image, result, *, prompt, model, max_tokens)` | Archive an `EditImage` snapshot and record an `ImageDescription`. Return `(ProjectImage, ProjectDescription, warning)`; the warning describes any retained or changed original. |
 | `project.image_path(image)` | Resolve a `ProjectImage` within the project image directory. |
@@ -2062,6 +2063,12 @@ description have been recorded successfully.
 | `project.export_description(number)` | Save a generated record to a numbered UTF-8 TXT file in `descriptions/`, returning its path and preserving existing unrelated files. |
 
 `paths/project` remembers the parent directory used by the project's directory chooser.
+The GUI persists the selected model ID, display name, and completion token
+limit in `generation/model`, `generation/model_name`, and `generation/max_tokens`.
+Opening a project with generated descriptions restores the latest record's
+model ID and token limit. Model refresh replaces the temporary saved-model
+entry with current catalog pricing and falls back to the default model if the
+saved model is unavailable.
 
 | API | Behavior |
 | --- | --- |

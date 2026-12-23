@@ -99,17 +99,37 @@ class ImageToTextProject:
         return target
 
     @classmethod
-    def create(cls, directory):
-        """Initialize a project in the selected directory without replacing existing files."""
-        root = Path(directory).expanduser().resolve(strict=True)
-        if not root.is_dir() or not root.name:
-            raise ValueError("Choose a named project directory.")
-        project = cls(root, root.name)
-        if project.file.exists() or project.file.is_symlink():
-            raise FileExistsError("This directory already contains an Image to Text project. Open it instead.")
-        for name in ("images", "descriptions"):
-            project._directory(name).mkdir(exist_ok=True)
-        _write_new_file(project.file, json.dumps(project._payload(), indent=2).encode("utf-8"))
+    def create(cls, directory, name=None):
+        """Create a named project beneath a parent directory, or initialize an existing directory."""
+        parent = Path(directory).expanduser().resolve(strict=True)
+        if not parent.is_dir():
+            raise ValueError("Choose an existing project directory.")
+        create_folder = name is not None
+        name = name.strip() if create_folder else parent.name
+        if not name or not name.isprintable() or name in (".", "..") or "/" in name or "\\" in name:
+            raise ValueError("Enter a project name without directory separators.")
+        root = parent / name if create_folder else parent
+        project = cls(root, name)
+        if create_folder:
+            try:
+                root.mkdir()
+            except FileExistsError as exc:
+                raise FileExistsError(f"Project folder already exists: {root}. Choose another name or open the existing project.") from exc
+        try:
+            if project.file.exists() or project.file.is_symlink():
+                raise FileExistsError("This directory already contains an Image to Text project. Open it instead.")
+            for asset_directory in ("images", "descriptions"):
+                project._directory(asset_directory).mkdir(exist_ok=True)
+            _write_new_file(project.file, json.dumps(project._payload(), indent=2).encode("utf-8"))
+        except BaseException:
+            if create_folder:
+                # Only remove empty directories created for this attempt.
+                for path in (root / "images", root / "descriptions", root):
+                    try:
+                        path.rmdir()
+                    except OSError:
+                        pass
+            raise
         return project
 
     @classmethod
