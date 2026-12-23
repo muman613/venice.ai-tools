@@ -53,6 +53,9 @@ from PySide6.QtWidgets import (
 
 from modules.music_video import OperationCancelled, run_cancellable
 from modules.qt_window import fit_window_to_available_screen
+from modules.venice_credentials import (
+    VeniceRequestAuth, get_environment_api_key, has_venice_credentials, keyring_enabled, require_venice_api_key,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -636,7 +639,7 @@ class VeniceVideoModelsWorker(QObject):
             response = requests.get(
                 MODELS_URL,
                 headers={
-                    "Authorization": f"Bearer {self.api_key}",
+                    "Authorization": f"Bearer {require_venice_api_key(self.api_key)}",
                     "Accept": "application/json",
                 },
                 params={
@@ -731,12 +734,8 @@ class VeniceVideoWorker(QObject):
         self.cancel_event = threading.Event()
 
         self.session = requests.Session()
-        self.session.headers.update(
-            {
-                "Authorization": f"Bearer {self.api_key}",
-                "Accept": "application/json",
-            }
-        )
+        self.session.headers["Accept"] = "application/json"
+        self.session.auth = VeniceRequestAuth(self.api_key)
 
     def cancel(self):
         """Request cooperative cancellation from any thread."""
@@ -2990,10 +2989,7 @@ class VideoWindow(QMainWindow):
         self.generating = False
         self.model_settings = {}
 
-        self.api_key = os.environ.get(
-            "VENICE_API_KEY",
-            "",
-        ).strip()
+        self.api_key = "" if keyring_enabled() else (get_environment_api_key() or "").strip()
         self.settings = QSettings(
             SETTINGS_ORG,
             SETTINGS_APP,
@@ -3566,7 +3562,7 @@ class VideoWindow(QMainWindow):
 
     def ensure_api_key(self):
         """Load or request the Venice API key."""
-        if self.api_key:
+        if has_venice_credentials(self.api_key):
             return True
 
         api_key, accepted = QInputDialog.getText(
@@ -3637,7 +3633,7 @@ class VideoWindow(QMainWindow):
     def startup(self):
         """Load session prerequisites after the window is visible."""
         self.update_source_controls()
-        if self.ensure_api_key():
+        if not keyring_enabled() and self.ensure_api_key():
             self.load_video_models()
 
     def selected_generation_mode(self):

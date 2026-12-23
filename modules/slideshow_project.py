@@ -23,6 +23,7 @@ from modules.music_video import (
     title_caption_alignment, title_frame_filter, transcribe_words, validate_cues,
 )
 from modules.tts import API_BASE_URL, get_venice_api_key
+from modules.venice_credentials import require_venice_api_key
 from modules.video_project import mux_project_audio, probe_audio_duration, project_slug, save_project
 from modules.venice_pricing import model_pricing
 
@@ -231,7 +232,7 @@ def frame_size(settings, image=False):
 
 def fetch_text_image_models(api_key, *, timeout=30):
     """Discover live text-to-image models with their generation constraints and prices."""
-    response = requests.get(f"{API_BASE_URL}/models", headers={"Authorization": f"Bearer {api_key}"},
+    response = requests.get(f"{API_BASE_URL}/models", headers={"Authorization": f"Bearer {require_venice_api_key(api_key)}"},
                             params={"type": "image"}, timeout=timeout)
     response.raise_for_status()
     models = response.json()["data"]

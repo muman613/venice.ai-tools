@@ -6,7 +6,7 @@ import sys
 
 from PySide6.QtCore import QIODevice, QSaveFile, Qt, QTimer
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+    QApplication, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
     QMainWindow, QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
 
@@ -15,6 +15,8 @@ from modules.image_to_text import (
     DEFAULT_MAX_TOKENS, DEFAULT_MODEL, DEFAULT_MODEL_NAME, DEFAULT_PROMPT, VisionModel,
     describe_image, estimate_cost, fetch_vision_models, format_estimate, load_image,
 )
+from modules.qt_credentials import api_key_field
+from modules.venice_credentials import has_venice_credentials
 from modules.qt_window import fit_window_to_available_screen
 from modules.tts import get_venice_api_key
 
@@ -30,9 +32,7 @@ class ImageToTextWindow(QMainWindow):
         self.image_path = None
         self.worker = None
 
-        self.key_edit = QLineEdit(get_venice_api_key() or "")
-        self.key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.key_edit.setPlaceholderText("VENICE_API_KEY")
+        self.key_edit = api_key_field(get_venice_api_key)
 
         self.model_combo = QComboBox()
         self.model_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -154,7 +154,7 @@ class ImageToTextWindow(QMainWindow):
 
     def _refresh_models(self):
         key = self.key_edit.text().strip()
-        if key and self.worker is None:
+        if has_venice_credentials(key) and self.worker is None:
             self._start_request("Loading vision models and pricing…",
                                 partial(fetch_vision_models, api_key=key), self._set_models)
 
@@ -187,7 +187,7 @@ class ImageToTextWindow(QMainWindow):
 
     def _update_controls(self):
         idle = self.worker is None
-        has_key = bool(self.key_edit.text().strip())
+        has_key = has_venice_credentials(self.key_edit.text().strip())
         for control in (self.key_edit, self.model_combo, self.open_button, self.prompt, self.max_tokens):
             control.setEnabled(idle)
         self.refresh_button.setEnabled(idle and has_key)

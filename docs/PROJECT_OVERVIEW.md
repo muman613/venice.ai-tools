@@ -20,6 +20,13 @@ point for other tools in the collection. A song can become a music video, a
 story can become a narrated production, and a single image can become the
 opening frame of a cinematic sequence.
 
+The tools can share one Venice API credential through the dedicated,
+password-protected GNOME Keyring collection. The **Venice AI API Keyring** manager
+handles storing, migration, replacement, locking and unlocking through Linux
+Secret Service. Applications can request unlock when they need Venice access.
+Local production workflows can continue with the collection locked. See the
+[Keyring user manual](venice-ai-keyring-user-manual.md) for setup and automation.
+
 ## Turn a song idea into a complete music video
 
 Music is one of the most powerful examples of how the tools work together. An

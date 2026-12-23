@@ -54,6 +54,9 @@ from PySide6.QtWidgets import (
 )
 
 from modules.qt_window import fit_window_to_available_screen
+from modules.venice_credentials import (
+    VeniceRequestAuth, get_environment_api_key, has_venice_credentials, keyring_enabled,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -169,12 +172,8 @@ class VeniceOneMinuteWorker(QObject):
         self.output_stem = self.output_file.stem
 
         self.session = requests.Session()
-        self.session.headers.update(
-            {
-                "Authorization": f"Bearer {self.api_key}",
-                "Accept": "application/json",
-            }
-        )
+        self.session.headers["Accept"] = "application/json"
+        self.session.auth = VeniceRequestAuth(self.api_key)
 
     def run(self):
         """Run segmentation, generation, frame extraction, and stitching."""
@@ -1389,10 +1388,7 @@ class OneMinuteWindow(QMainWindow):
         self.thread = None
         self.worker = None
 
-        self.api_key = os.environ.get(
-            "VENICE_API_KEY",
-            "",
-        ).strip()
+        self.api_key = "" if keyring_enabled() else (get_environment_api_key() or "").strip()
 
         self.setWindowTitle(
             "Venice Wan 2.7 One-Minute Video"
@@ -1626,7 +1622,7 @@ class OneMinuteWindow(QMainWindow):
 
     def ensure_api_key(self):
         """Load or request the Venice API key."""
-        if self.api_key:
+        if has_venice_credentials(self.api_key):
             return True
 
         api_key, accepted = QInputDialog.getText(

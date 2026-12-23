@@ -36,6 +36,7 @@ from modules.suno_music_project import (
     DEFAULT_DRAFT, PROJECT_SUFFIX, MusicProject, account_models, run_generation, valid_audio_file,
 )
 from modules.tts import get_venice_api_key
+from modules.venice_credentials import keyring_enabled
 from modules.venice_songwriting import SongwritingModel, fetch_songwriting_models, generate_songwriting
 
 
@@ -54,7 +55,7 @@ class VeniceModelsWorker(QThread):
         try:
             self.models_ready.emit(fetch_songwriting_models(self.api_key))
         except Exception as exc:
-            self.failed.emit(str(exc).replace(self.api_key, "[redacted]"))
+            self.failed.emit(str(exc).replace(self.api_key, "[redacted]") if self.api_key else str(exc))
 
 
 class SongwritingWorker(QThread):
@@ -74,7 +75,7 @@ class SongwritingWorker(QThread):
         try:
             self.song_ready.emit(generate_songwriting(self.api_key, self.model, self.draft))
         except Exception as exc:
-            self.failed.emit(str(exc).replace(self.api_key, "[redacted]"))
+            self.failed.emit(str(exc).replace(self.api_key, "[redacted]") if self.api_key else str(exc))
 
 
 class AccountWorker(QThread):
@@ -808,6 +809,9 @@ class MusicProjectWindow(QMainWindow):
         self.statusBar().showMessage(f"Connected to Suno — {len(models)} available models.", 5000)
 
     def _ensure_venice_key(self):
+        if keyring_enabled():
+            self.venice_api_key = None
+            return True
         if not self.venice_api_key:
             try:
                 self.venice_api_key = get_venice_api_key()

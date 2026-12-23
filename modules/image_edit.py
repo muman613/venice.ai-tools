@@ -13,6 +13,7 @@ import requests
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from modules.tts import get_venice_api_key
+from modules.venice_credentials import CredentialError
 from modules.venice_pricing import model_pricing, usd_amount
 
 
@@ -324,7 +325,7 @@ def main(argv=None):
             )
             image.save(args.output)
             print(f"Edit {number} saved to {args.output}", flush=True)
-    except (OSError, ValueError, ImageEditError) as exc:
+    except (OSError, ValueError, ImageEditError, CredentialError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     return 0

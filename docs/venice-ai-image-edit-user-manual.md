@@ -20,10 +20,13 @@ dependencies include PySide6, Requests and Pillow.
 Follow the [suite installation guide](../README.md#installation) to install
 the editor and its dependencies.
 
-Provide your API key through the `VENICE_API_KEY` environment variable. The
-editor also accepts a key in a local `.env` or `venice.env` file, or directly
-in its masked **API key** field. A key entered in the window is used for the
-current application run. Keep API keys out of source control.
+Configure the shared [Venice AI API Keyring](venice-ai-keyring-user-manual.md)
+to store the API key with a dedicated keyring password. In keyring mode the
+**API key** field indicates GNOME Keyring and the editor requests unlock when
+needed. In environment mode, the editor accepts `VENICE_API_KEY` from the
+environment, a local `.env` or `venice.env` file, or the masked **API key** field.
+A manually entered environment-mode key is used for the current run.
+Keep API keys out of source control.
 
 ```bash
 export VENICE_API_KEY="your-api-key"
@@ -41,8 +44,9 @@ Open **Venice AI Image Editor** from the applications menu or run:
 venice-ai-image-edit
 ```
 
-The model catalog loads automatically if the key is available at startup. If
-you enter the key after starting the application, select **Refresh Models** to
+The model catalog loads automatically if an environment-mode key is available
+at startup. In keyring mode, or if you enter a key after starting the application,
+select **Refresh Models** to
 retrieve the catalog. The initial default editing model is
 `firered-image-edit` (FireRed). The previously selected model is remembered
 between runs.
@@ -208,8 +212,8 @@ current display before it opens.
 
 ## 8. Command-line operation
 
-The same program supports command-line use without opening the GUI. With
-`VENICE_API_KEY` configured (or a local key file available), list the current
+The same program supports command-line use without opening the GUI. With a
+configured Venice credential, list the current
 editing models, base USD prices and privacy labels.
 
 ```bash
@@ -283,7 +287,7 @@ session.current.image.save("cherry-blossoms-final.png")
 
 | Symptom | What to check |
 | --- | --- |
-| Model refresh fails | Verify the API key and internet connection, then select **Refresh Models**. |
+| Model refresh fails | Unlock the keyring or verify the environment credential, check internet access, then select **Refresh Models**. |
 | Base edit price says unavailable | Refresh the model list. Manually typed IDs may have no local pricing metadata. |
 | Apply Edit is disabled | Verify that an image and API key are present, a model is selected and the prompt is within the character limit. |
 | Source image cannot be opened | Check the file format, integrity, size and pixel count. |

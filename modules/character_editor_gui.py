@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
 from modules.character_editor import VIEWS, character_project_paths, generate_character_view, generate_character_views
 from modules.image_edit import EditImage, EditModel
 from modules.image_edit_gui import IMAGE_FILTER, ImageEditorWindow, ImagePreview, RequestWorker
+from modules.qt_credentials import api_key_field
+from modules.venice_credentials import has_venice_credentials
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_theme import theme_palette
 from modules.slideshow_project import DEFAULT_REFERENCE_MODEL, DEFAULT_TEXT_MODEL, TextImageModel, fetch_image_models
@@ -36,7 +38,8 @@ class CharacterViewEditor(ImageEditorWindow):
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setWindowTitle(f"Edit Character — {view} View")
         self.on_accept = on_accept
-        self.api_key_edit.setText(api_key)
+        if not self.api_key_edit.isReadOnly():
+            self.api_key_edit.setText(api_key)
         self.model_combo.clear()
         self.model_combo.addItem(model.model_id, model)
         self.open_button.hide()
@@ -142,9 +145,7 @@ class CharacterEditorWindow(QMainWindow):
         for field in (self.name_edit, self.description_edit, self.prompt_edit):
             field.textChanged.connect(self._update_controls)
 
-        self.api_key_edit = QLineEdit(get_venice_api_key() or "")
-        self.api_key_edit.setEchoMode(QLineEdit.Password)
-        self.api_key_edit.setPlaceholderText("VENICE_API_KEY")
+        self.api_key_edit = api_key_field(get_venice_api_key)
         self.text_model = QComboBox()
         self.edit_model = QComboBox()
         for combo, default, cls in ((self.text_model, DEFAULT_TEXT_MODEL, TextImageModel),
@@ -590,7 +591,7 @@ class CharacterEditorWindow(QMainWindow):
         self.delete_button.setEnabled(active and self.original is not None)
         self.copy_button.setEnabled(active and self.original is not None and self.project_paths is not None)
         self.save_button.setEnabled(active and bool(self.name_edit.text().strip()))
-        has_key = bool(self.api_key_edit.text().strip())
+        has_key = has_venice_credentials(self.api_key_edit.text().strip())
         self.refresh_models_button.setEnabled(ready and has_key)
         can_generate_from_text = (active and has_key and bool(self.name_edit.text().strip())
                                   and bool(self.description_edit.toPlainText().strip() or self.prompt_edit.toPlainText().strip())

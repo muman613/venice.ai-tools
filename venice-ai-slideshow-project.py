@@ -32,6 +32,7 @@ from modules.slideshow_project import (
 )
 from modules.title_preview import StillTitlePreview
 from modules.tts import get_venice_api_key
+from modules.venice_credentials import CredentialError, keyring_enabled, store_keyring_api_key
 from modules.video_project import load_project_characters, probe_audio_duration
 
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp)"
@@ -170,7 +171,7 @@ class SlideshowWindow(QMainWindow):
         self.selected_index = -1
         self.worker = None
         self.worker_callback = None
-        self.api_key = get_venice_api_key()
+        self.api_key = None if keyring_enabled() else get_venice_api_key()
         self.text_models = [TextImageModel(DEFAULT_TEXT_MODEL, DEFAULT_TEXT_MODEL)]
         self.edit_models = [EditModel(DEFAULT_REFERENCE_MODEL, DEFAULT_REFERENCE_MODEL)]
         self.characters = []
@@ -819,20 +820,32 @@ class SlideshowWindow(QMainWindow):
             self._start_worker(lambda cancel, progress: prepare_music(project, mode, cancel, progress))
         self._guard(start)
 
-    def _get_key(self):
+    def _ensure_key(self):
+        if keyring_enabled():
+            self.api_key = None
+            return True
         if not self.api_key:
             self._change_key()
-        return self.api_key
+        return bool(self.api_key)
 
     def _change_key(self):
         key, okay = QInputDialog.getText(self, "Venice API Key", "Enter VENICE_API_KEY", QLineEdit.Password)
         if okay and key.strip():
-            self.api_key = key.strip()
+            if keyring_enabled():
+                try:
+                    store_keyring_api_key(key)
+                except CredentialError as exc:
+                    self._message(str(exc))
+                else:
+                    self.api_key = None
+                    self.log.appendPlainText("Venice API key updated and keyring locked.")
+            else:
+                self.api_key = key.strip()
 
     def _refresh_models(self):
         def start():
-            key = self._get_key()
-            if key:
+            if self._ensure_key():
+                key = self.api_key
                 self._save()
                 self._start_worker(lambda cancel, progress: fetch_image_models(key), self._models_loaded)
         self._guard(start)
@@ -856,7 +869,7 @@ class SlideshowWindow(QMainWindow):
                 raise ValueError("Clear the local still to generate an AI image for this slide.")
             callback = None
             if usable_image(plan[0]):
-                if not self._get_key():
+                if not self._ensure_key():
                     return
                 revised = replace(slide, revision=slide.revision + 1)
                 plan = image_plan(self.project, revised, self.characters)
@@ -884,7 +897,7 @@ class SlideshowWindow(QMainWindow):
             plan = title_plan(self.project)
             callback = None
             if usable_image(plan[0]):
-                if not self._get_key():
+                if not self._ensure_key():
                     return
                 revision = self.project.settings["title_revision"] + 1
                 revised = replace(self.project, settings={**self.project.settings, "title_revision": revision})
@@ -921,9 +934,9 @@ class SlideshowWindow(QMainWindow):
                 callback(None)
                 self._refresh_previews()
             return
-        key = self._get_key() if missing else None
-        if missing and not key:
+        if missing and not self._ensure_key():
             return
+        key = self.api_key if missing else None
         if missing:
             self.log.appendPlainText(f"Generating {len(missing)} missing still image(s) with Venice.")
         project = self.project

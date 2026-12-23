@@ -29,7 +29,9 @@ Suno music project JSON files can also be opened to prepare character assets
 within the music project. The video and slideshow builders provide a
 **Character Editor…** button that opens the editor with the current project.
 
-The editor accepts `VENICE_API_KEY` from the environment, the supported local
+The editor supports the shared [Venice AI API Keyring](venice-ai-keyring-user-manual.md).
+In keyring mode, Venice operations request unlock when needed. In environment
+mode, the editor accepts `VENICE_API_KEY` from the environment, the supported local
 `.env` or `venice.env` files, or the masked **API key** field. An API key is
 required for generation and prompt-driven editing. Local library management,
 image imports and previews work without one. Choose **Settings → Theme → Light**

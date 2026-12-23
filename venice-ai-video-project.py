@@ -89,6 +89,10 @@ from modules.project_wizard import (
 )
 from modules.slideshow_project import DEFAULT_TEXT_MODEL, fetch_text_image_models, text_image_payload
 from modules.qt_window import fit_window_to_available_screen
+from modules.venice_credentials import (
+    CredentialError, VeniceRequestAuth, get_environment_api_key, keyring_enabled,
+    has_venice_credentials, require_venice_api_key,
+)
 from modules.venice_pricing import image_unit_price, model_pricing, usd_amount
 
 from modules.video_project import (
@@ -486,12 +490,16 @@ class ProjectModelsWorker(QObject):
         """Fetch the image and video catalogs without making generation requests."""
         try:
             self.image_models_ready.emit(fetch_text_image_models(self.api_key, timeout=STATUS_HTTP_TIMEOUT))
+        except CredentialError as exc:
+            self.image_models_failed.emit(str(exc))
+            self.failed.emit(str(exc))
+            return
         except Exception as exc:
             self.image_models_failed.emit(f"{type(exc).__name__}: {exc}")
         try:
             response = requests.get(
                 video.MODELS_URL,
-                headers={"Authorization": f"Bearer {self.api_key}", "Accept": "application/json"},
+                headers={"Authorization": f"Bearer {require_venice_api_key(self.api_key)}", "Accept": "application/json"},
                 params={"type": "video"},
                 timeout=video.HTTP_TIMEOUT,
             )
@@ -527,14 +535,16 @@ class ProjectBalanceWorker(QObject):
     finished = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, api_key):
+    def __init__(self, api_key, *, unlock=True):
         super().__init__()
         self.api_key = api_key
+        self.unlock = unlock
 
     def run(self):
         """Read and validate the account's reported USD, DIEM, and bundled credits."""
         try:
-            response = requests.get(ACCOUNT_BALANCE_URL, headers={"Authorization": f"Bearer {self.api_key}"},
+            key = require_venice_api_key(self.api_key, unlock=self.unlock)
+            response = requests.get(ACCOUNT_BALANCE_URL, headers={"Authorization": f"Bearer {key}"},
                                     timeout=STATUS_HTTP_TIMEOUT)
             response.raise_for_status()
             reported = response.json()["data"]["balances"]
@@ -558,17 +568,18 @@ class ProjectCostWorker(QObject):
     finished = Signal(float, int, object, object)
     failed = Signal(str)
 
-    def __init__(self, api_key, plan):
+    def __init__(self, api_key, plan, *, unlock=True):
         super().__init__()
         self.api_key = api_key
         self.plan = plan
+        self.unlock = unlock
 
     def run(self):
         """Fetch and sum prices for uncached scenes, titles, and opening images."""
         session = requests.Session()
+        session.auth = VeniceRequestAuth(self.api_key, unlock=self.unlock)
         session.headers.update(
             {
-                "Authorization": f"Bearer {self.api_key}",
                 "Accept": "application/json",
                 "Content-Type": "application/json",
             }
@@ -1283,7 +1294,7 @@ class ProjectWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Venice AI Video Project Builder")
         self.resize(1180, 820)
-        self.api_key = os.environ.get("VENICE_API_KEY", "").strip()
+        self.api_key = "" if keyring_enabled() else (get_environment_api_key() or "").strip()
         self.characters = []
         self.scenes = []
         self.current_project_file = None
@@ -1754,18 +1765,18 @@ class ProjectWindow(QMainWindow):
     def request_balance(self):
         """Refresh the Venice balance, requesting credentials only when asked."""
         if self.ensure_api_key():
-            self.refresh_balance()
+            self.refresh_balance(manual=True)
 
-    def refresh_balance(self):
+    def refresh_balance(self, manual=False):
         """Fetch the account balance without blocking the editor."""
         if self.status_closing or self.balance_thread is not None:
             return
-        if not self.api_key:
+        if not has_venice_credentials(self.api_key):
             self.balance_label.setText("Venice balance: API key required")
             return
         self.balance_label.setToolTip("Refreshing Venice balance…")
         self.balance_thread = QThread(self)
-        self.balance_worker = ProjectBalanceWorker(self.api_key)
+        self.balance_worker = ProjectBalanceWorker(self.api_key, unlock=manual)
         self.balance_worker.moveToThread(self.balance_thread)
         self.balance_thread.started.connect(self.balance_worker.run)
         self.balance_worker.finished.connect(self.show_balance)
@@ -1824,7 +1835,7 @@ class ProjectWindow(QMainWindow):
 
     def ensure_api_key(self, parent=None):
         """Get the Venice API key, prompting in the active editor or wizard."""
-        if self.api_key:
+        if has_venice_credentials(self.api_key):
             return True
         value, accepted = QInputDialog.getText(parent or self, "Venice API Key", "Enter VENICE_API_KEY:", QLineEdit.Password)
         if accepted and value.strip():
@@ -3362,7 +3373,7 @@ class ProjectWindow(QMainWindow):
         self.estimate_revision += 1
         if self.status_closing or not self.current_project_file:
             return
-        if not self.api_key:
+        if not has_venice_credentials(self.api_key):
             self.estimate_label.setText("Render estimate: API key required")
             return
         self.estimate_label.setText("Render estimate: updating…")
@@ -3395,7 +3406,7 @@ class ProjectWindow(QMainWindow):
 
     def refresh_estimate(self, manual=False):
         """Start one background estimate for the current editor revision."""
-        if self.status_closing or not self.api_key or (not manual and not self.current_project_file):
+        if self.status_closing or not has_venice_credentials(self.api_key) or (not manual and not self.current_project_file):
             return
         if any(thread is not None for thread in (self.cost_thread, self.thread, self.title_thread, self.music_thread)):
             return
@@ -3410,7 +3421,7 @@ class ProjectWindow(QMainWindow):
             return
         self.estimate_label.setText("Render estimate: updating…")
         self.cost_thread = QThread(self)
-        self.cost_worker = ProjectCostWorker(self.api_key, plan)
+        self.cost_worker = ProjectCostWorker(self.api_key, plan, unlock=manual)
         self.cost_worker.moveToThread(self.cost_thread)
         self.cost_thread.started.connect(self.cost_worker.run)
         self.cost_worker.finished.connect(self.cost_estimate_finished)

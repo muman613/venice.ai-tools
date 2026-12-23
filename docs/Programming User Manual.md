@@ -27,6 +27,7 @@ Programmer reference for the shared Python modules
 - [19. Non-linear video editing](#19-non-linear-video-editing)
 - [20. Production projects](#20-production-projects)
 - [21. Image to Text](#21-image-to-text)
+- [22. Venice credential storage](#22-venice-credential-storage)
 
 ## 1. Development environment
 
@@ -49,10 +50,14 @@ Run Python from the repository root so that `modules` is importable. Use the nor
 
 ### Credentials and network operations
 
-Use `VENICE_API_KEY` in the environment for Venice API examples, or supply an explicit key where a function accepts it. Modules that call `get_venice_api_key()` also support a local `.env` or `venice.env` file. Suno uses a separate OAuth authorization flow. Its tokens are stored in the account's private data directory.
+Venice API examples use the selected shared credential source. Configure a
+password-protected Linux keyring with the [Keyring manager](venice-ai-keyring-user-manual.md),
+or use `VENICE_API_KEY` or an explicit key in environment mode. Environment-mode
+resolution also supports local `.env` or `venice.env` files. Suno uses a separate
+OAuth authorization flow. Its tokens are stored in the account's private data directory.
 
 ```bash
-export VENICE_API_KEY="your-api-key"
+python venice-ai-keyring.py store
 python venice-ai-image-edit.py --list-models
 python -m modules.suno_mcp
 ```
@@ -102,6 +107,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Classic Video Generator | [venice-ai-video-classic.py](../venice-ai-video-classic.py) | Contains its fixed-length video workflow and worker in the script. |
 | Text to Speech | [venice-ai-tts.py](../venice-ai-tts.py) | `tts` and `html_text_extractor`. |
 | Model Listing Helper | [list-models.py](../list-models.py) | Queries Venice models and prints metadata matching Wan 2.7. |
+| API Keyring | [venice-ai-keyring.py](../venice-ai-keyring.py) | `venice_credentials`, `keyring_gui`, `qt_credentials`, SecretStorage. |
 
 The diagram shows the principal module relationships.
 
@@ -114,7 +120,9 @@ flowchart TD
     Character --> Slide
     Character --> Video
     Edit --> Pricing["venice_pricing"]
-    Edit --> TTS["tts (credentials and speech)"]
+    Edit --> Credentials["venice_credentials"]
+    Credentials --> SecretService["Linux Secret Service"]
+    TTS["tts (speech)"] --> Credentials
     Slide["Slideshow project"] --> Edit
     Slide --> Video["video_project"]
     Slide --> Media["music_video"]
@@ -126,6 +134,7 @@ flowchart TD
     MCP --> Media
     Writer["venice_songwriting"] --> Song
     Writer --> TTS
+    Writer --> Credentials
 ```
 
 ### Where to begin
@@ -401,7 +410,7 @@ if price is not None:
 
 Source file [modules/tts.py](../modules/tts.py).
 
-The TTS module provides reusable Venice API-key lookup and text-to-MP3 conversion. It uses Requests and Python's filesystem utilities. It is shared by the Story Writer and standalone Text-to-Speech application.
+The TTS module provides text-to-MP3 conversion and re-exports the shared Venice API-key lookup from `venice_credentials`. It uses Requests and Python's filesystem utilities. It is shared by the Story Writer and standalone Text-to-Speech application.
 
 ### Configuration
 
@@ -419,7 +428,7 @@ The TTS module provides reusable Venice API-key lookup and text-to-MP3 conversio
 | Signature | Behavior |
 | --- | --- |
 | `env_int(name, default)` | Reads a positive integer environment setting, or uses the supplied default. |
-| `get_venice_api_key(api_key=None)` | Returns an explicit key if supplied, then checks the process environment and local credential files. Returns `None` when no key can be found. |
+| `get_venice_api_key(api_key=None, *, unlock=True)` | Re-export of `venice_credentials.get_venice_api_key()`. Resolves the selected source, prompting for keyring unlock if permitted. Returns `None` for missing environment credentials and raises `CredentialError` if keyring access fails. |
 | `env_file_candidates()` | Returns paths for `.env` and `venice.env` in the current directory and repository root. |
 | `read_env_file_value(env_file, key)` | Reads a shell-style key assignment, including an optional leading `export` and quotes. Expects a `Path` and returns the string value or `None`. |
 | `chunk_text(text, chunk_size=DEFAULT_CHUNK_SIZE)` | Returns a list of text chunks, preferring available paragraph, sentence or word breaks near the character limit. |
@@ -2018,8 +2027,9 @@ description. Invalid images raise an error without replacing the open image.
 | `main(argv=None)` | Run CLI model listing, cost estimation, or image description and return an exit status. |
 
 `DEFAULT_MODEL` is `venice-uncensored-1-2` and `DEFAULT_MAX_TOKENS` is 1024.
-The client reads the explicit key or uses the shared `get_venice_api_key()`
-lookup. Request and response errors raise `ImageToTextError`. The model
+The client resolves the selected credential source through `get_venice_api_key()`.
+Request and response errors raise `ImageToTextError`, and keyring failures raise
+`CredentialError`. The model
 lookup and local estimate do not upload an image. `describe_image()` makes
 a billable request. The desktop app runs both network operations in a worker
 thread.
@@ -2038,3 +2048,70 @@ print(result.text)
 
 See the [Image to Text user manual](venice-ai-image-to-text-user-manual.md)
 for desktop and CLI usage.
+
+## 22. Venice credential storage
+
+Source files [modules/venice_credentials.py](../modules/venice_credentials.py),
+[modules/qt_credentials.py](../modules/qt_credentials.py),
+[modules/keyring_gui.py](../modules/keyring_gui.py) and
+[venice-ai-keyring.py](../venice-ai-keyring.py).
+
+The credential resolver supports `keyring` and `environment` modes. The non-secret
+preference is saved in the per-user XDG configuration directory. An explicit
+`VENICE_CREDENTIAL_SOURCE` environment setting takes precedence over the
+preference. With no preference, environment mode preserves existing callers and
+automation. In keyring mode, even a supplied explicit key is superseded by the
+dedicated keyring entry. A canceled unlock, missing key, or unavailable Secret
+Service raises `CredentialError` and the operation fails without fallback.
+
+The Linux-only SecretStorage dependency is declared in `requirements.txt`. All
+keyring operations open and close their own D-Bus connection. `COLLECTION_LABEL`
+is `Venice AI API Keys`, and the entry is identified by the fixed `ITEM_ATTRIBUTES`
+dictionary. These attributes contain no secret. The stored value is retrieved
+only after unlocking the collection. The system unlock prompt has a 120-second
+timeout. The OS and its user-selected collection password manage encryption.
+
+| API | Behavior |
+| --- | --- |
+| `credential_source_path()` | Return the `Path` of the non-secret per-user preference. |
+| `credential_source()` | Return `keyring` or `environment`, considering an explicit per-process override. |
+| `set_credential_source(source)` | Write the preference atomically. |
+| `keyring_enabled()` | Return whether keyring mode is selected. |
+| `has_venice_credentials(api_key=None)` | Return whether a keyring source or non-empty supplied key is available for an application control. Performs no unlock or secret retrieval. |
+| `get_environment_api_key(api_key=None)` | Return an explicit key, an environment key or the first matching local file value, or `None`. |
+| `env_file_candidates()` / `read_env_file_value(env_file, key)` | Resolve and read supported shell-style environment files. Both remain available through `modules.tts`. |
+| `get_venice_api_key(api_key=None, *, unlock=True)` | Resolve the selected credential source. In keyring mode, `unlock=False` prevents automatic prompts and raises if locked. In environment mode, return `None` if missing. |
+| `require_venice_api_key(api_key=None, *, unlock=True)` | Resolve the credential, raising `CredentialError` if it is unavailable. |
+| `read_keyring_api_key(*, unlock=True)` | Retrieve and decode the dedicated entry directly from Secret Service. |
+| `store_keyring_api_key(api_key)` | Create the dedicated collection if needed, unlock it, replace the entry, relock it, and select keyring mode. |
+| `migrate_environment_api_key()` | Copy an existing environment or local-file key to the collection using the storage workflow. |
+| `lock_keyring()` / `unlock_keyring()` | Change the state of the dedicated collection only. |
+| `keyring_is_locked()` | Check the collection state without prompting or reading a secret. |
+| `delete_keyring_api_key()` | Delete the credential entry and relock the collection. Preserves the selected source. |
+| `VeniceRequestAuth(api_key=None, *, unlock=True)` | A `requests.auth.AuthBase` adapter that resolves the credential for each prepared request. The session itself has no cached keyring bearer header. |
+| `CredentialError` | Runtime exception for missing, locked, canceled, misconfigured or inaccessible credentials. |
+| `api_key_field(load_key)` | Return a masked Qt input in environment mode or a read-only keyring indicator. `load_key` is called only for environment-mode initialization. |
+| `KeyringWindow()` | Desktop manager for storage and source selection. Runs Secret Service operations in a `RequestWorker` and never populates the key field with a stored credential. |
+| `KeyringWindow.refresh_status()` | Start a non-unlocking status query on the worker thread. |
+
+Use `get_venice_api_key()` or `require_venice_api_key()` within an operation,
+especially on the worker thread for PySide6 applications. The unlock call may
+block while the user enters a password. Background account queries can pass
+`unlock=False` to avoid surprise prompts. Do not put keyring keys in window
+fields, settings, durable worker parameters or project files. For a series of
+Venice HTTP requests, install the adapter on a Venice-specific Requests session:
+
+```python
+import requests
+from modules.venice_credentials import VeniceRequestAuth
+
+with requests.Session() as session:
+    session.auth = VeniceRequestAuth()
+    response = session.get("https://api.venice.ai/api/v1/models", timeout=30)
+    response.raise_for_status()
+```
+
+`venice-ai-keyring.py` accepts `store`, `store --from-environment`, `lock`,
+`unlock`, `status`, `delete` and `use-environment`. Running it without arguments
+opens the desktop manager. Tests use mocked SecretStorage and local fixtures
+without changing the developer's actual keyring or consuming Venice credits.

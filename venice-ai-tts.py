@@ -34,6 +34,7 @@ from markdown import markdown
 
 from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules.qt_window import fit_window_to_available_screen
+from modules.venice_credentials import CredentialError
 from modules.tts import (
     TTS_MODELS,
     TextToSpeechError,
@@ -88,7 +89,7 @@ class TtsWorker(QObject):
                 model=self.model,
                 progress_callback=self.emit_progress,
             )
-        except (OSError, TextToSpeechError) as exc:
+        except (OSError, TextToSpeechError, CredentialError) as exc:
             LOGGER.exception("TTS queue item failed: source=%s", self.source_file)
             self.failed.emit(self.queue_index, str(exc))
             return
