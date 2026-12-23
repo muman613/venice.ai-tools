@@ -205,7 +205,7 @@ class ImageToTextProject:
             new_path = None
             if archived is None:
                 number = max((item.number for item in current.images), default=0) + 1
-                number, new_path = current._next_file("images", number, _IMAGE_SUFFIXES[image.format])
+                number, new_path = current._next_file("images", number, f"-r01{_IMAGE_SUFFIXES[image.format]}")
                 _write_new_file(new_path, image.data)
                 archived = ProjectImage(number, new_path.relative_to(current.root).as_posix(), source.name, digest)
                 current.images += (archived,)

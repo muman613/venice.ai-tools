@@ -282,7 +282,8 @@ before sending it. The default model is **Venice Uncensored 1.2**. Edit the
 instructions to request a caption, alt text, or a transcription of visible
 text, then copy the response or save it as TXT. Save frequently used
 instructions as named custom prompts in the desktop app. Create a project
-to move successfully described images into its `images/` folder, save
+to move successfully described images into its `images/` folder with numbered
+project filenames starting at revision `r01`, save
 numbered stories in `descriptions/`, and browse prior images and results in
 **Project History**. The desktop app also remembers
 your last image source and text export directories across restarts, and

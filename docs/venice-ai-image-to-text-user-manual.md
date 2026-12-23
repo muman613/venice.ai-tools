@@ -41,7 +41,8 @@ file. You can also enter it in **Venice API key** in the desktop app.
    the project name.
 2. Open an image from your source directory and click **Describe Image**.
    After Venice returns a description, the app saves the original image bytes
-   in the project's `images/` directory with a name such as `Cedar Lake-001.png`.
+   in the project's `images/` directory with a name such as `Cedar Lake-001-r01.png`.
+   Each newly archived source image starts at revision `r01`.
    Once the image and result are recorded, the app removes the source file.
    Failed requests leave the source in place. If a source changes while a request
    is running, the app archives the described snapshot and keeps the changed file.
@@ -51,7 +52,7 @@ file. You can also enter it in **Venice API key** in the desktop app.
    its existing file when the contents match.
 4. Continue opening images from your source directory. The app moves and names
    each described image in the same project. Describing an archived image again
-   adds another description linked to that image.
+   adds another description linked to that image using its existing filename.
 
 Choose **Project History** to select a previously archived image, preview it,
 and select any of its generated descriptions. The browser shows the original

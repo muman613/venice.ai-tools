@@ -2041,7 +2041,10 @@ the full multiline `text`. Prompt names are unique regardless of case.
 The optional [modules.image_to_text_project](../modules/image_to_text_project.py)
 project API uses a version 1 `project.venice-image-to-text-project.json` manifest
 in a user-selected directory. The directory name becomes the project name, and
-`images/` and `descriptions/` contain numbered project-named assets. The manifest
+`images/` and `descriptions/` contain numbered project-named assets. New images
+use the filename `<project>-<image number>-r01.<extension>` and story exports
+use `<project>-<description number>.txt`. Existing image paths without the
+revision suffix remain valid. The manifest
 stores image numbers, original filenames, SHA-256 digests and relative paths,
 plus description numbers, image references, prompts, model IDs, token limits,
 `ImageDescription` values and optional exported text paths. The entire directory

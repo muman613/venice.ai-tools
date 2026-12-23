@@ -3,6 +3,7 @@
 import base64
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -20,8 +21,6 @@ from modules import image_to_text, image_to_text_gui, image_to_text_project
 
 def response(data, status=200):
     """Create a Requests response with a fixture body."""
-    import json
-
     result = Response()
     result.status_code = status
     result._content = json.dumps(data).encode("utf-8")
@@ -331,7 +330,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertTrue(self.first.exists(), "Loading alone must leave the source in place")
         describe("First description")
         self.assertFalse(self.first.exists())
-        self.assertEqual(window.image_path, root / "images" / "Cedar Lake-001.png")
+        self.assertEqual(window.image_path, root / "images" / "Cedar Lake-001-r01.png")
         self.assertEqual(window.image_path.read_bytes(), first_bytes)
         self.assertEqual(window.history_images.count(), 1)
         window.save_action.trigger()
@@ -347,7 +346,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(start, str(self.first.parent))
         describe("Second image")
         self.assertFalse(self.second.exists())
-        self.assertEqual(window.image_path, root / "images" / "Cedar Lake-002.png")
+        self.assertEqual(window.image_path, root / "images" / "Cedar Lake-002-r01.png")
         self.assertEqual(window.history_images.count(), 2)
         window.close()
 
@@ -365,7 +364,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual((root / "descriptions" / "Cedar Lake-003.txt").read_text(), "Second image\n")
         reopened.history_open_button.click()
         self.assertEqual(reopened.tabs.currentIndex(), 0)
-        self.assertEqual(reopened.image_path, root / "images" / "Cedar Lake-002.png")
+        self.assertEqual(reopened.image_path, root / "images" / "Cedar Lake-002-r01.png")
         reopened.close_project_action.trigger()
         self.assertIsNone(reopened.project)
         self.assertFalse(reopened.tabs.isTabEnabled(1))
@@ -438,12 +437,12 @@ class ImageToTextProjectTests(unittest.TestCase):
         image, description, warning = self._record()
         self.assertFalse(warning)
         self.assertFalse(self.source.exists())
-        self.assertEqual(image.path, "images/My Project-001.jpg")
+        self.assertEqual(image.path, "images/My Project-001-r01.jpg")
         self.assertEqual(description.image_number, image.number)
 
     def test_changed_source_and_preexisting_destinations_are_preserved(self):
         """Archive the exact described snapshot and skip colliding project names."""
-        existing = self.project.root / "images" / "My Project-001.jpg"
+        existing = self.project.root / "images" / "My Project-001-r01.jpg"
         existing.write_bytes(b"existing image")
         Image.new("RGB", (64, 64), "tomato").save(self.source)
         changed = self.source.read_bytes()
@@ -451,7 +450,7 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertTrue(warning)
         self.assertEqual(self.source.read_bytes(), changed)
         self.assertEqual(existing.read_bytes(), b"existing image")
-        self.assertEqual(image.path, "images/My Project-002.jpg")
+        self.assertEqual(image.path, "images/My Project-002-r01.jpg")
         self.assertEqual(self.project.image_path(image).read_bytes(), self.image.data)
         existing_text = self.project.root / "descriptions" / "My Project-001.txt"
         existing_text.write_text("Keep this")
@@ -471,3 +470,26 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertEqual(reopened.image_path(reopened.images[0]).read_bytes(), self.image.data)
         self.assertEqual(reopened.descriptions[0].result, self.result)
         self.assertEqual(reopened.export_description(description.number), new_root / "descriptions" / exported.name)
+
+    def test_existing_unrevisioned_image_names_are_still_readable(self):
+        """Keep older project references valid while applying r01 to new source images."""
+        image, _, _ = self._record()
+        legacy = self.project.root / "images" / "My Project-001.jpg"
+        self.project.image_path(image).rename(legacy)
+        payload = json.loads(self.project.file.read_text(encoding="utf-8"))
+        payload["images"][0]["path"] = "images/My Project-001.jpg"
+        self.project.file.write_text(json.dumps(payload), encoding="utf-8")
+
+        reopened = image_to_text_project.ImageToTextProject.load(self.project.root)
+        archived, _, warning = reopened.record_description(
+            legacy, image_to_text.load_image(legacy), self.result,
+            prompt="Describe it again", model="vision", max_tokens=1024)
+        self.assertEqual(reopened.image_path(archived), legacy)
+        self.assertFalse(warning)
+        self.assertEqual(len(reopened.images), 1)
+
+        self.source.write_bytes(self.image.data)
+        new_image, _, _ = reopened.record_description(
+            self.source, self.image, self.result, prompt="Describe it", model="vision", max_tokens=1024)
+        self.assertEqual(new_image.path, "images/My Project-002-r01.jpg")
+        self.assertEqual(legacy.read_bytes(), self.image.data)
