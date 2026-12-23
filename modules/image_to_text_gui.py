@@ -4,13 +4,14 @@ from functools import partial
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QIODevice, QSaveFile, QSettings, QSignalBlocker, Qt, QTimer
+from PySide6.QtCore import QEvent, QIODevice, QSaveFile, QSettings, QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
     QSplitter, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from modules.image_edit import IMAGE_FORMATS
 from modules.image_edit_gui import IMAGE_FILTER, ImagePreview, RequestWorker
 from modules.image_to_text import (
     DEFAULT_MAX_TOKENS, DEFAULT_MODEL, DEFAULT_MODEL_NAME, DEFAULT_PROMPT, VisionModel,
@@ -25,6 +26,7 @@ from modules.tts import get_venice_api_key
 
 _DEFAULT_PROMPT_NAME = "Default instructions"
 _PROMPT_PREFIX = "prompts/custom/"
+_NO_PROJECT_IMAGE_HINT = "Open a PNG, JPEG, or WebP image.\nOpen a project to enable drag and drop."
 
 
 class ImageToTextWindow(QMainWindow):
@@ -81,7 +83,12 @@ class ImageToTextWindow(QMainWindow):
         self.image_label = QLabel()
         self.image_label.setTextFormat(Qt.TextFormat.PlainText)
         self.image_label.setWordWrap(True)
-        self.preview = ImagePreview("Open a PNG, JPEG, or WebP image.")
+        self.preview = ImagePreview(_NO_PROJECT_IMAGE_HINT)
+        self.preview.setWordWrap(True)
+        self.preview.installEventFilter(self)
+        self.drop_hint = QLabel("Drop another image on the preview.")
+        self.drop_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.drop_hint.setWordWrap(True)
 
         self.prompt = QPlainTextEdit(DEFAULT_PROMPT)
         self.prompt.setAccessibleName("Instructions")
@@ -168,6 +175,7 @@ class ImageToTextWindow(QMainWindow):
         source_layout.addWidget(self.open_button)
         source_layout.addWidget(self.image_label)
         source_layout.addWidget(self.preview, 1)
+        source_layout.addWidget(self.drop_hint)
         panels.addWidget(source)
 
         text_panel = QWidget()
@@ -584,6 +592,33 @@ class ImageToTextWindow(QMainWindow):
             except (OSError, ValueError) as exc:
                 self.status.setText(f"Could not open image: {exc}")
 
+    def eventFilter(self, watched, event):
+        """Accept a single supported local image dropped on the active project's preview."""
+        if watched is not getattr(self, "preview", None) or event.type() not in (
+                QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop):
+            return super().eventFilter(watched, event)
+        event.ignore()
+        if self.project is None or self.worker is not None or not event.possibleActions() & Qt.DropAction.CopyAction:
+            return True
+        urls = event.mimeData().urls()
+        if len(urls) != 1 or not urls[0].isLocalFile():
+            return True
+        path = Path(urls[0].toLocalFile())
+        if path.suffix.lower() not in IMAGE_FORMATS or not path.is_file():
+            return True
+        if event.type() == QEvent.Type.Drop:
+            if not self._confirm_pending():
+                return True
+            try:
+                self.open_image(path)
+            except (OSError, ValueError) as exc:
+                self.status.setText(f"Could not open dropped image: {exc}")
+                return True
+        # Loading a file is a copy-style drop. The project archives it after a successful description.
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+        return True
+
     def _refresh_models(self):
         key = self.key_edit.text().strip()
         if key and self.worker is None:
@@ -646,6 +681,20 @@ class ImageToTextWindow(QMainWindow):
     def _update_controls(self):
         idle = self.worker is None
         has_key = bool(self.key_edit.text().strip())
+        drop_enabled = idle and self.project is not None
+        if self.preview.acceptDrops() != drop_enabled:
+            self.preview.setAcceptDrops(drop_enabled)
+        if drop_enabled:
+            placeholder = "Drag and drop a PNG, JPEG, or WebP image here."
+        elif self.project is not None:
+            placeholder = "Drag and drop an image here when the current operation finishes."
+        else:
+            placeholder = _NO_PROJECT_IMAGE_HINT
+        self.preview.placeholder = placeholder
+        if self.preview.source.isNull():
+            self.preview.setText(placeholder)
+        self.drop_hint.setVisible(self.project is not None and self.image is not None)
+        self.drop_hint.setEnabled(drop_enabled)
         for control in (self.key_edit, self.model_combo, self.open_button, self.open_action,
                         self.prompt, self.prompt_combo, self.max_tokens, self.new_project_action,
                         self.open_project_action, self.new_project_button, self.open_project_button):

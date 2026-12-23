@@ -46,7 +46,13 @@ file. You can also enter it in **Venice API key** in the desktop app.
    `Cedar Lake` creates `Documents/Projects/Cedar Lake/`.
 
    ![New Project name dialog after selecting the parent directory](../images/image-to-text-new-project.png)
-2. Open an image from your source directory and click **Describe Image**.
+2. Open an image from your source directory, or drag and drop one PNG, JPEG,
+   or WebP file onto the image preview. The drop site is available while a
+   project is open and ready for another image. Click **Describe Image** to
+   generate its description.
+
+   ![Empty project image preview labeled as a drag and drop site](../images/image-to-text-drop-site.png)
+
    After Venice returns a description, the app saves the original image bytes
    in the project's `images/` directory with a name such as `Cedar Lake-001-r01.png`.
    Each newly archived source image starts at revision `r01`.

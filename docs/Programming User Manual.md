@@ -2033,6 +2033,10 @@ description, and persists the directory in `QSettings("VeniceAI", "ImageToText")
 under `paths/input` when `remember_source` is true. Invalid images raise an error without replacing the open
 image or its saved directory. Successful text exports persist `paths/output`
 in the same settings when working outside a project. Each value is an independent absolute directory path.
+The main preview accepts a single local PNG, JPEG, or WebP file from Qt drag and
+drop while a project is open and idle. The drop handler uses `open_image(path)`
+and a copy drop action. Project archival and source removal occur after a
+successful description.
 The desktop prompt library stores each custom prompt under `prompts/custom/`
 in the same settings, using the hexadecimal encoding of the case-folded
 UTF-8 name as its key. Each value is a map containing the display `name` and

@@ -11,7 +11,8 @@ import unittest
 from unittest.mock import patch
 
 from PIL import Image
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QMimeData, QPoint, QPointF, QSettings, Qt, QUrl
+from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
 from requests import Response
@@ -199,6 +200,75 @@ class ImageToTextDesktopTests(unittest.TestCase):
         reopened = self._window()
         directory, _ = self._select_image(reopened.open_action.trigger, None)
         self.assertEqual(directory, str(self.second.parent))
+
+    def test_image_preview_accepts_project_drops_and_archives_after_description(self):
+        """Load image drops only in an idle project, using copy semantics until described."""
+        window = self._window()
+        window.show()
+
+        def drag_and_drop(urls, actions=Qt.DropAction.CopyAction | Qt.DropAction.MoveAction):
+            mime = QMimeData()
+            mime.setUrls(urls)
+            enter = QDragEnterEvent(QPoint(20, 20), actions, mime, Qt.MouseButton.LeftButton,
+                                    Qt.KeyboardModifier.ShiftModifier)
+            enter.ignore()
+            QApplication.sendEvent(window.preview, enter)
+            drop = QDropEvent(QPointF(20, 20), actions, mime, Qt.MouseButton.LeftButton,
+                              Qt.KeyboardModifier.ShiftModifier)
+            drop.ignore()
+            QApplication.sendEvent(window.preview, drop)
+            return enter.isAccepted(), drop.isAccepted(), drop.dropAction()
+
+        first_url = QUrl.fromLocalFile(str(self.first))
+        second_url = QUrl.fromLocalFile(str(self.second))
+        self.assertFalse(window.preview.acceptDrops())
+        self.assertEqual(drag_and_drop([first_url])[:2], (False, False))
+        self.assertIsNone(window.image_path)
+        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
+              patch.object(QInputDialog, "getText", return_value=("Drop Project", True))):
+            window.new_project_action.trigger()
+        self.assertTrue(window.preview.acceptDrops())
+        self.assertIn("Drag and drop", window.preview.text())
+
+        self.assertEqual(drag_and_drop([first_url]), (True, True, Qt.DropAction.CopyAction))
+        self.assertEqual(window.image_path, self.first)
+        self.assertTrue(self.first.exists())
+        self.assertEqual(window.project.images, ())
+        self.assertEqual(window.settings.value("paths/input"), str(self.first.parent))
+        self.assertTrue(window.drop_hint.isVisible())
+
+        unsupported = self.first.parent / "story.txt"
+        unsupported.write_text("Text")
+        for urls in ([first_url, second_url], [QUrl("https://example.com/image.png")],
+                     [QUrl.fromLocalFile(str(unsupported))], [QUrl.fromLocalFile(str(self.first.parent))]):
+            self.assertEqual(drag_and_drop(urls)[:2], (False, False))
+            self.assertEqual(window.image_path, self.first)
+        self.assertEqual(drag_and_drop([second_url], Qt.DropAction.MoveAction)[:2], (False, False))
+        invalid = self.first.parent / "invalid.png"
+        invalid.write_bytes(b"not an image")
+        self.assertEqual(drag_and_drop([QUrl.fromLocalFile(str(invalid))])[:2], (True, False))
+        self.assertEqual(window.image_path, self.first)
+
+        window.worker = object()
+        window._update_controls()
+        try:
+            self.assertFalse(window.preview.acceptDrops())
+            self.assertEqual(drag_and_drop([second_url])[:2], (False, False))
+        finally:
+            window.worker = None
+            window._update_controls()
+        window.key_edit.setText("offline-test-key")
+        with patch.object(window, "_start_request") as request:
+            window.describe_button.click()
+            request.call_args.args[2](image_to_text.ImageDescription("A blue square.", False))
+        self.assertFalse(self.first.exists())
+        self.assertEqual(window.image_path.name, "Drop Project-001-r01.png")
+        self.assertTrue(window.preview.acceptDrops())
+        self.assertEqual(drag_and_drop([second_url])[:2], (True, True))
+        self.assertTrue(self.second.exists())
+        window.close_project_action.trigger()
+        self.assertFalse(window.preview.acceptDrops())
+        self.assertEqual(drag_and_drop([second_url])[:2], (False, False))
 
     def test_save_reuses_successful_destination_and_current_image_name(self):
         """Remember the last export directory through image changes and relaunches."""
