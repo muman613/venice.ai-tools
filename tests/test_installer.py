@@ -169,3 +169,50 @@ class InstallerTests(unittest.TestCase):
             self.assertTrue((self.data / "applications" / filename).is_file())
         calls = [json.loads(line) for line in self.desktop_log.read_text().splitlines()]
         self.assertEqual(calls[-1], ["update-desktop-database", str(self.data / "applications")])
+
+    def test_upgrade_keeps_python_environment_for_running_applications(self):
+        """Keep both current and legacy launchers usable during an upgrade until they exit."""
+        import fcntl
+
+        command = "venice-ai-audio-post-processing"
+        (self.source / f"{command}.py").write_text(
+            "import subprocess, sys\n"
+            "print('ready', flush=True)\n"
+            "for line in sys.stdin:\n"
+            "    if line.strip() == 'check':\n"
+            "        subprocess.run([sys.executable, '-c', \"print('child-ok')\"], check=True)\n"
+        )
+        self._run_installer("--destination", str(self.dest))
+        current = self.dest / "current"
+        release = current.resolve()
+        # An immediately preceding installer may have launched Python without a release lock.
+        legacy = self.dest / "release-legacy"
+        legacy.symlink_to(release.name, target_is_directory=True)
+        options = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=self.env)
+        with subprocess.Popen([str(current / "bin" / command)], **options) as locked, \
+                subprocess.Popen([str(legacy / "venv/bin/python"), str(legacy / "app" / f"{command}.py")],
+                                 **options) as running:
+            self.assertEqual(locked.stdout.readline().strip(), "ready")
+            self.assertEqual(running.stdout.readline().strip(), "ready")
+            if shutil.which("flock"):
+                with (release / install.MARKER).open("rb") as marker:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(marker, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            self._run_installer("--destination", str(self.dest))
+            self.assertNotEqual(current.resolve(), release)
+            for process in (locked, running):
+                process.stdin.write("check\n")
+                process.stdin.flush()
+                self.assertEqual(process.stdout.readline().strip(), "child-ok")
+
+            locked.stdin.close()
+            locked.wait(timeout=10)
+            install._remove_unused_releases(self.dest, current.resolve())
+            self.assertTrue(release.is_dir())
+            running.stdin.write("check\n")
+            running.stdin.flush()
+            self.assertEqual(running.stdout.readline().strip(), "child-ok")
+
+        self._run_installer("--destination", str(self.dest))
+        self.assertFalse(release.exists())
