@@ -43,7 +43,7 @@ Third-party materials retain their respective licenses and rights.
 | Classic Video Generator | `venice-ai-video-classic` | Build a fixed one-minute video from four Wan 2.7 image-to-video clips. |
 | Text to Speech | `venice-ai-tts` | Queue TXT and HTML documents for conversion to MP3. |
 | Model Listing Helper | `list-models` | Print model metadata matching Wan 2.7 from the Venice models endpoint. |
-| API Keyring | `venice-ai-keyring` | Store and manage a shared Venice API key with GNOME Keyring. See the [Keyring user manual](docs/venice-ai-keyring-user-manual.md). |
+| API Keyring | `venice-ai-keyring` | Store and manage a shared, password-protected Venice API key on Linux, Windows and macOS. See the [Keyring user manual](docs/venice-ai-keyring-user-manual.md). |
 
 For Python integration, reusable module APIs and example code, see the
 [Programming User Manual](docs/Programming%20User%20Manual.md).
@@ -55,7 +55,7 @@ For Python integration, reusable module APIs and example code, see the
 - A Suno account for music generation in the Suno Music Project
 - FFmpeg and FFprobe on `PATH` for video and local audio processing (FFmpeg 4.4 or newer for the slideshow transition effects)
 - A desktop environment capable of running PySide6 applications
-- GNOME Keyring and a Secret Service desktop session for password-protected API key storage
+- A supported native credential provider in an interactive desktop session for password-protected API key storage (GNOME Keyring on Linux, Windows Credential Manager, or macOS Keychain)
 
 Install FFmpeg and Python's virtual environment support on Ubuntu or Debian:
 
@@ -107,13 +107,20 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-From the checkout, use `python <command>.py` for each command below. The shared
+From the checkout, use `python <command>.py` for each command below. The keyring
+manager and credential module support Windows and macOS from a source checkout
+with the corresponding Python environment. See the [platform setup instructions](docs/venice-ai-keyring-user-manual.md#install-and-start-the-keyring-manager).
+The shared
 requirements include Suno's MCP client, Demucs for vocal and
 instrument separation, and faster-whisper for transcription.
 
 ## Automated tests
 
-The [CI workflow](.github/workflows/ci.yml) runs the complete test suite when a pull request targeting `main` is opened, reopened, or updated with new commits. It uses Python 3.10 on Ubuntu with FFmpeg and headless Qt. Results are available on the pull request's Checks tab and in the repository's [Actions tab](https://github.com/muman613/venice.ai-tools/actions).
+The [CI workflow](.github/workflows/ci.yml) runs the complete test suite on Ubuntu
+with Python 3.10, FFmpeg and headless Qt when a pull request is opened, reopened,
+or updated. It also runs credential-specific tests on Windows and macOS,
+including temporary native credential fixtures. Results are available on the pull
+request's Checks tab and in the repository's [Actions tab](https://github.com/muman613/venice.ai-tools/actions).
 
 After installing the dependencies in your virtual environment, run the same test suite locally from the repository root:
 
@@ -132,14 +139,18 @@ larger screens.
 
 ## API key configuration
 
-### GNOME Keyring
+### Native secure credential storage
 
 Open **Venice AI API Keyring** from the applications menu or run
 `venice-ai-keyring`. Enter your Venice API key and select **Store or Replace Key**,
 or choose **Import Existing Key** to copy an existing environment or local-file
-credential. Choose a non-empty password for the dedicated **Venice AI API Keys**
-collection when the system prompts. The manager locks the collection and selects
-keyring mode after storing the key.
+credential. Choose a separate password or passphrase when the system prompts.
+The manager locks the credential and selects keyring mode after storing the key.
+
+Linux uses a dedicated GNOME Keyring collection. Windows uses Windows Credential
+Manager with a separately passphrase-encrypted API key and a session-only unlock
+credential. macOS uses a dedicated password-protected Keychain. Each provider
+allows the suite to share one authenticated session and supports explicit locking.
 
 Reopen the Venice applications. The next Venice operation can prompt to unlock
 the collection, and the tools share the stored credential while it is unlocked.
@@ -150,10 +161,17 @@ for installation, migration and non-interactive operation.
 
 ### Environment credentials
 
-In environment mode, export the API key before starting a tool:
+In environment mode, set the API key in the shell before starting a tool. On
+Linux and macOS:
 
 ```bash
 export VENICE_API_KEY="your-api-key"
+```
+
+On Windows PowerShell:
+
+```powershell
+$env:VENICE_API_KEY = 'your-api-key'
 ```
 
 This method works with every Venice entry point and the Suno Music Project's songwriting feature. The tools can also read `VENICE_API_KEY` from a local `.env` or `venice.env` file:

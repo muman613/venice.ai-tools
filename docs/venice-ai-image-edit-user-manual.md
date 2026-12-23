@@ -22,7 +22,7 @@ the editor and its dependencies.
 
 Configure the shared [Venice AI API Keyring](venice-ai-keyring-user-manual.md)
 to store the API key with a dedicated keyring password. In keyring mode the
-**API key** field indicates GNOME Keyring and the editor requests unlock when
+**API key** field indicates the current platform's secure credential provider and the editor requests unlock when
 needed. In environment mode, the editor accepts `VENICE_API_KEY` from the
 environment, a local `.env` or `venice.env` file, or the masked **API key** field.
 A manually entered environment-mode key is used for the current run.

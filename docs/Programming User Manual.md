@@ -51,7 +51,7 @@ Run Python from the repository root so that `modules` is importable. Use the nor
 ### Credentials and network operations
 
 Venice API examples use the selected shared credential source. Configure a
-password-protected Linux keyring with the [Keyring manager](venice-ai-keyring-user-manual.md),
+password-protected native keyring with the [Keyring manager](venice-ai-keyring-user-manual.md),
 or use `VENICE_API_KEY` or an explicit key in environment mode. Environment-mode
 resolution also supports local `.env` or `venice.env` files. Suno uses a separate
 OAuth authorization flow. Its tokens are stored in the account's private data directory.
@@ -107,7 +107,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Classic Video Generator | [venice-ai-video-classic.py](../venice-ai-video-classic.py) | Contains its fixed-length video workflow and worker in the script. |
 | Text to Speech | [venice-ai-tts.py](../venice-ai-tts.py) | `tts` and `html_text_extractor`. |
 | Model Listing Helper | [list-models.py](../list-models.py) | Queries Venice models and prints metadata matching Wan 2.7. |
-| API Keyring | [venice-ai-keyring.py](../venice-ai-keyring.py) | `venice_credentials`, `keyring_gui`, `qt_credentials`, SecretStorage. |
+| API Keyring | [venice-ai-keyring.py](../venice-ai-keyring.py) | `venice_credentials`, `venice_credentials_linux`, `venice_credentials_windows`, `venice_credentials_macos`, `keyring_gui`, `qt_credentials`. |
 
 The diagram shows the principal module relationships.
 
@@ -122,6 +122,8 @@ flowchart TD
     Edit --> Pricing["venice_pricing"]
     Edit --> Credentials["venice_credentials"]
     Credentials --> SecretService["Linux Secret Service"]
+    Credentials --> WinCred["Windows Credential Manager"]
+    Credentials --> MacKeychain["macOS Keychain"]
     TTS["tts (speech)"] --> Credentials
     Slide["Slideshow project"] --> Edit
     Slide --> Video["video_project"]
@@ -2052,24 +2054,60 @@ for desktop and CLI usage.
 ## 22. Venice credential storage
 
 Source files [modules/venice_credentials.py](../modules/venice_credentials.py),
+[modules/venice_credentials_linux.py](../modules/venice_credentials_linux.py),
+[modules/venice_credentials_windows.py](../modules/venice_credentials_windows.py),
+[modules/venice_credentials_macos.py](../modules/venice_credentials_macos.py),
 [modules/qt_credentials.py](../modules/qt_credentials.py),
 [modules/keyring_gui.py](../modules/keyring_gui.py) and
 [venice-ai-keyring.py](../venice-ai-keyring.py).
 
 The credential resolver supports `keyring` and `environment` modes. The non-secret
-preference is saved in the per-user XDG configuration directory. An explicit
+preference uses the per-user native configuration directory (`~/.config`,
+`%LOCALAPPDATA%`, or `~/Library/Application Support`), with an absolute
+`XDG_CONFIG_HOME` override. A legacy preference under `~/.config` is read when
+the native preference is absent on Windows or macOS. An explicit
 `VENICE_CREDENTIAL_SOURCE` environment setting takes precedence over the
 preference. With no preference, environment mode preserves existing callers and
 automation. In keyring mode, even a supplied explicit key is superseded by the
-dedicated keyring entry. A canceled unlock, missing key, or unavailable Secret
-Service raises `CredentialError` and the operation fails without fallback.
+dedicated keyring entry. A canceled unlock, missing key, or unavailable native
+credential provider raises `CredentialError` and the operation fails without fallback.
 
-The Linux-only SecretStorage dependency is declared in `requirements.txt`. All
-keyring operations open and close their own D-Bus connection. `COLLECTION_LABEL`
-is `Venice AI API Keys`, and the entry is identified by the fixed `ITEM_ATTRIBUTES`
-dictionary. These attributes contain no secret. The stored value is retrieved
-only after unlocking the collection. The system unlock prompt has a 120-second
-timeout. The OS and its user-selected collection password manage encryption.
+The shared module selects one native backend on each operation. Each backend
+exposes `read(*, unlock=True)`, `store(api_key)`, `lock()`, `unlock()`, `delete()`
+and `is_locked()`. The Linux-only SecretStorage dependency opens and closes a
+D-Bus connection for each call. The dedicated collection is `COLLECTION_LABEL`
+(`Venice AI API Keys`); lookup uses fixed non-secret `ITEM_ATTRIBUTES`. The
+Secret Service unlock prompt has a 120-second timeout.
+
+On Windows, `pywin32` handles native Credential Manager access and CredUI prompts.
+`WindowsKeyring` encrypts the API key with `cryptography` AES-256-GCM using a fresh
+96-bit nonce for each write. The separate passphrase has a random 16-byte salt
+and is processed by scrypt (`N=2^17`, `r=8`, `p=1`), producing a 32-byte key.
+The versioned ciphertext is saved under `RECORD_TARGET` with
+`CRED_PERSIST_LOCAL_MACHINE`. A successful unlock verifies authenticated
+ciphertext decryption and stores the derived key bound to the encrypted record's
+SHA-256 fingerprint under `SESSION_TARGET` with `CRED_PERSIST_SESSION`. This
+credential is shared across applications in the current Windows login session,
+and deleting it on lock removes their ability to decrypt the stored key until a
+new unlock. A replacement invalidates old unlock credentials through a new record
+fingerprint. The two targets contain base64-encoded binary records inside Windows
+Credential Manager. A native mutex serializes requests and credential changes
+within the current login session. CredUI requests and confirms the separate
+master passphrase without persisting it. Setup requires at least 12 characters.
+See the [Windows credential persistence API](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw)
+and [OWASP scrypt parameters](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+
+On macOS, `MacOSKeychain` uses Apple Security.framework through the documented C
+bindings for a separate file-based keychain. The dedicated file is
+`~/Library/Keychains/Venice AI API Keys.keychain-db`. Generic-password item
+operations always use the explicit keychain reference, and the file-backed
+Keychain API manages the independent password, lock state and access-control
+prompts. Before storing, the backend verifies that an empty password cannot
+unlock the locked keychain. Noninteractive reads disable native user interaction
+while holding a process-wide lock and restore the previous interaction setting
+afterward. The dedicated-file lock APIs are legacy macOS Keychain APIs; the
+explicit lock and unlock behavior relies on their continuing availability.
+See [Apple's Keychain API guidance](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains).
 
 | API | Behavior |
 | --- | --- |
@@ -2078,20 +2116,21 @@ timeout. The OS and its user-selected collection password manage encryption.
 | `set_credential_source(source)` | Write the preference atomically. |
 | `keyring_enabled()` | Return whether keyring mode is selected. |
 | `has_venice_credentials(api_key=None)` | Return whether a keyring source or non-empty supplied key is available for an application control. Performs no unlock or secret retrieval. |
+| `keyring_provider_name()` | Return the platform's credential provider display name. |
 | `get_environment_api_key(api_key=None)` | Return an explicit key, an environment key or the first matching local file value, or `None`. |
 | `env_file_candidates()` / `read_env_file_value(env_file, key)` | Resolve and read supported shell-style environment files. Both remain available through `modules.tts`. |
 | `get_venice_api_key(api_key=None, *, unlock=True)` | Resolve the selected credential source. In keyring mode, `unlock=False` prevents automatic prompts and raises if locked. In environment mode, return `None` if missing. |
 | `require_venice_api_key(api_key=None, *, unlock=True)` | Resolve the credential, raising `CredentialError` if it is unavailable. |
-| `read_keyring_api_key(*, unlock=True)` | Retrieve and decode the dedicated entry directly from Secret Service. |
+| `read_keyring_api_key(*, unlock=True)` | Retrieve the dedicated entry through the selected platform backend. |
 | `store_keyring_api_key(api_key)` | Create the dedicated collection if needed, unlock it, replace the entry, relock it, and select keyring mode. |
 | `migrate_environment_api_key()` | Copy an existing environment or local-file key to the collection using the storage workflow. |
 | `lock_keyring()` / `unlock_keyring()` | Change the state of the dedicated collection only. |
-| `keyring_is_locked()` | Check the collection state without prompting or reading a secret. |
+| `keyring_is_locked()` | Check the native credential state without prompting or retrieving the API key. |
 | `delete_keyring_api_key()` | Delete the credential entry and relock the collection. Preserves the selected source. |
 | `VeniceRequestAuth(api_key=None, *, unlock=True)` | A `requests.auth.AuthBase` adapter that resolves the credential for each prepared request. The session itself has no cached keyring bearer header. |
 | `CredentialError` | Runtime exception for missing, locked, canceled, misconfigured or inaccessible credentials. |
 | `api_key_field(load_key)` | Return a masked Qt input in environment mode or a read-only keyring indicator. `load_key` is called only for environment-mode initialization. |
-| `KeyringWindow()` | Desktop manager for storage and source selection. Runs Secret Service operations in a `RequestWorker` and never populates the key field with a stored credential. |
+| `KeyringWindow()` | Desktop manager for storage and source selection. Runs native credential operations in a `RequestWorker` and never populates the key field with a stored credential. |
 | `KeyringWindow.refresh_status()` | Start a non-unlocking status query on the worker thread. |
 
 Use `get_venice_api_key()` or `require_venice_api_key()` within an operation,
@@ -2113,5 +2152,10 @@ with requests.Session() as session:
 
 `venice-ai-keyring.py` accepts `store`, `store --from-environment`, `lock`,
 `unlock`, `status`, `delete` and `use-environment`. Running it without arguments
-opens the desktop manager. Tests use mocked SecretStorage and local fixtures
-without changing the developer's actual keyring or consuming Venice credits.
+opens the desktop manager. Mocked regression tests exercise dispatch, lock state,
+authentication failures, Windows encryption and native API call shapes without
+touching the user's saved credential. The Windows and macOS CI jobs also enable
+`VENICE_NATIVE_KEYRING_TESTS=1` to exercise native providers using isolated test
+record names and a disposable keychain file. These fixtures use programmatic
+authentication. To exercise the actual interactive password prompts, run the
+manager separately on the target platform using a test credential.

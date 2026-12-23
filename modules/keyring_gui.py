@@ -13,7 +13,7 @@ from modules.image_edit_gui import RequestWorker
 from modules.qt_window import fit_window_to_available_screen
 from modules.venice_credentials import (
     COLLECTION_LABEL, CredentialError, credential_source, delete_keyring_api_key,
-    keyring_is_locked, lock_keyring, migrate_environment_api_key, set_credential_source,
+    keyring_is_locked, keyring_provider_name, lock_keyring, migrate_environment_api_key, set_credential_source,
     store_keyring_api_key, unlock_keyring,
 )
 
@@ -44,6 +44,7 @@ class KeyringWindow(QWidget):
 
         layout = QVBoxLayout(self)
         details = QFormLayout()
+        details.addRow("Storage provider", QLabel(keyring_provider_name()))
         details.addRow("Collection", QLabel(COLLECTION_LABEL))
         details.addRow("Credential source", self.source)
         details.addRow("Keyring state", self.lock_state)
@@ -52,7 +53,11 @@ class KeyringWindow(QWidget):
         entry.addWidget(self.store_button)
         details.addRow("API key", entry)
         layout.addLayout(details)
-        explanation = QLabel("Choose a non-empty password in the system keyring prompt. Reopen the Venice tools after changing the credential source.")
+        if sys.platform == "win32":
+            description = "Choose a separate Venice keyring passphrase of at least 12 characters in the Windows credential prompt."
+        else:
+            description = "Choose a non-empty password in the system keyring prompt, separate from your login password."
+        explanation = QLabel(f"{description} Reopen the Venice tools after changing the credential source.")
         explanation.setWordWrap(True)
         layout.addWidget(explanation)
         actions = QHBoxLayout()
@@ -131,7 +136,7 @@ class KeyringWindow(QWidget):
 
     def _show_state(self, result):
         source, state, message = result
-        self.source.setText("GNOME Keyring" if source == "keyring" else "Environment or local file")
+        self.source.setText(keyring_provider_name() if source == "keyring" else "Environment or local file")
         self.lock_state.setText(state)
         self.status.setText(message)
 
@@ -142,7 +147,7 @@ class KeyringWindow(QWidget):
         self._update_controls()
 
     def closeEvent(self, event):
-        """Keep the manager alive while Secret Service is completing an operation."""
+        """Keep the manager alive while the native credential provider is completing an operation."""
         if self.worker is not None:
             event.ignore()
             return
