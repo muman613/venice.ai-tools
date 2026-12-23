@@ -2052,10 +2052,10 @@ use `<project>-<description number>.txt`. Existing image paths without the
 revision suffix remain valid. The manifest
 stores image numbers, original filenames, SHA-256 digests and relative paths,
 plus description numbers, image references, prompts, model IDs, token limits,
-`ImageDescription` values and optional exported text paths. The entire directory
+`ImageDescription` values and exported text paths (which may be empty in older projects). The entire directory
 can be relocated without changing its links. Project writes use a lock and an
-atomic JSON update. The original image is removed only after its exact bytes and
-description have been recorded successfully.
+atomic JSON update. The original image is removed only after its exact bytes,
+numbered UTF-8 story file, and description record have been saved successfully.
 
 The optional `settings` object in the version 1 manifest contains the current
 `ProjectSettings(model, max_tokens, prompt, model_name="")`. The GUI initializes
@@ -2068,9 +2068,10 @@ when available.
 | --- | --- |
 | `ImageToTextProject.create(directory, name=None, *, settings=None)` | Create the named project folder beneath an existing parent, immediately including the manifest and resource directories. With `name=None`, initialize the supplied existing directory. Existing projects are protected from replacement. |
 | `ImageToTextProject.load(directory)` | Load and validate the manifest and internal file references. |
-| `project.save(settings=None)` | Atomically save the `ProjectSettings` and existing history. |
+| `project.save(settings=None)` | Atomically save the `ProjectSettings` and existing history and restore missing description files. |
+| `project.restore_missing_descriptions()` | Restore missing or previously unexported story files from recorded descriptions, preserve existing text files, and return the number of files restored. The GUI invokes this on project open. |
 | `project.save_as(directory, name, *, settings=None)` | Create an independent named copy of a project with recorded images, descriptions, and text exports. Keep the record numbers and rename assets and relative links for the copy. Return the new `ImageToTextProject`. |
-| `project.record_description(source, image, result, *, prompt, model, max_tokens, model_name="")` | Archive an `EditImage` snapshot, record an `ImageDescription`, and update the project settings. Return `(ProjectImage, ProjectDescription, warning)`; the warning describes any retained or changed original. |
+| `project.record_description(source, image, result, *, prompt, model, max_tokens, model_name="")` | Archive an `EditImage` snapshot, automatically create a numbered story TXT file, record an `ImageDescription`, and update the project settings. Return `(ProjectImage, ProjectDescription, warning)` where the warning describes any retained or changed original. |
 | `project.image_path(image)` | Resolve a `ProjectImage` within the project image directory. |
 | `project.story_name(description)` | Return the numbered story name for its generated or exported description. |
 | `project.export_description(number)` | Save a generated record to a numbered UTF-8 TXT file in `descriptions/`, returning its path and preserving existing unrelated files. |

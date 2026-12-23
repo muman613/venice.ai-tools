@@ -239,7 +239,7 @@ named folder in the selected parent directory. The desktop app remembers the
 vision model and completion token limit. Save the project's current instructions
 and generation settings, or copy the project with **Save Project As…**.
 An open project also enables drag and drop onto the image preview.
-Export stories as numbered TXT files and revisit images,
+Each successful description is automatically saved as a numbered TXT file. Revisit images,
 instructions, and results in **Project History**.
 
 ### Give images motion

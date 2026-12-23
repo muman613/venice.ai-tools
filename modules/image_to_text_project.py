@@ -220,11 +220,18 @@ class ImageToTextProject:
             lock.unlock()
 
     def save(self, settings=None):
-        """Atomically save the current project settings alongside its existing history."""
+        """Atomically save settings and restore any missing description text files."""
         with self._locked() as current:
             if settings is not None:
                 current.settings = settings
-            save_project(current.file, current._payload())
+            current._save_missing_exports(force=True)
+
+    def restore_missing_descriptions(self):
+        """Write missing story files from saved history and return the number restored."""
+        if not any(self._needs_export(item) for item in self.descriptions):
+            return 0
+        with self._locked() as current:
+            return current._save_missing_exports()
 
     def save_as(self, directory, name, *, settings=None):
         """Create an independently named project copy, retaining all recorded images and stories."""
@@ -248,17 +255,18 @@ class ImageToTextProject:
                     created_files.append(target)
                     duplicate.images += (replace(image, path=target.relative_to(root).as_posix()),)
                 for description in current.descriptions:
-                    copied = description
+                    number = description.number
+                    data = (description.result.text + "\n").encode("utf-8")
                     if description.export_path:
                         source = current._asset(description.export_path, "descriptions")
                         number_text = source.stem.removeprefix(f"{current.name}-")
                         number = int(number_text) if number_text.isdecimal() and int(number_text) > 0 else description.number
-                        _, target = duplicate._next_file("descriptions", number, ".txt")
-                        data = source.read_bytes() if source.exists() else (description.result.text + "\n").encode("utf-8")
-                        _write_new_file(target, data)
-                        created_files.append(target)
-                        copied = replace(description, export_path=target.relative_to(root).as_posix())
-                    duplicate.descriptions += (copied,)
+                        if source.is_file():
+                            data = source.read_bytes()
+                    _, target = duplicate._next_file("descriptions", number, ".txt")
+                    _write_new_file(target, data)
+                    created_files.append(target)
+                    duplicate.descriptions += (replace(description, export_path=target.relative_to(root).as_posix()),)
                 # Publish the manifest only after the referenced files have been copied.
                 _write_new_file(duplicate.file, json.dumps(duplicate._payload(), indent=2).encode("utf-8"))
             except BaseException:
@@ -286,7 +294,7 @@ class ImageToTextProject:
             number += 1
 
     def record_description(self, source, image, result, *, prompt, model, max_tokens, model_name=""):
-        """Archive the described image and persist its result before removing the original.
+        """Archive the described image and numbered text file before removing the original.
 
         Return the image record, description record, and a warning if an original
         could not safely be removed. An existing archived image can have many descriptions.
@@ -302,24 +310,29 @@ class ImageToTextProject:
             archived = existing if existing and existing.sha256 == digest and matches else None
             description_number = max((item.number for item in current.descriptions), default=0) + 1
             reserved = {Path(item.export_path).name for item in current.descriptions if item.export_path}
-            description_number, _ = current._next_file("descriptions", description_number, ".txt", reserved)
+            description_number, export_path = current._next_file("descriptions", description_number, ".txt", reserved)
             new_path = None
-            if archived is None:
-                number = max((item.number for item in current.images), default=0) + 1
-                number, new_path = current._next_file("images", number, f"-r01{_IMAGE_SUFFIXES[image.format]}")
-                _write_new_file(new_path, image.data)
-                archived = ProjectImage(number, new_path.relative_to(current.root).as_posix(), source.name, digest)
-                current.images += (archived,)
-            description = ProjectDescription(description_number, archived.number, prompt, model, max_tokens, result)
-            current.descriptions += (description,)
-            current.settings = settings
+            created_files = []
             try:
+                if archived is None:
+                    number = max((item.number for item in current.images), default=0) + 1
+                    number, new_path = current._next_file("images", number, f"-r01{_IMAGE_SUFFIXES[image.format]}")
+                    _write_new_file(new_path, image.data)
+                    created_files.append(new_path)
+                    archived = ProjectImage(number, new_path.relative_to(current.root).as_posix(), source.name, digest)
+                    current.images += (archived,)
+                _write_new_file(export_path, (result.text + "\n").encode("utf-8"))
+                created_files.append(export_path)
+                description = ProjectDescription(description_number, archived.number, prompt, model, max_tokens,
+                                                 result, export_path.relative_to(current.root).as_posix())
+                current.descriptions += (description,)
+                current.settings = settings
                 save_project(current.file, current._payload())
             except BaseException:
-                if new_path is not None:
-                    new_path.unlink(missing_ok=True)
+                for path in reversed(created_files):
+                    path.unlink(missing_ok=True)
                 raise
-            # Only remove the original after both its byte-for-byte copy and the history exist.
+            # Remove the original only after its image, text file, and manifest have been saved.
             if new_path is not None and existing is None:
                 if matches and _source_matches(source, image.data):
                     try:
@@ -332,27 +345,54 @@ class ImageToTextProject:
                 warning = "The archived image changed; a new image snapshot was saved and the existing file was kept."
         return archived, description, warning
 
+    def _needs_export(self, description):
+        return not description.export_path or not self._asset(description.export_path, "descriptions").is_file()
+
+    def _write_description_file(self, description):
+        data = (description.result.text + "\n").encode("utf-8")
+        if description.export_path:
+            path = self._asset(description.export_path, "descriptions")
+            if path.is_file() and path.read_bytes() == data:
+                return path, description, False
+        else:
+            path = self._directory("descriptions") / f"{self.name}-{description.number:03d}.txt"
+        self._directory("descriptions").mkdir(exist_ok=True)
+        reserved = {Path(item.export_path).name for item in self.descriptions
+                    if item.export_path and item.number != description.number}
+        if path.exists() or path.is_symlink() or path.name in reserved:
+            next_number = max(item.number for item in self.descriptions) + 1
+            _, path = self._next_file("descriptions", next_number, ".txt", reserved)
+        _write_new_file(path, data)
+        return path, replace(description, export_path=path.relative_to(self.root).as_posix()), True
+
+    def _save_missing_exports(self, *, force=False):
+        created_files = []
+        descriptions = []
+        try:
+            for description in self.descriptions:
+                if self._needs_export(description):
+                    path, description, created = self._write_description_file(description)
+                    if created:
+                        created_files.append(path)
+                descriptions.append(description)
+            self.descriptions = tuple(descriptions)
+            if created_files or force:
+                save_project(self.file, self._payload())
+        except BaseException:
+            for path in reversed(created_files):
+                path.unlink(missing_ok=True)
+            raise
+        return len(created_files)
+
     def export_description(self, number):
         """Save a generated story as numbered UTF-8 text, preserving existing files."""
         with self._locked() as current:
             description = next((item for item in current.descriptions if item.number == number), None)
             if description is None:
                 raise ValueError("This description no longer exists in the project.")
-            data = (description.result.text + "\n").encode("utf-8")
-            if description.export_path:
-                path = current._asset(description.export_path, "descriptions")
-                if path.is_file() and path.read_bytes() == data:
-                    return path
-            else:
-                path = current._directory("descriptions") / f"{current.name}-{number:03d}.txt"
-            current._directory("descriptions").mkdir(exist_ok=True)
-            reserved = {Path(item.export_path).name for item in current.descriptions
-                        if item.export_path and item.number != number}
-            if path.exists() or path.is_symlink() or path.name in reserved:
-                next_number = max(item.number for item in current.descriptions) + 1
-                _, path = current._next_file("descriptions", next_number, ".txt", reserved)
-            _write_new_file(path, data)
-            updated = replace(description, export_path=path.relative_to(current.root).as_posix())
+            path, updated, created = current._write_description_file(description)
+            if not created:
+                return path
             current.descriptions = tuple(updated if item.number == number else item for item in current.descriptions)
             try:
                 save_project(current.file, current._payload())

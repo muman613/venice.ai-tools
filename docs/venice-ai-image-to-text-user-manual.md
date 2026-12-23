@@ -30,7 +30,8 @@ file. You can also enter it in **Venice API key** in the desktop app.
    tokens when the model uses them. The desktop app remembers the selected
    vision model and token limit across restarts.
 5. Select **Describe Image** to send the image and instructions to Venice.
-   Use **Copy Text** or **Save Text…** to keep the result.
+   A project saves each result automatically. In standalone mode, use
+   **Copy Text** or **Save Text…** to keep the result.
 
 ![Image to Text showing a local image preview, vision model, cost estimate, and description](../images/image-to-text.png)
 
@@ -56,22 +57,23 @@ file. You can also enter it in **Venice API key** in the desktop app.
    After Venice returns a description, the app saves the original image bytes
    in the project's `images/` directory with a name such as `Cedar Lake-001-r01.png`.
    Each newly archived source image starts at revision `r01`.
-   Once the image and result are recorded, the app removes the source file.
+   Once the image, description file, and project record are saved, the app
+   removes the source file.
    Failed requests leave the source in place. If a source changes while a request
    is running, the app archives the described snapshot and keeps the changed file.
-3. Click **Save Text** to automatically export a numbered story such as
-   `Cedar Lake-001.txt` in the project's `descriptions/` directory. Each new
-   description gets its own number. Saving an already exported result returns
-   its existing file when the contents match.
+3. After each successful description, the app automatically saves a numbered
+   story such as `Cedar Lake-001.txt` in the project's `descriptions/` directory.
+   Each new description gets its own number. **Save Text** can save a copy again
+   or restore a missing file. It reuses the existing file when the contents match.
 4. Continue opening images from your source directory. The app moves and names
    each described image in the same project. Describing an archived image again
    adds another description linked to that image using its existing filename.
 
 Choose **Project History** to select a previously archived image, preview it,
 and select any of its generated descriptions. The browser shows the original
-instructions and model, the result, and whether the text has been exported.
+instructions and model, the result, and its numbered story name.
 Use **Copy Text**, **Save Text**, or **Open in Describe** to work with that
-image again. Generated results are stored in the project even before text export.
+image again. The project manifest also stores the full generated text.
 
 ![Project History displaying a numbered image and its generated stories](../images/image-to-text-project-history.png)
 
@@ -87,7 +89,9 @@ renames copied files using the new project name, and switches to the copy.
 
 ![File menu showing Save Project, Save Project As and Save Text](../images/image-to-text-project-menu.png)
 
-Use **Open Project…** to reopen its directory and continue working. The saved
+Use **Open Project…** to reopen its directory and continue working. Missing
+description text files from older projects are restored automatically from the
+saved history. **Save Project** also restores missing text files. The saved
 vision model, token limit, and instructions are restored when available. The whole
 project directory is portable and contains the manifest, archived images, and
 exported stories. Use **Close Project** to return to the standalone workflow.

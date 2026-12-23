@@ -292,9 +292,19 @@ class ImageToTextWindow(QMainWindow):
         directory = self._choose_project_directory("Open Image to Text Project Directory")
         if directory:
             try:
-                self._set_project(ImageToTextProject.load(directory))
+                project = ImageToTextProject.load(directory)
             except (OSError, ValueError) as exc:
                 self.status.setText(f"Could not open project: {exc}")
+                return
+            try:
+                restored = project.restore_missing_descriptions()
+            except (OSError, ValueError, RuntimeError) as exc:
+                self._set_project(project)
+                self.status.setText(f"Opened {project.name}, but could not save missing descriptions: {exc}. Save Project to retry.")
+                return
+            self._set_project(project)
+            if restored:
+                self.status.setText(f"{self.status.text()} Restored {restored} description file(s).")
 
     def _close_project(self):
         if self._confirm_pending():
@@ -781,7 +791,7 @@ class ImageToTextWindow(QMainWindow):
         self.current_description = description.number
         self._pending_description = None
         self._refresh_history(image.number, description.number)
-        message = f"Description recorded in {self.project.name}."
+        message = f"Saved {Path(description.export_path).name} in descriptions."
         if result.truncated:
             message += " Venice reached the token limit."
         if warning:

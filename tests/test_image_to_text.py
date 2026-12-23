@@ -263,6 +263,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
             request.call_args.args[2](image_to_text.ImageDescription("A blue square.", False))
         self.assertFalse(self.first.exists())
         self.assertEqual(window.image_path.name, "Drop Project-001-r01.png")
+        self.assertEqual((window.project.root / "descriptions" / "Drop Project-001.txt").read_text(), "A blue square.\n")
         self.assertTrue(window.preview.acceptDrops())
         self.assertEqual(drag_and_drop([second_url])[:2], (True, True))
         self.assertTrue(self.second.exists())
@@ -407,12 +408,12 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(window.image_path, root / "images" / "Cedar Lake-001-r01.png")
         self.assertEqual(window.image_path.read_bytes(), first_bytes)
         self.assertEqual(window.history_images.count(), 1)
-        window.save_action.trigger()
         self.assertEqual((root / "descriptions" / "Cedar Lake-001.txt").read_text(), "First description\n")
+        window.save_action.trigger()
+        self.assertEqual(len(list((root / "descriptions").glob("*.txt"))), 1)
 
         # A second request for the same archived image creates a separate story.
         describe("Another description of the first image")
-        window.save_button.click()
         self.assertEqual(len(window.project.images), 1)
         self.assertEqual((root / "descriptions" / "Cedar Lake-002.txt").read_text(),
                          "Another description of the first image\n")
@@ -426,7 +427,17 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertFalse(self.second.exists())
         self.assertEqual(window.image_path, root / "images" / "Cedar Lake-002-r01.png")
         self.assertEqual(window.history_images.count(), 2)
+        self.assertEqual((root / "descriptions" / "Cedar Lake-003.txt").read_text(), "Second image\n")
+        project_file = window.project.file
         window.close()
+
+        # Simulate an older record with no export, and a missing previously exported file.
+        (root / "descriptions" / "Cedar Lake-002.txt").unlink()
+        (root / "descriptions" / "Cedar Lake-003.txt").unlink()
+        (root / "descriptions" / "Cedar Lake-001.txt").write_text("User-edited text")
+        payload = json.loads(project_file.read_text(encoding="utf-8"))
+        payload["descriptions"][2]["export_path"] = ""
+        project_file.write_text(json.dumps(payload), encoding="utf-8")
 
         reopened = self._window()
         reopened._set_models([model])
@@ -437,6 +448,11 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(reopened.model_combo.currentData(), model)
         self.assertEqual(reopened.max_tokens.value(), 2048)
         self.assertEqual(reopened.tabs.currentIndex(), 1)
+        self.assertIn("Restored 2 description file", reopened.status.text())
+        self.assertEqual((root / "descriptions" / "Cedar Lake-001.txt").read_text(), "User-edited text")
+        self.assertEqual((root / "descriptions" / "Cedar Lake-002.txt").read_text(),
+                         "Another description of the first image\n")
+        self.assertEqual((root / "descriptions" / "Cedar Lake-003.txt").read_text(), "Second image\n")
         reopened.history_images.setCurrentRow(0)
         self.assertEqual(reopened.history_descriptions.count(), 2)
         reopened.history_descriptions.setCurrentRow(1)
@@ -620,12 +636,34 @@ class ImageToTextProjectTests(unittest.TestCase):
                 self._record()
         self.assertEqual(self.source.read_bytes(), self.image.data)
         self.assertEqual(list((self.project.root / "images").iterdir()), [])
+        self.assertEqual(list((self.project.root / "descriptions").iterdir()), [])
         self.assertEqual(self.project.descriptions, ())
         image, description, warning = self._record()
         self.assertFalse(warning)
         self.assertFalse(self.source.exists())
         self.assertEqual(image.path, "images/My Project-001-r01.jpg")
         self.assertEqual(description.image_number, image.number)
+        self.assertEqual(description.export_path, "descriptions/My Project-001.txt")
+        self.assertEqual((self.project.root / description.export_path).read_text(), self.result.text + "\n")
+
+    def test_failed_text_write_preserves_source_and_allows_retry(self):
+        """If story export fails, roll back the new image and leave the source safe."""
+        write = image_to_text_project._write_new_file
+
+        def fail_text(path, data):
+            if path.suffix == ".txt":
+                raise OSError("Cannot write descriptions")
+            write(path, data)
+
+        with patch.object(image_to_text_project, "_write_new_file", side_effect=fail_text):
+            with self.assertRaisesRegex(OSError, "Cannot write descriptions"):
+                self._record()
+        self.assertTrue(self.source.exists())
+        self.assertEqual(list((self.project.root / "images").iterdir()), [])
+        self.assertEqual(list((self.project.root / "descriptions").iterdir()), [])
+        self.assertEqual(self.project.descriptions, ())
+        _, description, _ = self._record()
+        self.assertEqual((self.project.root / description.export_path).read_text(), self.result.text + "\n")
 
     def test_named_project_creation_validates_name_and_rolls_back_empty_folder(self):
         """Reject path escapes and clean up an unsuccessful creation attempt."""
@@ -642,6 +680,8 @@ class ImageToTextProjectTests(unittest.TestCase):
         """Archive the exact described snapshot and skip colliding project names."""
         existing = self.project.root / "images" / "My Project-001-r01.jpg"
         existing.write_bytes(b"existing image")
+        existing_text = self.project.root / "descriptions" / "My Project-001.txt"
+        existing_text.write_text("Keep this")
         Image.new("RGB", (64, 64), "tomato").save(self.source)
         changed = self.source.read_bytes()
         image, description, warning = self._record()
@@ -650,12 +690,35 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertEqual(existing.read_bytes(), b"existing image")
         self.assertEqual(image.path, "images/My Project-002-r01.jpg")
         self.assertEqual(self.project.image_path(image).read_bytes(), self.image.data)
-        existing_text = self.project.root / "descriptions" / "My Project-001.txt"
-        existing_text.write_text("Keep this")
         exported = self.project.export_description(description.number)
         self.assertEqual(existing_text.read_text(), "Keep this")
         self.assertEqual(exported.name, "My Project-002.txt")
         self.assertEqual(self.project.export_description(description.number), exported)
+
+    def test_save_restores_missing_description_files_in_existing_project(self):
+        """Restore older history in one manifest update and avoid overwriting local edits."""
+        image, first, _ = self._record()
+        _, second, _ = self.project.record_description(self.project.image_path(image), self.image, self.result,
+                                                        prompt="Another prompt", model="vision", max_tokens=1024)
+        (self.project.root / first.export_path).unlink()
+        (self.project.root / second.export_path).unlink()
+        payload = json.loads(self.project.file.read_text(encoding="utf-8"))
+        payload["descriptions"][0]["export_path"] = ""
+        self.project.file.write_text(json.dumps(payload), encoding="utf-8")
+        restored = image_to_text_project.ImageToTextProject.load(self.project.root)
+        before = restored.file.read_bytes()
+        with patch.object(image_to_text_project, "save_project", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                restored.restore_missing_descriptions()
+        self.assertEqual(list((restored.root / "descriptions").iterdir()), [])
+        self.assertEqual(restored.file.read_bytes(), before)
+        restored.save()
+        for item in restored.descriptions:
+            self.assertEqual((restored.root / item.export_path).read_text(), self.result.text + "\n")
+        changed = restored.root / restored.descriptions[0].export_path
+        changed.write_text("User-edited text")
+        self.assertEqual(restored.restore_missing_descriptions(), 0)
+        self.assertEqual(changed.read_text(), "User-edited text")
 
     def test_project_can_be_moved_and_reopened(self):
         """Keep image and description links relative to the project directory."""
@@ -671,13 +734,17 @@ class ImageToTextProjectTests(unittest.TestCase):
 
     def test_save_as_copies_all_recorded_content_and_preserves_source(self):
         """Copy project files under the new name and retain generated-but-unexported stories."""
-        image, description, _ = self._record()
         existing = self.project.root / "descriptions" / "My Project-001.txt"
         existing.write_text("Unrelated existing story")
+        image, description, _ = self._record()
         exported = self.project.export_description(description.number)
         self.assertEqual(exported.name, "My Project-002.txt")
-        self.project.record_description(self.project.image_path(image), self.image, self.result,
-                                        prompt="Second prompt", model="vision", max_tokens=2048)
+        _, legacy, _ = self.project.record_description(self.project.image_path(image), self.image, self.result,
+                                                       prompt="Second prompt", model="vision", max_tokens=2048)
+        (self.project.root / legacy.export_path).unlink()
+        payload = json.loads(self.project.file.read_text(encoding="utf-8"))
+        payload["descriptions"][1]["export_path"] = ""
+        self.project.file.write_text(json.dumps(payload), encoding="utf-8")
         settings = image_to_text_project.ProjectSettings("new-model", 4096, "New instructions")
         original_manifest = self.project.file.read_bytes()
         duplicate = self.project.save_as(self.project.root.parent, "Copy", settings=settings)
@@ -686,7 +753,8 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertEqual(duplicate.image_path(duplicate.images[0]).read_bytes(), self.image.data)
         self.assertEqual(duplicate.descriptions[0].export_path, "descriptions/Copy-002.txt")
         self.assertEqual((duplicate.root / duplicate.descriptions[0].export_path).read_bytes(), exported.read_bytes())
-        self.assertEqual(duplicate.descriptions[1].export_path, "")
+        self.assertEqual(duplicate.descriptions[1].export_path, "descriptions/Copy-003.txt")
+        self.assertEqual((duplicate.root / duplicate.descriptions[1].export_path).read_text(), self.result.text + "\n")
         self.assertEqual(duplicate.descriptions[1].result, self.result)
         self.assertEqual(duplicate.settings, settings)
         self.assertEqual(image_to_text_project.ImageToTextProject.load(duplicate.root).settings, settings)

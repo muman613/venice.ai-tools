@@ -284,8 +284,8 @@ text, then copy the response or save it as TXT. Save frequently used
 instructions as named custom prompts in the desktop app. Create a project by
 choosing a parent directory and entering a project name. Move successfully
 described images into its `images/` folder with numbered project filenames
-starting at revision `r01`, save
-numbered stories in `descriptions/`, and browse prior images and results in
+starting at revision `r01`, automatically save numbered stories in
+`descriptions/`, and browse prior images and results in
 **Project History**. Drag and drop images onto the preview while a project is
 open. Save project-specific model, prompt and token settings, or
 use **Save Project As…** to create an independently named copy. The desktop app also remembers
