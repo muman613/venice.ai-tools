@@ -2028,8 +2028,11 @@ Import the synchronous service functions from
 [modules.image_to_text](../modules/image_to_text.py). They are usable without
 Qt. For a desktop interface, use
 `modules.image_to_text_gui.ImageToTextWindow()` with a running `QApplication`.
-`open_image(path)` loads and previews the source and resets the previous
-description. Invalid images raise an error without replacing the open image.
+`open_image(path)` loads and previews the source, resets the previous
+description, and persists the directory in `QSettings("VeniceAI", "ImageToText")`
+under `paths/input`. Invalid images raise an error without replacing the open
+image or its saved directory. Successful text exports persist `paths/output`
+in the same settings. Each value is an independent absolute directory path.
 
 | API | Behavior |
 | --- | --- |

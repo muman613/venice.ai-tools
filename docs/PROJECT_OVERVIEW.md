@@ -230,7 +230,8 @@ together. Screenshot from an offline demonstration.*
 caption, alt text, or transcription. Choose from available Venice vision
 models, edit the instructions, and compare estimated costs before sending the
 image. The tool starts with Venice Uncensored 1.2 and supports both desktop
-and command-line use.
+and command-line use. The desktop app remembers image and text export
+directories across sessions and preselects the current image in the file picker.
 
 ### Give images motion
 

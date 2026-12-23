@@ -1,17 +1,20 @@
-"""Offline checks for Venice vision payloads, model selection, and pricing."""
+"""Offline checks for vision requests, pricing, and desktop file selection."""
 
 import base64
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from PIL import Image
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QApplication, QFileDialog
 from requests import Response
 
-from modules import image_to_text
+from modules import image_to_text, image_to_text_gui
 
 
 def response(data, status=200):
@@ -129,3 +132,103 @@ class ImageToTextTests(unittest.TestCase):
         self.image_path.write_bytes(b"not an image")
         with self.assertRaisesRegex(ValueError, "Cannot decode image"):
             image_to_text.load_image(self.image_path)
+
+
+class ImageToTextFileDialogTests(unittest.TestCase):
+    """Check file dialog defaults and persistent directories without service requests."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Create the Qt application required by the desktop window."""
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        """Create independent image and export directories and isolated settings."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.first = root / "images" / "first.png"
+        self.second = root / "other-images" / "second.png"
+        self.destination = root / "descriptions"
+        self.destination.mkdir()
+        for path in (self.first, self.second):
+            path.parent.mkdir()
+            Image.new("RGB", (32, 32), "steelblue").save(path)
+        for mock in (
+            patch.object(image_to_text_gui, "get_venice_api_key", return_value=""),
+            patch.object(image_to_text_gui, "QSettings", side_effect=lambda *_: QSettings(
+                str(root / "preferences.ini"), QSettings.IniFormat)),
+        ):
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def _window(self):
+        window = image_to_text_gui.ImageToTextWindow()
+        self.addCleanup(window.close)
+        return window
+
+    def _select_image(self, action, path):
+        initial = []
+
+        def choose(dialog):
+            initial.append((dialog.directory().absolutePath(), dialog.selectedFiles()))
+            if path:
+                dialog.selectFile(str(path))
+            return bool(path)
+
+        with patch.object(QFileDialog, "exec", choose):
+            action()
+        return initial[0]
+
+    def test_open_preselects_current_image_and_remembers_source_directory(self):
+        """Reopen the selected file and restore its directory in a new session."""
+        window = self._window()
+        self._select_image(window.open_action.trigger, self.first)
+        self.assertEqual(window.image_path, self.first)
+        self.assertEqual(self._select_image(window.open_button.click, self.second),
+                         (str(self.first.parent), [str(self.first)]))
+        self.assertEqual(window.image_path, self.second)
+        invalid = self.first.parent / "invalid.png"
+        invalid.write_bytes(b"not an image")
+        for selection in (None, invalid):
+            self.assertEqual(self._select_image(window.open_action.trigger, selection),
+                             (str(self.second.parent), [str(self.second)]))
+            self.assertEqual(window.image_path, self.second)
+        window.close()
+        reopened = self._window()
+        directory, _ = self._select_image(reopened.open_action.trigger, None)
+        self.assertEqual(directory, str(self.second.parent))
+
+    def test_save_reuses_successful_destination_and_current_image_name(self):
+        """Remember the last export directory through image changes and relaunches."""
+        window = self._window()
+        window.open_image(self.first)
+        window.response.setPlainText("First description.")
+        window._update_controls()
+        output = self.destination / "custom-name.txt"
+        with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")) as dialog:
+            window.save_action.trigger()
+            self.assertEqual(dialog.call_args.args[2], str(self.first.with_suffix(".txt")))
+        self.assertEqual(output.read_text(), "First description.\n")
+
+        window.open_image(self.second)
+        window.response.setPlainText("Second description.")
+        window._update_controls()
+        suggested = self.destination / "second.txt"
+        failed = self.first.parent / "missing-folder" / "failed.txt"
+        for selection in ("", str(self.first.with_suffix(".csv")), str(failed)):
+            with patch.object(QFileDialog, "getSaveFileName", return_value=(selection, "")) as dialog:
+                window.save_button.click()
+                self.assertEqual(dialog.call_args.args[2], str(suggested))
+            self.assertEqual(window.settings.value("paths/output"), str(self.destination))
+        window.close()
+
+        reopened = self._window()
+        reopened.open_image(self.second)
+        reopened.response.setPlainText("Second description.")
+        reopened._update_controls()
+        with patch.object(QFileDialog, "getSaveFileName", return_value=(str(suggested), "")) as dialog:
+            reopened.save_action.trigger()
+            self.assertEqual(dialog.call_args.args[2], str(suggested))
+        self.assertEqual(suggested.read_text(), "Second description.\n")

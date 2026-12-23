@@ -280,7 +280,9 @@ Repeating `--prompt` applies each instruction to the previous result. The output
 Open an image, choose a Venice vision model, and review the estimated USD cost
 before sending it. The default model is **Venice Uncensored 1.2**. Edit the
 instructions to request a caption, alt text, or a transcription of visible
-text, then copy the response or save it as TXT.
+text, then copy the response or save it as TXT. The desktop app remembers
+your last image source and text export directories across restarts, and
+preselects the loaded image when you reopen the file picker.
 
 ```bash
 venice-ai-image-to-text

@@ -33,6 +33,25 @@ file. You can also enter it in **Venice API key** in the desktop app.
 
 *Desktop app running with a local sample image and a mocked Venice response.*
 
+### Open and save locations
+
+**Open Image…** remembers the directory of the last image you successfully
+opened. While an image is loaded, opening the file picker again selects that
+image in the list so you can easily choose another nearby image. After
+restarting the app, the picker opens in the remembered source directory.
+
+![Open Image dialog with the loaded cedar-lake-poster.png selected](../images/image-to-text-open-dialog.png)
+
+**Save Text…** initially suggests a `.txt` file beside the source image. After
+you save a description, subsequent saves suggest the current image's name in
+the last successful export directory, even after restarting the app. You can
+choose a different directory whenever you save. Canceling or encountering a
+file error keeps your previous directory preference.
+
+![Save Description dialog returning to the descriptions directory and suggesting forest-trail.txt](../images/image-to-text-save-dialog.png)
+
+### Cost and billing
+
 The USD estimate uses current model rates, approximate text and image tokens,
 and the full completion token limit. Image token counts depend on the model,
 so actual charges can differ. The app shows the amount Venice reports after

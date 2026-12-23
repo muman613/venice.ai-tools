@@ -140,8 +140,8 @@ class ImageToTextWindow(QMainWindow):
         layout.addWidget(self.status)
 
     def open_image(self, path):
-        """Validate and preview a local image, preserving the previous one on failure."""
-        path = Path(path)
+        """Validate and preview a local image and remember its directory on success."""
+        path = Path(path).absolute()
         image = load_image(path)
         self.image = image
         self.image_path = path
@@ -152,13 +152,23 @@ class ImageToTextWindow(QMainWindow):
         self.billing_label.clear()
         self.status.clear()
         self._update_estimate()
+        self.settings.setValue("paths/input", str(path.parent))
+        self.settings.sync()
 
     def _choose_image(self):
-        start = str(self.image_path.parent) if self.image_path else ""
-        path, _ = QFileDialog.getOpenFileName(self, "Open Image", start, IMAGE_FILTER)
-        if path:
+        start = self.settings.value("paths/input", "", str)
+        if self.image_path and self.image_path.parent.is_dir():
+            # A full filename makes Qt preselect the currently loaded image.
+            start = str(self.image_path)
+        elif start and not Path(start).is_dir():
+            start = ""
+        dialog = QFileDialog(self, "Open Image", start, IMAGE_FILTER)
+        dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
+        selected = dialog.selectedFiles() if dialog.exec() else []
+        dialog.deleteLater()
+        if selected:
             try:
-                self.open_image(path)
+                self.open_image(selected[0])
             except (OSError, ValueError) as exc:
                 self.status.setText(f"Could not open image: {exc}")
 
@@ -247,7 +257,10 @@ class ImageToTextWindow(QMainWindow):
         self.status.setText("Description copied.")
 
     def _save_text(self):
-        suggested = str(self.image_path.with_suffix(".txt"))
+        directory = Path(self.settings.value("paths/output", str(self.image_path.parent), str))
+        if not directory.is_dir():
+            directory = self.image_path.parent
+        suggested = str(directory / self.image_path.with_suffix(".txt").name)
         path, _ = QFileDialog.getSaveFileName(self, "Save Description", suggested, "Text files (*.txt)")
         if not path:
             return
@@ -262,6 +275,8 @@ class ImageToTextWindow(QMainWindow):
         if not output.open(QIODevice.OpenModeFlag.WriteOnly) or output.write(data) != len(data) or not output.commit():
             self.status.setText(f"Could not save text: {output.errorString()}")
         else:
+            self.settings.setValue("paths/output", str(Path(path).absolute().parent))
+            self.settings.sync()
             self.status.setText(f"Saved {Path(path).name}.")
 
     def closeEvent(self, event):
