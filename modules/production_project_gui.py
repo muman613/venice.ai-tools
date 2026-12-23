@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QSignalBlocker, Qt
+from PySide6.QtCore import QProcess, QSettings, QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
     QLabel, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from modules.audio_post_processing_gui import AudioWorker
 from modules.production_project import PROJECT_FILE, ProductionProject, owned_path, read_suno_takes
-from modules.qt_theme import theme_palette
+from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_quit_action
 from modules.suno_music_project import PROJECT_SUFFIX
@@ -26,6 +26,7 @@ class ProductionWindow(QMainWindow):
 
     def __init__(self, project=None):
         super().__init__()
+        self.settings = QSettings("VeniceAI", "ProductionProject")
         self.project = None
         self.worker = None
         self.resize(800, 580)
@@ -94,6 +95,7 @@ class ProductionWindow(QMainWindow):
         progress_row.addWidget(self.cancel_button)
         layout.addLayout(progress_row)
 
+        add_theme_menu(self, self.settings)
         self.statusBar().showMessage("Create or open a production from the File menu.")
         if project is not None:
             self._set_project(project)
@@ -275,7 +277,6 @@ def main(argv=None):
     app = QApplication(sys.argv[:1])
     app.setApplicationName("Venice.ai Production Project")
     app.setStyle("Fusion")
-    app.setPalette(theme_palette("dark"))
     try:
         project = ProductionProject.load(args.project) if args.project is not None else None
     except (OSError, ValueError) as exc:

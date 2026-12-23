@@ -327,7 +327,7 @@ The Qt layer presents the reusable image session with two previews, model contro
 
 ### ImageEditorWindow (QMainWindow)
 
-`ImageEditorWindow()` creates the model selector, API key field, preview widgets and active revision controls. Its principal state is `session` (an `EditSession` or `None`), `source_path`, `saved_revisions`, and the active `worker`. Its Qt settings namespace is `VeniceAI/ImageEditor`.
+`ImageEditorWindow(*, theme_settings=None, on_theme_change=None)` creates the model selector, API key field, preview widgets and active revision controls. Its principal state is `session` (an `EditSession` or `None`), `source_path`, `saved_revisions`, and the active `worker`. Its Qt settings namespace is `VeniceAI/ImageEditor`. An embedded editor can supply its parent application's `QSettings` and a theme-change callback to share the appearance preference.
 
 | Method | Behavior |
 | --- | --- |
@@ -1457,7 +1457,17 @@ print(draft["style"])
 
 Source file [modules/qt_theme.py](../modules/qt_theme.py).
 
-`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. It is shared by the Suno Music Project and Music Slideshow interfaces.
+`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 14 graphical applications use the shared palette.
+
+After creating the File menu with `modules.qt_menus.add_quit_action`, call
+`add_theme_menu(window, settings, default="dark", on_change=None)` to insert
+the Light and Dark choices before Quit and restore the saved theme from the
+app's `QSettings` object. The returned callable accepts a theme name, applies
+the palette and updates the menu's selected action and stored preference.
+The optional `on_change(theme)` callback runs after the palette changes so
+custom-styled windows, rich-text documents and plot widgets can refresh
+their colors. `theme_stylesheet(stylesheet, theme)` converts the existing dark
+stylesheet colors to their light equivalents without changing layout rules.
 
 ### Example — use the shared palette
 
@@ -1473,7 +1483,11 @@ app.setPalette(palette)
 assert palette.color(QPalette.ColorRole.Window).name() == "#202124"
 ```
 
-A desktop application can keep the theme name in `QSettings` and apply the corresponding palette during startup or when its preferences change.
+The theme preference is stored under `appearance/theme` in each app's own
+settings. The integrated character view editor shares the Character Editor's
+theme settings and updates both menus together. Audio timeline color changes
+preserve waveform data, zoom, selection and playhead position, while the NLVE
+timeline repaints with the selected palette.
 
 ### Keeping Qt windows on the active display
 

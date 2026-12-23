@@ -22,7 +22,9 @@ opening frame of a cinematic sequence.
 
 Each graphical tool provides a File menu with Quit and a Help menu with an
 About dialog describing the tool and crediting its author, Michael Uman. The
-project editors use the File menu to create and open their native projects.
+File menu also provides Light and Dark themes, with the selected appearance
+remembered for each application. The project editors use the File menu to
+create and open their native projects.
 
 ## Turn a song idea into a complete music video
 

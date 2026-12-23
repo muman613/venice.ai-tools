@@ -35,6 +35,7 @@ from markdown import markdown
 from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_quit_action
+from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.tts import (
     TTS_MODELS,
     TextToSpeechError,
@@ -191,7 +192,7 @@ class TextToSpeechWindow(QMainWindow):
         add_quit_action(self, file_menu)
         add_about_menu(self, "Venice AI Text to Speech",
                        "Convert text and HTML documents to narrated MP3 audio with Venice speech models.")
-        self.apply_style()
+        add_theme_menu(self, self.settings, on_change=self.apply_style)
 
         self.source_file_edit = QLineEdit()
         self.source_file_edit.setReadOnly(True)
@@ -277,9 +278,9 @@ class TextToSpeechWindow(QMainWindow):
         self.restore_saved_model()
         fit_window_to_available_screen(self, center=True)
 
-    def apply_style(self):
-        """Apply dark GUI styling."""
-        self.setStyleSheet(
+    def apply_style(self, theme="dark"):
+        """Apply the selected GUI style."""
+        self.setStyleSheet(theme_stylesheet(
             """
             QMainWindow,
             QWidget {
@@ -296,7 +297,7 @@ class TextToSpeechWindow(QMainWindow):
                 border-radius: 4px;
                 color: #f1f3f4;
                 padding: 7px;
-                selection-background-color: #2f80ed;
+                selection-background-color: #2f80ed; selection-color: palette(highlighted-text);
             }
 
             QListWidget {
@@ -346,8 +347,8 @@ class TextToSpeechWindow(QMainWindow):
                 background: #2f80ed;
                 border-radius: 3px;
             }
-            """
-        )
+            """, theme
+        ))
 
     @staticmethod
     def row(*widgets):

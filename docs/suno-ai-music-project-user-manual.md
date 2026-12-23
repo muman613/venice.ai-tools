@@ -49,7 +49,7 @@ The Help menu provides **About Suno AI Music Project…**.
 The editor is on the left and the generation history is on the right. The status
 bar at the bottom reports connection, songwriting, generation and download
 progress. Drag the divider between the two panes to adjust their widths.
-Use **Settings → Theme → Light** or **Dark** to change the appearance instantly.
+Use **File → Theme → Light** or **Dark** to change the appearance instantly.
 The application remembers your selected theme for future launches. On a
 compact display, the complete workspace remains available by scrolling within
 the fitted application window.

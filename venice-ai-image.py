@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
 from modules.tts import get_venice_api_key
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_quit_action
+from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_pricing import image_unit_price, model_pricing
 from modules.video_project import Character, load_characters
 
@@ -755,7 +756,7 @@ class ImageGenerationWindow(QMainWindow):
         self.output_list.itemDoubleClicked.connect(self.open_output_item)
 
         self.build_layout()
-        self.apply_style()
+        add_theme_menu(self, self.settings, on_change=self.apply_style)
         self.restore_settings()
         fit_window_to_available_screen(
             self,
@@ -980,9 +981,9 @@ class ImageGenerationWindow(QMainWindow):
         widget.setLayout(layout)
         return widget
 
-    def apply_style(self):
-        """Apply dark GUI styling."""
-        self.setStyleSheet(
+    def apply_style(self, theme="dark"):
+        """Apply the selected GUI style."""
+        self.setStyleSheet(theme_stylesheet(
             """
             QMainWindow,
             QWidget {
@@ -1001,7 +1002,7 @@ class ImageGenerationWindow(QMainWindow):
                 border-radius: 4px;
                 color: #f1f3f4;
                 padding: 6px;
-                selection-background-color: #2f80ed;
+                selection-background-color: #2f80ed; selection-color: palette(highlighted-text);
             }
 
             QLineEdit:read-only {
@@ -1027,6 +1028,7 @@ class ImageGenerationWindow(QMainWindow):
 
             QMenu::item:selected {
                 background: #2f80ed;
+                color: palette(highlighted-text);
             }
 
             QPushButton {
@@ -1087,8 +1089,8 @@ class ImageGenerationWindow(QMainWindow):
             QScrollArea {
                 border: none;
             }
-            """
-        )
+            """, theme
+        ))
 
     def refresh_metadata(self):
         """Load current image models and style presets."""

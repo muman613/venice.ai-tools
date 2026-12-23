@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from modules.image_edit import DEFAULT_MODEL, EditImage, EditModel, EditSession, edit_image, fetch_edit_models
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_quit_action
+from modules.qt_theme import add_theme_menu
 from modules.tts import get_venice_api_key
 
 
@@ -51,7 +52,7 @@ class ImagePreview(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         self.setMinimumSize(150, 200)
-        self.setStyleSheet("background: #292929; color: #ddd; border-radius: 3px;")
+        self.setStyleSheet("background: palette(base); color: palette(text); border-radius: 3px;")
 
     def set_image(self, image):
         """Load a revision, honoring EXIF orientation for the on-screen preview."""
@@ -84,7 +85,7 @@ class ImagePreview(QLabel):
 class ImageEditorWindow(QMainWindow):
     """Provide an editing session with side-by-side previews and revision history."""
 
-    def __init__(self):
+    def __init__(self, *, theme_settings=None, on_theme_change=None):
         super().__init__()
         self.setWindowTitle("Venice AI Image Editor")
         self.resize(1180, 800)
@@ -223,6 +224,8 @@ class ImageEditorWindow(QMainWindow):
         self.prompt_edit.textChanged.connect(self.update_controls)
         self.apply_button.clicked.connect(self.apply_edit)
 
+        add_theme_menu(self, theme_settings if theme_settings is not None else self.settings,
+                       default="light", on_change=on_theme_change)
         geometry = self.settings.value("window/geometry")
         if geometry:
             self.restoreGeometry(geometry)

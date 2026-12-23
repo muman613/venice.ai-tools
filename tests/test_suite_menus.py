@@ -8,12 +8,15 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from PySide6.QtCore import QSettings
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 import install
+from modules.qt_theme import theme_palette
 
 
 def desktop_window_specs():
@@ -137,6 +140,60 @@ class SuiteMenuTests(unittest.TestCase):
                 with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")):
                     window.open_project()
                 self.assertEqual(window.project_path, path)
+
+    def test_every_application_switches_and_remembers_its_file_theme(self):
+        """Exercise both File → Theme actions and restore the selection on the next launch."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for index, (command, module, window_class, _) in enumerate(self.specs):
+                with self.subTest(command=command):
+                    with isolated_window(command, module, window_class, root) as (window, _):
+                        file_actions = window.file_menu.actions()
+                        theme_action = next(action for action in file_actions if action.text().replace("&", "") == "Theme")
+                        theme_menu = theme_action.menu()
+                        self.assertEqual([action.text() for action in theme_menu.actions()], ["Light", "Dark"])
+                        stylesheets = {}
+                        for theme in ("light", "dark"):
+                            window.theme_actions[theme].trigger()
+                            self.app.processEvents()
+                            self.assertTrue(window.theme_actions[theme].isChecked())
+                            self.assertEqual(self.app.palette().color(QPalette.Window), theme_palette(theme).color(QPalette.Window))
+                            stylesheets[theme] = window.styleSheet()
+                        if stylesheets["dark"]:
+                            self.assertNotEqual(stylesheets["light"], stylesheets["dark"])
+                        selected = "light" if index % 2 == 0 else "dark"
+                        window.theme_actions[selected].trigger()
+                    self.app.setPalette(theme_palette("dark" if selected == "light" else "light"))
+                    with isolated_window(command, module, window_class, root) as (reopened, _):
+                        self.assertTrue(reopened.theme_actions[selected].isChecked())
+                        self.assertEqual(self.app.palette().color(QPalette.Window), theme_palette(selected).color(QPalette.Window))
+
+    def test_story_writer_restyles_existing_response_without_changing_content(self):
+        """Switch the live rich-text response while leaving its saved Markdown intact."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-story-writer")
+        with tempfile.TemporaryDirectory() as directory:
+            with isolated_window(command, module, window_class, Path(directory)) as (window, _):
+                response = "## Evening light\n\nA quiet lake."
+                window.current_entry = SimpleNamespace(response=response)
+                window.refresh_response_display(response)
+                for theme in ("light", "dark"):
+                    window.theme_actions[theme].trigger()
+                    self.assertEqual(window.story_markdown(), response)
+                    self.assertIn("A quiet lake.", window.story_display.toPlainText())
+                    self.assertIn("#ffffff" if theme == "light" else "#2f3136",
+                                  window.response_html(response, theme=theme))
+
+    def test_image_preview_repaints_when_switching_themes(self):
+        """The preview's palette-derived stylesheet refreshes rather than keeping its old colors."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-image-to-text")
+        with tempfile.TemporaryDirectory() as directory:
+            with isolated_window(command, module, window_class, Path(directory)) as (window, _):
+                window.show()
+                for theme in ("light", "dark", "light"):
+                    window.theme_actions[theme].trigger()
+                    self.app.processEvents()
+                    pixel = window.preview.grab().toImage().pixelColor(10, 10)
+                    self.assertEqual(pixel.lightness() > 128, theme == "light")
 
     def test_text_to_speech_quit_protects_active_conversion(self):
         """Quit uses the normal close handler and does not destroy an active conversion."""

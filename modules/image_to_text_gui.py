@@ -4,7 +4,7 @@ from functools import partial
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QIODevice, QSaveFile, Qt, QTimer
+from PySide6.QtCore import QIODevice, QSaveFile, QSettings, Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QVBoxLayout, QWidget,
@@ -17,6 +17,7 @@ from modules.image_to_text import (
 )
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_quit_action
+from modules.qt_theme import add_theme_menu
 from modules.tts import get_venice_api_key
 
 
@@ -27,6 +28,7 @@ class ImageToTextWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Venice AI Image to Text")
         self.resize(980, 650)
+        self.settings = QSettings("VeniceAI", "ImageToText")
         file_menu = self.menuBar().addMenu("&File")
         self.open_action = file_menu.addAction("Open Image…", self._choose_image, "Ctrl+O")
         self.save_action = file_menu.addAction("Save Text…", self._save_text, "Ctrl+S")
@@ -88,6 +90,7 @@ class ImageToTextWindow(QMainWindow):
         self.copy_button.clicked.connect(self._copy_text)
         self.save_button.clicked.connect(self._save_text)
         self._update_estimate()
+        add_theme_menu(self, self.settings, default="light")
         fit_window_to_available_screen(self, center=True)
 
         if self.key_edit.text().strip():

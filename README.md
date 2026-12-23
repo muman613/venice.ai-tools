@@ -123,13 +123,17 @@ QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
 
 Every graphical application has a **File → Quit** command (`Ctrl+Q`) and a
 **Help → About…** dialog with an application description and author credit for
-Michael Uman. Project editors include **New Project** and **Open Project**
+Michael Uman. Choose **File → Theme → Light** or **Dark** to switch the
+appearance immediately. Each application remembers its selected theme for
+future launches. Project editors include **New Project** and **Open Project**
 commands in the File menu (or their production-specific equivalents). The
 Character Editor opens an existing project's library and creates new characters.
 For production-managed NLVE timelines, create or select timelines in the
 Production Project window.
 
 [View the File and Help menus of all 14 desktop applications](images/suite-menus.png).
+
+[Compare the Light and Dark themes across the suite](images/suite-themes.png).
 
 ![About dialog with the application description and Michael Uman author credit](images/suite-about.png)
 
@@ -303,7 +307,7 @@ You can also pass an existing video, slideshow or Suno music project JSON file o
 
 ![Character Editor showing three character views](images/character-editor/01-turnaround.png)
 
-Choose **Settings → Theme → Light** or **Dark** to change the appearance. The selected theme is remembered and also applies to the integrated view editor.
+Choose **File → Theme → Light** or **Dark** to change the appearance. The selected theme is remembered and also applies to the integrated view editor.
 
 See the [Character Editor user manual](docs/venice-ai-character-editor-user-manual.md) for the illustrated workflow, scoped storage and compatibility with older characters.
 
@@ -397,7 +401,7 @@ To reopen a saved project directly, pass its JSON file:
 venice-ai-slideshow-project "/path/to/song.venice-slideshow-project.json"
 ```
 
-Choose **Settings → Theme → Light** or **Dark** to change the appearance. The application remembers your choice.
+Choose **File → Theme → Light** or **Dark** to change the appearance. The application remembers your choice.
 
 1. Create a project, choose the WAV or MP3 soundtrack, and set your preferred seconds per slide. The editor builds a slide plan covering the song. Choose the aspect ratio, overall visual style, and Venice text-to-image and reference image models. **Refresh Venice Models** retrieves the currently available selections.
 2. On **Slides**, enter each scene's prompt, adjust its duration, and select recurring characters from the global or project-local library. Use **Character Editor…** to create or refine them, then **Reload Character Library** to refresh the selections. Automatic mode uses the selected characters' reference images when available. You can also specify text-to-image, reference-to-image, or import a local still.

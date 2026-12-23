@@ -10,7 +10,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, Qt, QThread, QUrl, Signal, Slot
+from PySide6.QtCore import QSettings, QSignalBlocker, Qt, QThread, QUrl, Signal, Slot
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
@@ -31,7 +31,7 @@ from modules.audio_spectrum_gui import PlaybackSpectrum
 from modules.audio_timeline import SAMPLE_RATE, TimelineEdit
 from modules.audio_timeline_gui import AudioTimelineWidget
 from modules.music_video import OperationCancelled
-from modules.qt_theme import theme_palette
+from modules.qt_theme import add_theme_menu
 from modules.qt_menus import add_about_menu, add_quit_action
 
 
@@ -76,6 +76,7 @@ class AudioPostProcessingWindow(QMainWindow):
 
     def __init__(self, project_path=None):
         super().__init__()
+        self.settings = QSettings("VeniceAI", "AudioPostProcessing")
         self.project = None
         self.worker = None
         self._on_job_success = None
@@ -101,12 +102,17 @@ class AudioPostProcessingWindow(QMainWindow):
         self.player.errorOccurred.connect(self._playback_error)
 
         self._build_ui()
+        add_theme_menu(self, self.settings, on_change=self._apply_theme)
         self._reload_eq_presets()
         self.player.samplesReady.connect(self.spectrum.append_samples)
         self.player.playingChanged.connect(self._playback_state_changed)
         self._refresh_controls()
         if project_path is not None:
             self._load_project(project_path)
+
+    def _apply_theme(self, theme):
+        self.timeline.set_theme(theme)
+        self.spectrum.set_theme(theme)
 
     def _build_ui(self):
         self._build_menus()
@@ -1172,7 +1178,6 @@ def main(argv=None):
     app = QApplication(sys.argv[:1])
     app.setApplicationName("Audio Post-Processing")
     app.setStyle("Fusion")
-    app.setPalette(theme_palette("dark"))
     window = AudioPostProcessingWindow(args.project)
     window.show()
     return app.exec()

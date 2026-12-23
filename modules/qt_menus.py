@@ -12,7 +12,9 @@ def add_quit_action(window, file_menu=None):
     actions = file_menu.actions()
     if actions and not actions[-1].isSeparator():
         file_menu.addSeparator()
-    return file_menu.addAction("&Quit", window.close, "Ctrl+Q")
+    window.file_menu = file_menu
+    window.quit_action = file_menu.addAction("&Quit", window.close, "Ctrl+Q")
+    return window.quit_action
 
 
 def add_about_menu(window, name, purpose):
