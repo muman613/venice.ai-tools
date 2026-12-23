@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from PIL import Image
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication, QFileDialog
+from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
 from requests import Response
 
 from modules import image_to_text, image_to_text_gui
@@ -134,8 +134,8 @@ class ImageToTextTests(unittest.TestCase):
             image_to_text.load_image(self.image_path)
 
 
-class ImageToTextFileDialogTests(unittest.TestCase):
-    """Check file dialog defaults and persistent directories without service requests."""
+class ImageToTextDesktopTests(unittest.TestCase):
+    """Check local desktop workflows and preferences without service requests."""
 
     @classmethod
     def setUpClass(cls):
@@ -232,3 +232,77 @@ class ImageToTextFileDialogTests(unittest.TestCase):
             reopened.save_action.trigger()
             self.assertEqual(dialog.call_args.args[2], str(suggested))
         self.assertEqual(suggested.read_text(), "Second description.\n")
+
+    def test_named_prompts_persist_and_can_be_selected_for_description(self):
+        """Save separate named multiline prompts and reuse one in a new window."""
+        window = self._window()
+        prompts = {"Alt text": "Write concise alt text.",
+                   "OCR / עברית": "Transcribe text in its original language.\nPreserve line breaks."}
+        for index, (name, prompt) in enumerate(prompts.items()):
+            window.prompt.setPlainText(prompt)
+            with patch.object(QInputDialog, "getText", return_value=(name, True)):
+                if index == 0:
+                    window.save_prompt_button.click()
+                else:
+                    window.save_prompt_action.trigger()
+            self.assertEqual(window.prompt_combo.currentText(), name)
+            self.assertEqual(window.prompt.toPlainText(), prompt)
+        window.close()
+
+        reopened = self._window()
+        self.assertEqual(reopened.prompt.toPlainText(), image_to_text.DEFAULT_PROMPT)
+        for name, prompt in prompts.items():
+            reopened.prompt_combo.setCurrentIndex(reopened.prompt_combo.findText(name))
+            self.assertEqual(reopened.prompt.toPlainText(), prompt)
+        reopened.open_image(self.first)
+        reopened.key_edit.setText("offline-test-key")
+        with patch.object(reopened, "_start_request") as request:
+            reopened.describe_button.click()
+            request.assert_called_once()
+            operation = request.call_args.args[1]
+            self.assertEqual(operation.args[1], prompts["OCR / עברית"])
+        reopened.prompt_combo.setCurrentIndex(0)
+        self.assertEqual(reopened.prompt.toPlainText(), image_to_text.DEFAULT_PROMPT)
+        self.assertFalse(reopened.delete_prompt_button.isEnabled())
+
+    def test_prompt_replacement_and_deletion_require_confirmation(self):
+        """Preserve named presets when canceled, and persist confirmed changes."""
+        window = self._window()
+        window.prompt.setPlainText("Original prompt")
+        with patch.object(QInputDialog, "getText", return_value=("Caption", True)):
+            window.save_prompt_button.click()
+        window.prompt.setPlainText("Updated prompt")
+        with patch.object(QInputDialog, "getText", return_value=("caption", True)) as name_dialog:
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+                window.save_prompt_button.click()
+            self.assertEqual(name_dialog.call_args.kwargs["text"], "Caption")
+            self.assertEqual(window.prompt_combo.currentData(), "Original prompt")
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+                window.save_prompt_button.click()
+        self.assertEqual(window.prompt_combo.count(), 2)
+        self.assertEqual(window.prompt_combo.currentData(), "Updated prompt")
+        window.close()
+
+        reopened = self._window()
+        reopened.prompt_combo.setCurrentIndex(1)
+        self.assertEqual(reopened.prompt.toPlainText(), "Updated prompt")
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+            reopened.delete_prompt_button.click()
+        self.assertEqual(reopened.prompt_combo.count(), 2)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            reopened.delete_prompt_button.click()
+        self.assertEqual(reopened.prompt_combo.count(), 1)
+        self.assertEqual(reopened.prompt.toPlainText(), "Updated prompt")
+        reopened.close()
+        self.assertEqual(self._window().prompt_combo.count(), 1)
+
+    def test_blank_and_canceled_prompt_saves_do_not_create_presets(self):
+        """Protect the built-in prompt and avoid storing empty or canceled entries."""
+        window = self._window()
+        for name, accepted in (("", True), ("Default instructions", True), ("Canceled", False)):
+            with patch.object(QInputDialog, "getText", return_value=(name, accepted)):
+                window.save_prompt_button.click()
+            self.assertEqual(window.prompt_combo.count(), 1)
+        window.prompt.setPlainText("  \n")
+        self.assertFalse(window.save_prompt_button.isEnabled())
+        self.assertFalse(window.save_prompt_action.isEnabled())

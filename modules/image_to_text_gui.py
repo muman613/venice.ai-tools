@@ -4,10 +4,10 @@ from functools import partial
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QIODevice, QSaveFile, QSettings, Qt, QTimer
+from PySide6.QtCore import QIODevice, QSaveFile, QSettings, QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QVBoxLayout, QWidget,
+    QApplication, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
 
 from modules.image_edit_gui import IMAGE_FILTER, ImagePreview, RequestWorker
@@ -21,8 +21,12 @@ from modules.qt_theme import add_theme_menu
 from modules.tts import get_venice_api_key
 
 
+_DEFAULT_PROMPT_NAME = "Default instructions"
+_PROMPT_PREFIX = "prompts/custom/"
+
+
 class ImageToTextWindow(QMainWindow):
-    """Preview a local image, choose a model, and copy or save its description."""
+    """Describe local images using editable instructions and saved custom prompts."""
 
     def __init__(self):
         super().__init__()
@@ -32,6 +36,7 @@ class ImageToTextWindow(QMainWindow):
         file_menu = self.menuBar().addMenu("&File")
         self.open_action = file_menu.addAction("Open Image…", self._choose_image, "Ctrl+O")
         self.save_action = file_menu.addAction("Save Text…", self._save_text, "Ctrl+S")
+        self.save_prompt_action = file_menu.addAction("Save Prompt…", self._save_prompt)
         add_quit_action(self, file_menu)
         add_about_menu(self, "Venice AI Image to Text",
                        "Describe images, generate alt text and transcribe visible text using Venice vision models.")
@@ -65,6 +70,14 @@ class ImageToTextWindow(QMainWindow):
         self.prompt = QPlainTextEdit(DEFAULT_PROMPT)
         self.prompt.setAccessibleName("Instructions")
         self.prompt.setMaximumHeight(96)
+        self.prompt_combo = QComboBox()
+        self.prompt_combo.setAccessibleName("Saved prompt")
+        self.prompt_combo.setPlaceholderText("Choose saved prompt")
+        self.prompt_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.prompt_combo.setMinimumContentsLength(16)
+        self.save_prompt_button = QPushButton("Save Prompt…")
+        self.delete_prompt_button = QPushButton("Delete…")
+        self.delete_prompt_button.setToolTip("Delete the selected saved prompt")
         self.response = QPlainTextEdit()
         self.response.setAccessibleName("Description")
         self.response.setReadOnly(True)
@@ -84,11 +97,16 @@ class ImageToTextWindow(QMainWindow):
         self.model_combo.currentIndexChanged.connect(self._update_estimate)
         self.max_tokens.valueChanged.connect(self._update_estimate)
         self.prompt.textChanged.connect(self._update_estimate)
+        self.prompt_combo.currentIndexChanged.connect(self._load_prompt)
+        self.prompt_combo.activated.connect(self._load_prompt)
+        self.save_prompt_button.clicked.connect(self._save_prompt)
+        self.delete_prompt_button.clicked.connect(self._delete_prompt)
         self.open_button.clicked.connect(self._choose_image)
         self.refresh_button.clicked.connect(self._refresh_models)
         self.describe_button.clicked.connect(self._describe)
         self.copy_button.clicked.connect(self._copy_text)
         self.save_button.clicked.connect(self._save_text)
+        self._reload_prompts(_DEFAULT_PROMPT_NAME)
         self._update_estimate()
         add_theme_menu(self, self.settings, default="light")
         fit_window_to_available_screen(self, center=True)
@@ -123,6 +141,11 @@ class ImageToTextWindow(QMainWindow):
         text_layout = QVBoxLayout(text_panel)
         text_layout.setContentsMargins(0, 0, 0, 0)
         text_layout.addWidget(QLabel("Instructions"))
+        prompt_row = QHBoxLayout()
+        prompt_row.addWidget(self.prompt_combo, 1)
+        prompt_row.addWidget(self.save_prompt_button)
+        prompt_row.addWidget(self.delete_prompt_button)
+        text_layout.addLayout(prompt_row)
         text_layout.addWidget(self.prompt)
         text_layout.addWidget(QLabel("Description"))
         text_layout.addWidget(self.response, 1)
@@ -138,6 +161,80 @@ class ImageToTextWindow(QMainWindow):
         panels.setSizes([450, 530])
         layout.addWidget(panels, 1)
         layout.addWidget(self.status)
+
+    @staticmethod
+    def _prompt_key(name):
+        # Encode names so punctuation, slashes and Unicode are safe settings keys.
+        return _PROMPT_PREFIX + name.casefold().encode("utf-8").hex()
+
+    def _reload_prompts(self, selected=None):
+        self.settings.sync()
+        custom = {}
+        for key in self.settings.allKeys():
+            if not key.startswith(_PROMPT_PREFIX):
+                continue
+            entry = self.settings.value(key)
+            if not isinstance(entry, dict):
+                continue
+            name, text = entry.get("name"), entry.get("text")
+            if (isinstance(name, str) and name.strip() and name.casefold() != _DEFAULT_PROMPT_NAME.casefold()
+                    and key == self._prompt_key(name) and isinstance(text, str) and text.strip()):
+                custom[name] = text
+        with QSignalBlocker(self.prompt_combo):
+            self.prompt_combo.clear()
+            self.prompt_combo.addItem(_DEFAULT_PROMPT_NAME, DEFAULT_PROMPT)
+            for name in sorted(custom, key=str.casefold):
+                self.prompt_combo.addItem(name, custom[name])
+            self.prompt_combo.setCurrentIndex(self.prompt_combo.findText(selected) if selected else -1)
+        self._update_controls()
+
+    def _load_prompt(self, index):
+        if index >= 0:
+            text = self.prompt_combo.itemData(index)
+            if self.prompt.toPlainText() != text:
+                self.prompt.setPlainText(text)
+        self._update_controls()
+
+    def _save_prompt(self):
+        text = self.prompt.toPlainText()
+        if not text.strip():
+            return
+        current = self.prompt_combo.currentText() if self.prompt_combo.currentIndex() > 0 else ""
+        name, accepted = QInputDialog.getText(self, "Save Prompt", "Prompt name", text=current)
+        if not accepted:
+            return
+        name = name.strip()
+        if not name or not name.isprintable() or name.casefold() == _DEFAULT_PROMPT_NAME.casefold():
+            self.status.setText("Choose a non-empty name different from Default instructions.")
+            return
+        key = self._prompt_key(name)
+        self.settings.sync()
+        if self.settings.contains(key) and QMessageBox.question(
+                self, "Replace Prompt", f"Replace the saved prompt {name!r}?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.settings.setValue(key, {"name": name, "text": text})
+        self.settings.sync()
+        if self.settings.status() != self.settings.Status.NoError:
+            self.status.setText("Could not save the prompt to your preferences.")
+            return
+        self._reload_prompts(name)
+        self.status.setText(f"Saved prompt {name!r}.")
+
+    def _delete_prompt(self):
+        if self.prompt_combo.currentIndex() <= 0:
+            return
+        name = self.prompt_combo.currentText()
+        if QMessageBox.question(self, "Delete Prompt", f"Delete the saved prompt {name!r}?",
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.settings.remove(self._prompt_key(name))
+        self.settings.sync()
+        if self.settings.status() != self.settings.Status.NoError:
+            self.status.setText("Could not delete the prompt from your preferences.")
+            return
+        self._reload_prompts()
+        self.status.setText(f"Deleted prompt {name!r}.")
 
     def open_image(self, path):
         """Validate and preview a local image and remember its directory on success."""
@@ -209,11 +306,15 @@ class ImageToTextWindow(QMainWindow):
         idle = self.worker is None
         has_key = bool(self.key_edit.text().strip())
         for control in (self.key_edit, self.model_combo, self.open_button, self.open_action,
-                        self.prompt, self.max_tokens):
+                        self.prompt, self.prompt_combo, self.max_tokens):
             control.setEnabled(idle)
         self.refresh_button.setEnabled(idle and has_key)
+        has_prompt = bool(self.prompt.toPlainText().strip())
+        self.save_prompt_button.setEnabled(idle and has_prompt)
+        self.save_prompt_action.setEnabled(idle and has_prompt)
+        self.delete_prompt_button.setEnabled(idle and self.prompt_combo.currentIndex() > 0)
         self.describe_button.setEnabled(idle and has_key and self.image is not None
-                                        and bool(self.prompt.toPlainText().strip()))
+                                        and has_prompt)
         has_text = bool(self.response.toPlainText())
         self.copy_button.setEnabled(has_text)
         self.save_button.setEnabled(has_text)
