@@ -266,6 +266,11 @@ before sending it. The default model is **Venice Uncensored 1.2**. Edit the
 instructions to request a caption, alt text, or a transcription of visible
 text, then copy the response or save it as TXT.
 
+Use **Interface language** to choose English, Spanish, German, Simplified
+Chinese, Traditional Chinese, Hebrew, or the system default. This is a
+suite-wide preference, currently used by the Image to Text desktop app.
+Reopen the app to apply a change.
+
 ```bash
 venice-ai-image-to-text
 ```

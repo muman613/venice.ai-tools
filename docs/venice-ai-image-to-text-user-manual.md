@@ -14,6 +14,23 @@ checkout, activate the shared Python environment and run
 Set `VENICE_API_KEY` in your environment or in a local `.env` or `venice.env`
 file. You can also enter it in **Venice API key** in the desktop app.
 
+## Change the interface language
+
+Choose **Interface language** at the top of the window, then close and reopen
+the app. **System default** follows your operating system's preferred
+languages and falls back to English. You can also choose **English**,
+**Español**, **Deutsch**, **简体中文**, **繁體中文**, or **עברית** directly.
+The preference is shared across Venice AI Tools. Image to Text is the first
+app that uses it. Hebrew displays the interface right to left.
+
+![Image to Text in Hebrew, with the image preview on the right and the description on the left](../images/image-to-text-he.png)
+
+*Hebrew interface with a local sample image and a mocked Venice response.*
+
+Use **Instructions** to request the language of the generated description.
+Model names and detailed messages from Venice or the operating system can
+appear in their original language.
+
 ## Describe an image
 
 1. Select **Open Image…** and choose an image.

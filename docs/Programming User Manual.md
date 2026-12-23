@@ -2014,7 +2014,7 @@ description. Invalid images raise an error without replacing the open image.
 | `fetch_vision_models(*, api_key=None)` | GET `/models?type=text` and return online vision-enabled models as a list of `VisionModel` values. Each contains `model_id`, `name`, and optional USD rates `input_price` and `output_price` per million tokens. |
 | `estimate_cost(model, image, prompt=DEFAULT_PROMPT, *, max_tokens=DEFAULT_MAX_TOKENS)` | Return `(estimated_usd, estimated_input_tokens)` or `None` if pricing is missing. The image approximation uses one token per 32×32 pixel patch, plus prompt tokens. The output estimate uses the full completion limit. |
 | `format_estimate(estimate, max_tokens)` | Format an estimate or missing-price message for display. |
-| `describe_image(image, prompt=DEFAULT_PROMPT, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS)` | Send one `EditImage` as an inline data URL to `POST /chat/completions`. Return an `ImageDescription` with `text`, `truncated`, and optional `billed_usd` and `billed_diem` fields. `billing_summary()` formats the reported charge. |
+| `describe_image(image, prompt=DEFAULT_PROMPT, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS)` | Send one `EditImage` as an inline data URL to `POST /chat/completions`. Return an `ImageDescription` with `text`, `truncated`, and optional `billed_usd` and `billed_diem` fields. `billing_summary()` formats the reported charge and `reported_charges()` returns the displayable `(amount, currency)` pairs for localized formatting. |
 | `main(argv=None)` | Run CLI model listing, cost estimation, or image description and return an exit status. |
 
 `DEFAULT_MODEL` is `venice-uncensored-1-2` and `DEFAULT_MAX_TOKENS` is 1024.
@@ -2038,3 +2038,37 @@ print(result.text)
 
 See the [Image to Text user manual](venice-ai-image-to-text-user-manual.md)
 for desktop and CLI usage.
+
+### Desktop translation catalogs
+
+[modules.qt_locale](../modules/qt_locale.py) stores the suite preference in
+`QSettings("VeniceAITools", "Suite")` under `interface/language`.
+`interface_language()` reads the selection and
+`set_interface_language(language)` writes it. The supported codes are
+`en`, `es`, `de`, `zh_CN`, `zh_TW`, and `he`. Use an empty string
+to follow the system language.
+
+Call `install_translations(app, "image_to_text")` after creating
+`QApplication` and before building any windows. It loads the selected
+app catalog and Qt's standard dialog translations when available, then sets
+the Qt default locale and layout direction. The app displays English when
+the selected catalog is missing or no preferred system language is supported.
+
+Wrap new interface strings in `self.tr()` and format dynamic values after
+looking up the translation. From the repository root with the virtual
+environment active, update the tracked translation sources:
+
+```bash
+pyside6-lupdate modules/image_to_text_gui.py -no-obsolete -locations none \
+    -source-language en -ts translations/image_to_text_*.ts
+```
+
+Edit the `.ts` files in Qt Linguist and recompile them:
+
+```bash
+pyside6-lrelease translations/image_to_text_*.ts
+```
+
+Commit the source and compiled catalogs together. Source launches load
+the compiled files from `translations/`. The Linux installer copies those
+files into the installed application's `translations/` directory.

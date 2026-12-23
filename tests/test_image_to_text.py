@@ -9,9 +9,11 @@ import unittest
 from unittest.mock import patch
 
 from PIL import Image
+from PySide6.QtCore import QLocale, QSettings, Qt, QTranslator
+from PySide6.QtWidgets import QApplication
 from requests import Response
 
-from modules import image_to_text
+from modules import image_to_text, image_to_text_gui, qt_locale
 
 
 def response(data, status=200):
@@ -129,3 +131,79 @@ class ImageToTextTests(unittest.TestCase):
         self.image_path.write_bytes(b"not an image")
         with self.assertRaisesRegex(ValueError, "Cannot decode image"):
             image_to_text.load_image(self.image_path)
+
+
+class ImageToTextLanguageTests(unittest.TestCase):
+    """Verify catalog loading and suite settings with no Venice calls."""
+
+    def setUp(self):
+        """Isolate preferences and restore Qt's global locale after the test."""
+        self.app = QApplication.instance() or QApplication([])
+        self.addCleanup(QLocale.setDefault, QLocale())
+        self.addCleanup(self.app.setLayoutDirection, self.app.layoutDirection())
+        translators = set(self.app.findChildren(QTranslator))
+        self.addCleanup(self._remove_new_translators, translators)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        settings_path = str(Path(directory.name) / "suite.ini")
+        settings = patch.object(qt_locale, "QSettings", side_effect=lambda *_: QSettings(
+            settings_path, QSettings.Format.IniFormat
+        ))
+        settings.start()
+        self.addCleanup(settings.stop)
+        key = patch.object(image_to_text_gui, "get_venice_api_key", return_value="")
+        key.start()
+        self.addCleanup(key.stop)
+
+    def _remove_new_translators(self, original):
+        for translator in set(self.app.findChildren(QTranslator)) - original:
+            self.app.removeTranslator(translator)
+            translator.setParent(None)
+            translator.deleteLater()
+
+    def test_language_selection_is_shared_and_loads_each_catalog(self):
+        """Save the preference from the GUI and apply it during the next launch."""
+        translations = {
+            "es": "Abrir imagen…",
+            "de": "Bild öffnen …",
+            "zh_CN": "打开图像…",
+            "zh_TW": "開啟影像…",
+            "he": "פתיחת תמונה…",
+        }
+        for language, label in translations.items():
+            with self.subTest(language=language):
+                original = set(self.app.findChildren(QTranslator))
+                settings_window = image_to_text_gui.ImageToTextWindow()
+                settings_window.language_combo.setCurrentIndex(settings_window.language_combo.findData(language))
+                self.assertEqual(qt_locale.interface_language(), language)
+                settings_window.close()
+
+                qt_locale.install_translations(self.app, "image_to_text")
+                window = image_to_text_gui.ImageToTextWindow()
+                self.assertEqual(window.open_button.text(), label)
+                self.assertEqual(window.language_combo.currentData(), language)
+                self.assertEqual(window.layoutDirection(), Qt.LayoutDirection.RightToLeft
+                                 if language == "he" else Qt.LayoutDirection.LeftToRight)
+                result = image_to_text.ImageDescription("Fixture response", False, 0.0012, 0)
+                window._show_description(result)
+                amount = "0,001200" if language in {"de", "es"} else "0.001200"
+                self.assertIn(f"{amount} USD", window.billing_label.text())
+                self.assertEqual(window.response.toPlainText(), result.text)
+                window.close()
+                self._remove_new_translators(original)
+
+    def test_system_language_and_missing_catalog_fallback(self):
+        """Respect Traditional Chinese system preferences and fall back to English."""
+        original = set(self.app.findChildren(QTranslator))
+        with patch.object(qt_locale.QLocale, "system", return_value=QLocale("zh_HK")):
+            qt_locale.install_translations(self.app, "image_to_text")
+        self.assertEqual(QLocale().name(), "zh_TW")
+        self._remove_new_translators(original)
+
+        qt_locale.set_interface_language("he")
+        qt_locale.install_translations(self.app, "missing")
+        window = image_to_text_gui.ImageToTextWindow()
+        self.assertEqual(window.open_button.text(), "Open Image…")
+        self.assertEqual(window.layoutDirection(), Qt.LayoutDirection.LeftToRight)
+        self.assertEqual(qt_locale.interface_language(), "he")
+        window.close()

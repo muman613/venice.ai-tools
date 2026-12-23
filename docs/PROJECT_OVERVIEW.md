@@ -224,7 +224,9 @@ together. Screenshot from an offline demonstration.*
 caption, alt text, or transcription. Choose from available Venice vision
 models, edit the instructions, and compare estimated costs before sending the
 image. The tool starts with Venice Uncensored 1.2 and supports both desktop
-and command-line use.
+and command-line use. Its desktop interface follows the system language by
+default and offers English, Spanish, German, Simplified Chinese, Traditional
+Chinese, and Hebrew through the suite-wide language preference.
 
 ### Give images motion
 
