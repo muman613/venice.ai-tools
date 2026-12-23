@@ -291,6 +291,7 @@ open. Save project-specific model, prompt and token settings, or
 use **Save Project As…** to create an independently named copy. The desktop app also remembers
 your last model, token limit, image source and text export directories across restarts, and
 preselects the loaded image when you reopen the file picker.
+Choose the description display font and size from **Settings → Description Font…**.
 
 ```bash
 venice-ai-image-to-text

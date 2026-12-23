@@ -15,6 +15,7 @@ Use **File → New Project…**, **Open Project…**, **Save Project**,
 **Save Project As…**, **Close Project**,
 **Open Image…**, **Save Text…**, **Save Prompt…**, or **Quit**. Use
 **Help → About Venice AI Image to Text…** for the application information.
+Use **Settings → Description Font…** to adjust the description display.
 
 Set `VENICE_API_KEY` in your environment or in a local `.env` or `venice.env`
 file. You can also enter it in **Venice API key** in the desktop app.
@@ -112,6 +113,14 @@ confirm replacement of the existing name. Enter a different name to save a
 separate prompt. To remove a saved prompt, select it, click **Delete…**, and
 confirm. Its current text remains in the instructions editor until you edit it
 or choose another prompt.
+
+### Description font
+
+Choose **Settings → Description Font…**, select a font family and point size,
+and click **OK**. The description text in both **Describe** and **Project History**
+uses the selected font immediately. The preference is remembered across restarts.
+
+![Description Font dialog with font family and size controls](../images/image-to-text-description-font.png)
 
 ### Open and save locations
 

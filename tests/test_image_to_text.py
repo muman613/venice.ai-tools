@@ -12,9 +12,9 @@ from unittest.mock import patch
 
 from PIL import Image
 from PySide6.QtCore import QMimeData, QPoint, QPointF, QSettings, Qt, QUrl
-from PySide6.QtGui import QDragEnterEvent, QDropEvent
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QFont
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QFontDialog, QInputDialog, QMessageBox
 from requests import Response
 
 from modules import image_to_text, image_to_text_gui, image_to_text_project
@@ -543,6 +543,41 @@ class ImageToTextDesktopTests(unittest.TestCase):
         reopened._set_models([image_to_text.VisionModel("another-model", "Another Model")])
         self.assertEqual(reopened.model_combo.currentData().model_id, image_to_text.DEFAULT_MODEL)
         self.assertIn("unavailable", reopened.status.text())
+
+    def test_description_font_setting_applies_to_both_views_and_persists(self):
+        """Select the description font and size through Settings and restore it on relaunch."""
+        window = self._window()
+        window.response.setPlainText("Generated description")
+        window.history_response.setPlainText("Earlier description")
+        instructions_font = window.prompt.font()
+        history_instructions_font = window.history_instructions.font()
+        font = QFont("DejaVu Serif", 16)
+        menu_bar = window.menuBar()
+        menu_actions = menu_bar.actions()
+        menus = {action.text().replace("&", ""): action.menu() for action in menu_actions}
+        action = next(item for item in menus["Settings"].actions() if item.text() == "Description Font…")
+        with patch.object(QFontDialog, "getFont", return_value=(True, font)) as dialog:
+            action.trigger()
+            dialog.assert_called_once()
+        for control in (window.response, window.history_response):
+            self.assertEqual(control.font().family(), font.family())
+            self.assertEqual(control.font().pointSize(), 16)
+            self.assertEqual(control.document().defaultFont().pointSize(), 16)
+        self.assertEqual(window.response.toPlainText(), "Generated description")
+        self.assertEqual(window.history_response.toPlainText(), "Earlier description")
+        self.assertEqual(window.prompt.font(), instructions_font)
+        self.assertEqual(window.history_instructions.font(), history_instructions_font)
+        with patch.object(QFontDialog, "getFont", return_value=(False, QFont("DejaVu Sans", 12))):
+            action.trigger()
+        for theme in ("dark", "light"):
+            window.theme_actions[theme].trigger()
+            self.assertEqual(window.response.font().pointSize(), 16)
+        window.close()
+
+        reopened = self._window()
+        for control in (reopened.response, reopened.history_response):
+            self.assertEqual(control.font().family(), font.family())
+            self.assertEqual(control.font().pointSize(), 16)
 
     def test_save_and_save_as_project_actions_preserve_working_settings_and_image(self):
         """Save editable settings before generation, then copy a project from the File menu."""

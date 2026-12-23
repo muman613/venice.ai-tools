@@ -5,8 +5,9 @@ from pathlib import Path
 import sys
 
 from PySide6.QtCore import QEvent, QIODevice, QSaveFile, QSettings, QSignalBlocker, Qt, QTimer
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QApplication, QComboBox, QFileDialog, QFontDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
     QSplitter, QTabWidget, QVBoxLayout, QWidget,
 )
@@ -48,6 +49,8 @@ class ImageToTextWindow(QMainWindow):
         self.save_action = file_menu.addAction("Save Text…", self._save_text, "Ctrl+S")
         self.save_prompt_action = file_menu.addAction("Save Prompt…", self._save_prompt)
         add_quit_action(self, file_menu)
+        self.settings_menu = self.menuBar().addMenu("&Settings")
+        self.description_font_action = self.settings_menu.addAction("Description Font…", self._choose_description_font)
         add_about_menu(self, "Venice AI Image to Text",
                        "Describe images, generate alt text and transcribe visible text using Venice vision models.")
         self.image = None
@@ -132,6 +135,10 @@ class ImageToTextWindow(QMainWindow):
         self._reload_prompts(_DEFAULT_PROMPT_NAME)
         self._update_estimate()
         add_theme_menu(self, self.settings, default="light")
+        saved_font = self.settings.value("appearance/description_font", "", str)
+        font = QFont()
+        if saved_font and font.fromString(saved_font):
+            self._apply_description_font(font)
         fit_window_to_available_screen(self, center=True)
 
         if self.key_edit.text().strip():
@@ -812,6 +819,17 @@ class ImageToTextWindow(QMainWindow):
     def _copy_text(self):
         QApplication.clipboard().setText(self.response.toPlainText())
         self.status.setText("Description copied.")
+
+    def _apply_description_font(self, font):
+        self.response.setFont(font)
+        self.history_response.setFont(font)
+
+    def _choose_description_font(self):
+        accepted, font = QFontDialog.getFont(self.response.font(), self, "Description Font")
+        if accepted:
+            self._apply_description_font(font)
+            self.settings.setValue("appearance/description_font", font.toString())
+            self.settings.sync()
 
     def _save_text(self):
         if self.tabs.currentIndex() == 1:

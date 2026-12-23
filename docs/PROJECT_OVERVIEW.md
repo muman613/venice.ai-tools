@@ -241,6 +241,7 @@ and generation settings, or copy the project with **Save Project As…**.
 An open project also enables drag and drop onto the image preview.
 Each successful description is automatically saved as a numbered TXT file. Revisit images,
 instructions, and results in **Project History**.
+The Settings menu provides a persistent description font and size preference.
 
 ### Give images motion
 

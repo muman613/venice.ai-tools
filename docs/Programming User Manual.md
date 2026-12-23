@@ -2041,6 +2041,9 @@ The desktop prompt library stores each custom prompt under `prompts/custom/`
 in the same settings, using the hexadecimal encoding of the case-folded
 UTF-8 name as its key. Each value is a map containing the display `name` and
 the full multiline `text`. Prompt names are unique regardless of case.
+The description display font is stored under `appearance/description_font`
+as a `QFont.toString()` value. The GUI restores it to the main and history
+description widgets and updates both through Settings → Description Font.
 
 The optional [modules.image_to_text_project](../modules/image_to_text_project.py)
 project API uses a version 1 `project.venice-image-to-text-project.json` manifest
