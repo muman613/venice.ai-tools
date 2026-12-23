@@ -11,6 +11,9 @@ choose **Venice AI Image to Text** in the applications menu. From the source
 checkout, activate the shared Python environment and run
 `python venice-ai-image-to-text.py`.
 
+Use **File → Open Image…**, **Save Text…**, or **Quit**. Use
+**Help → About Venice AI Image to Text…** for the application information.
+
 Set `VENICE_API_KEY` in your environment or in a local `.env` or `venice.env`
 file. You can also enter it in **Venice API key** in the desktop app.
 

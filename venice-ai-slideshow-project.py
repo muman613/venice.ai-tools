@@ -23,6 +23,7 @@ from modules.image_edit import EditImage, EditModel
 from modules.music_video import OperationCancelled, TITLE_CAPTION_POSITIONS, parse_srt, validate_cues
 from modules.project_wizard import read_lyrics_file
 from modules.qt_window import fit_window_to_available_screen
+from modules.qt_menus import add_about_menu, add_quit_action
 from modules.qt_theme import theme_palette
 from modules.slideshow_project import (
     ASPECT_RATIOS, DEFAULT_REFERENCE_MODEL, DEFAULT_TEXT_MODEL, FPS, PROJECT_SUFFIX, TRANSITIONS,
@@ -220,7 +221,7 @@ class SlideshowWindow(QMainWindow):
         self.cancel_button = button("Cancel Operation", self._cancel)
         self.cancel_button.setEnabled(False)
         layout.addWidget(self.cancel_button)
-        menu = self.menuBar().addMenu("File")
+        menu = self.menuBar().addMenu("&File")
         self.file_actions = []
         for label, callback, shortcut in (("New Project", self._new_project, "Ctrl+N"),
                                           ("Open Project…", self._choose_project, "Ctrl+O"),
@@ -228,8 +229,7 @@ class SlideshowWindow(QMainWindow):
             action = menu.addAction(label, callback)
             action.setShortcut(shortcut)
             self.file_actions.append(action)
-        menu.addSeparator()
-        menu.addAction("Quit", self.close, "Ctrl+Q")
+        add_quit_action(self, menu)
         settings_menu = self.menuBar().addMenu("Settings")
         self.key_action = settings_menu.addAction("Venice API Key…", self._change_key)
         theme_menu = settings_menu.addMenu("Theme")
@@ -242,6 +242,8 @@ class SlideshowWindow(QMainWindow):
             theme_group.addAction(action)
             action.triggered.connect(lambda _checked, value=theme: self.set_theme(value))
             self.theme_actions[theme] = action
+        add_about_menu(self, "Venice AI Music Slideshow",
+                       "Turn soundtracks and still images into music videos with transitions, titles and timed lyrics.")
 
     def set_theme(self, theme):
         """Apply and remember the selected application theme."""

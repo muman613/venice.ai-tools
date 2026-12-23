@@ -89,6 +89,7 @@ from modules.project_wizard import (
 )
 from modules.slideshow_project import DEFAULT_TEXT_MODEL, fetch_text_image_models, text_image_payload
 from modules.qt_window import fit_window_to_available_screen
+from modules.qt_menus import add_about_menu, add_quit_action
 from modules.venice_pricing import image_unit_price, model_pricing, usd_amount
 
 from modules.video_project import (
@@ -1362,6 +1363,7 @@ class ProjectWindow(QMainWindow):
         self.save_action.triggered.connect(self.save_project_dialog)
         self.organize_action.triggered.connect(self.organize_current_project)
         file_menu.addActions([self.new_action, self.open_action, self.save_action, self.organize_action])
+        add_quit_action(self, file_menu)
         tools_menu = self.menuBar().addMenu("&Tools")
         self.refresh_models_action = QAction("&Refresh Models", self)
         self.refresh_models_action.triggered.connect(lambda: self.load_models())
@@ -1369,6 +1371,8 @@ class ProjectWindow(QMainWindow):
         refresh_balance = QAction("Refresh &Balance", self)
         refresh_balance.triggered.connect(self.request_balance)
         tools_menu.addAction(refresh_balance)
+        add_about_menu(self, "Venice AI Video Project Builder",
+                       "Create scene-based music videos with reusable characters, rendered clips, titles and timed subtitles.")
 
     def build_controls(self):
         """Create the project editor widgets and connect their controls."""

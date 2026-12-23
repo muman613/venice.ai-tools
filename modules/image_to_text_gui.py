@@ -16,6 +16,7 @@ from modules.image_to_text import (
     describe_image, estimate_cost, fetch_vision_models, format_estimate, load_image,
 )
 from modules.qt_window import fit_window_to_available_screen
+from modules.qt_menus import add_about_menu, add_quit_action
 from modules.tts import get_venice_api_key
 
 
@@ -26,6 +27,12 @@ class ImageToTextWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Venice AI Image to Text")
         self.resize(980, 650)
+        file_menu = self.menuBar().addMenu("&File")
+        self.open_action = file_menu.addAction("Open Image…", self._choose_image, "Ctrl+O")
+        self.save_action = file_menu.addAction("Save Text…", self._save_text, "Ctrl+S")
+        add_quit_action(self, file_menu)
+        add_about_menu(self, "Venice AI Image to Text",
+                       "Describe images, generate alt text and transcribe visible text using Venice vision models.")
         self.image = None
         self.image_path = None
         self.worker = None
@@ -188,7 +195,8 @@ class ImageToTextWindow(QMainWindow):
     def _update_controls(self):
         idle = self.worker is None
         has_key = bool(self.key_edit.text().strip())
-        for control in (self.key_edit, self.model_combo, self.open_button, self.prompt, self.max_tokens):
+        for control in (self.key_edit, self.model_combo, self.open_button, self.open_action,
+                        self.prompt, self.max_tokens):
             control.setEnabled(idle)
         self.refresh_button.setEnabled(idle and has_key)
         self.describe_button.setEnabled(idle and has_key and self.image is not None
@@ -196,6 +204,7 @@ class ImageToTextWindow(QMainWindow):
         has_text = bool(self.response.toPlainText())
         self.copy_button.setEnabled(has_text)
         self.save_button.setEnabled(has_text)
+        self.save_action.setEnabled(has_text)
 
     def _describe(self):
         operation = partial(

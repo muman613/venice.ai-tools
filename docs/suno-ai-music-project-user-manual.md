@@ -41,6 +41,9 @@ Follow the [suite installation guide](../README.md#installation), then open
 suno-ai-music-project
 ```
 
+Use the File menu to create, open or save a project, or quit the application.
+The Help menu provides **About Suno AI Music Project…**.
+
 ![The initial Suno music project window with the project creation and account controls available](../images/suno-music-project/01-startup.png)
 
 The editor is on the left and the generation history is on the right. The status

@@ -18,6 +18,11 @@ Follow the [suite installation guide](../README.md#installation), then open
 venice-ai-character-editor
 ```
 
+Use the File menu to create a character, open a project library, save the
+character, or quit. Create the project itself in its corresponding video,
+slideshow, or Suno music project application. The Help menu provides an About
+dialog for the Character Editor.
+
 To open a particular project's character library directly, supply its project JSON.
 
 ```bash

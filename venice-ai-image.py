@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 
 from modules.tts import get_venice_api_key
 from modules.qt_window import fit_window_to_available_screen
+from modules.qt_menus import add_about_menu, add_quit_action
 from modules.venice_pricing import image_unit_price, model_pricing
 from modules.video_project import Character, load_characters
 
@@ -772,16 +773,22 @@ class ImageGenerationWindow(QMainWindow):
 
     def build_menu(self):
         """Create project and prompt file actions."""
-        project_menu = self.menuBar().addMenu("Project")
-        for label, callback in (
-            ("Open Project…", self.open_project),
-            ("Save Project", self.save_project),
-            ("Save Project As…", self.save_project_as),
-            ("Close Project", self.close_project),
+        project_menu = self.menuBar().addMenu("&File")
+        self.project_actions = []
+        for label, callback, shortcut in (
+            ("New Project…", self.new_project, "Ctrl+N"),
+            ("Open Project…", self.open_project, "Ctrl+O"),
+            ("Save Project", self.save_project, "Ctrl+S"),
+            ("Save Project As…", self.save_project_as, "Ctrl+Shift+S"),
+            ("Close Project", self.close_project, None),
         ):
             action = QAction(label, self)
             action.triggered.connect(callback)
+            if shortcut:
+                action.setShortcut(shortcut)
             project_menu.addAction(action)
+            self.project_actions.append(action)
+        add_quit_action(self, project_menu)
 
         prompt_menu = self.menuBar().addMenu("Prompt")
 
@@ -796,6 +803,8 @@ class ImageGenerationWindow(QMainWindow):
         load_action = QAction("Load Prompt...", self)
         load_action.triggered.connect(self.load_prompt)
         prompt_menu.addAction(load_action)
+        add_about_menu(self, "Venice AI Image Generator",
+                       "Generate images with Venice models and organize outputs into image projects.")
 
     def build_layout(self):
         """Assemble the form and preview area."""
@@ -1198,6 +1207,18 @@ class ImageGenerationWindow(QMainWindow):
             return
         self.activate_project(path, output)
 
+    def new_project(self):
+        """Create a new image project using the current output directory and prefix."""
+        filename, _ = QFileDialog.getSaveFileName(
+            self, "New image project", "image-project.json", "Image projects (*.json)",
+        )
+        if not filename or not self.confirm_project_change():
+            return False
+        path = Path(filename)
+        path = path if path.suffix else path.with_suffix(".json")
+        directory, prefix = self.project_output()
+        return self.write_project(path, output=(directory or str(path.parent.resolve()), prefix))
+
     def activate_project(self, path, output):
         """Apply project output settings and remember the standalone defaults."""
         if self.project_path is None:
@@ -1226,9 +1247,9 @@ class ImageGenerationWindow(QMainWindow):
         path = Path(filename)
         return self.write_project(path if path.suffix else path.with_suffix(".json"))
 
-    def write_project(self, path):
+    def write_project(self, path, *, output=None):
         """Atomically write project settings and activate the saved file."""
-        directory, prefix = self.project_output()
+        directory, prefix = self.project_output() if output is None else output
         if not directory or "/" in prefix or chr(92) in prefix:
             QMessageBox.warning(self, "Invalid project settings", "Choose a directory and enter a filename prefix without path separators.")
             return False
@@ -1841,6 +1862,8 @@ class ImageGenerationWindow(QMainWindow):
 
     def set_generating(self, generating):
         """Enable or disable controls while generation is running."""
+        for action in self.project_actions:
+            action.setEnabled(not generating)
         self.generate_button.setEnabled(not generating)
         self.refresh_button.setEnabled(not generating and self.metadata_thread is None)
         self.open_output_button.setEnabled(False if generating else bool(self.output_list.currentItem()))

@@ -47,6 +47,7 @@ from modules.tts import (
     voices_for_model,
 )
 from modules.qt_window import fit_window_to_available_screen
+from modules.qt_menus import add_about_menu, add_quit_action
 
 
 API_URL = "https://api.venice.ai/api/v1/chat/completions"
@@ -702,6 +703,11 @@ class StoryWriterWindow(QMainWindow):
 
         self.setWindowTitle("Venice AI Story Writer")
         self.resize(980, 760)
+        file_menu = self.menuBar().addMenu("&File")
+        self.save_story_action = file_menu.addAction("Save Story…", self.save_story, "Ctrl+S")
+        add_quit_action(self, file_menu)
+        add_about_menu(self, "Venice AI Story Writer",
+                       "Write and revise stories with Venice text models, export documents and create narration.")
 
         self.api_key_edit = QLineEdit(get_venice_api_key() or "")
         self.api_key_edit.setEchoMode(QLineEdit.Password)
@@ -1709,6 +1715,7 @@ class StoryWriterWindow(QMainWindow):
         self.clear_prompt_button.setEnabled(not generating)
         self.clear_response_button.setEnabled(not generating)
         self.save_story_button.setEnabled(not generating)
+        self.save_story_action.setEnabled(not generating)
         self.save_format_combo.setEnabled(not generating)
         self.export_session_button.setEnabled(not generating)
         self.save_html_button.setEnabled(not generating)

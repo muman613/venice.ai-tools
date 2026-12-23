@@ -61,6 +61,15 @@ Model discovery and Suno tool discovery are read-only service calls. Image gener
 
 ### Common conventions
 
+All desktop windows use [modules.qt_menus](../modules/qt_menus.py) for
+standard menu actions. `add_quit_action(window, file_menu=None)` returns a
+`QAction` that invokes the window's existing `close()` handler and creates a
+File menu when none is supplied. `add_about_menu(window, name, purpose)`
+returns the About action in a Help menu, displays the application's name and
+purpose, and credits Michael Uman. Project actions use their native create,
+open and save handlers, including their existing validation and unsaved-work
+checks.
+
 - Paths are usually strings or `pathlib.Path` values. Functions that use path methods directly require a `Path` object as documented.
 - Resource paths stored in modern project documents are relative to the project root when the asset is owned by the project. Global and project-local character references are resolved through their respective libraries. Legacy paths may be absolute or relative to the project document.
 - Quantities such as subtitle positions, media durations, delays and slide durations use seconds. The slideshow renderer converts seconds to frame counts at 30 fps.
@@ -1782,7 +1791,7 @@ stem extraction, waveform workers, mixer controls, the graphic equalizer tab,
 timeline edits and `AudioPreviewPlayer`. Graphic EQ controls select the same
 mixer track, update its immutable `TrackSettings` through the normal mixer
 change handler and pass new band gains to the playing preview.
-The Project menu actions share the window's existing new, open and save handlers
+The File menu actions share the window's existing new, open and save handlers
 and their enabled states. Quit uses the window's normal close event. The Help
 menu opens the About dialog with the author credit.
 `AudioTimelineWidget(parent=None)` in

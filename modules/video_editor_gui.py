@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from modules.music_video import OperationCancelled
 from modules.qt_theme import theme_palette
 from modules.qt_window import fit_window_to_available_screen
+from modules.qt_menus import add_about_menu, add_quit_action
 from modules.video_editor_preview import LivePreviewPlayer, prepare_track_preview
 from modules.video_editor import (
     AUDIO_TRACK_KINDS, Clip, DEFAULT_REVERB_DECAY, EFFECTS, FPS, MAX_BALANCE, MAX_GAIN_DB,
@@ -628,7 +629,7 @@ class VideoEditorWindow(QMainWindow):
         return action
 
     def _build_ui(self):
-        file_menu = self.menuBar().addMenu("&Project")
+        file_menu = self.menuBar().addMenu("&File")
         edit_menu = self.menuBar().addMenu("&Edit")
         media_menu = self.menuBar().addMenu("&Media")
         lane_menu = self.menuBar().addMenu("&Tracks")
@@ -638,13 +639,15 @@ class VideoEditorWindow(QMainWindow):
         bar.setMovable(False)
         self.addToolBar(bar)
         if self.production_root is None:
-            self._action(file_menu, "New", self._new, "Ctrl+N")
-            self._action(file_menu, "Open…", self._open, "Ctrl+O", bar)
+            self._action(file_menu, "New Project", self._new, "Ctrl+N")
+            self._action(file_menu, "Open Project…", self._open, "Ctrl+O", bar)
         self._action(file_menu, "Save", self._save, "Ctrl+S", bar)
         if self.production_root is None:
             self._action(file_menu, "Save as…", self._save_as, "Ctrl+Shift+S")
         self._action(file_menu, "Output size…", self._output_size)
-        self._action(file_menu, "Quit", self.close, "Ctrl+Q")
+        add_quit_action(self, file_menu)
+        add_about_menu(self, "Non-linear Video Editor",
+                       "Edit multitrack video, stills, titles, subtitles and audio, and render local MP4 files.")
         self.undo_action = self._action(edit_menu, "Undo", self._undo, "Ctrl+Z")
         self.redo_action = self._action(edit_menu, "Redo", self._redo, "Ctrl+Shift+Z")
         bar.addSeparator()

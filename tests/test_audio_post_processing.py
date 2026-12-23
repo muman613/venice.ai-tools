@@ -488,7 +488,7 @@ class AudioProcessingTests(unittest.TestCase):
         self.__class__.qt_app = QApplication.instance() or QApplication([])
         window = AudioPostProcessingWindow()
         window.show()
-        self.assertEqual([action.text() for action in window.menuBar().actions()], ["&Project", "&Help"])
+        self.assertEqual([action.text() for action in window.menuBar().actions()], ["&File", "&Help"])
         self.assertFalse(window.save_action.isEnabled())
         self.assertTrue(window.open_action.isEnabled())
         with patch("modules.audio_post_processing_gui.QFileDialog.getOpenFileNames", return_value=([], "")) as new:

@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (
 
 from modules.music_video import OperationCancelled, run_cancellable
 from modules.qt_window import fit_window_to_available_screen
+from modules.qt_menus import add_about_menu, add_quit_action
 
 
 # ---------------------------------------------------------------------------
@@ -3003,6 +3004,12 @@ class VideoWindow(QMainWindow):
             "Venice AI Video"
         )
         self.resize(980, 720)
+        file_menu = self.menuBar().addMenu("&File")
+        self.load_prompt_action = file_menu.addAction("Open Prompt…", self.load_prompt_text, "Ctrl+O")
+        self.save_prompt_action = file_menu.addAction("Save Prompt…", self.save_prompt_text, "Ctrl+S")
+        add_quit_action(self, file_menu)
+        add_about_menu(self, "Venice AI Video Generator",
+                       "Create variable-length image-to-video and text-to-video productions with Venice models.")
 
         self.source_file_edit = QLineEdit()
         self.source_file_edit.setPlaceholderText(
@@ -4387,6 +4394,8 @@ class VideoWindow(QMainWindow):
     def set_generating(self, generating):
         """Enable or disable controls."""
         self.generating = generating
+        self.load_prompt_action.setDisabled(generating)
+        self.save_prompt_action.setDisabled(generating)
 
         self.generate_button.setDisabled(
             generating

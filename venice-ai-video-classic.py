@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
 )
 
 from modules.qt_window import fit_window_to_available_screen
+from modules.qt_menus import add_about_menu, add_quit_action
 
 
 # ---------------------------------------------------------------------------
@@ -1398,6 +1399,9 @@ class OneMinuteWindow(QMainWindow):
             "Venice Wan 2.7 One-Minute Video"
         )
         self.resize(980, 720)
+        add_quit_action(self)
+        add_about_menu(self, "Venice AI Classic Video Generator",
+                       "Create a fixed one-minute video from four consecutive Wan 2.7 image-to-video clips.")
 
         self.source_file_edit = QLineEdit()
         self.source_file_edit.setPlaceholderText(

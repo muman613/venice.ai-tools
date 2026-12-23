@@ -34,6 +34,7 @@ from markdown import markdown
 
 from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules.qt_window import fit_window_to_available_screen
+from modules.qt_menus import add_about_menu, add_quit_action
 from modules.tts import (
     TTS_MODELS,
     TextToSpeechError,
@@ -185,6 +186,11 @@ class TextToSpeechWindow(QMainWindow):
 
         self.setWindowTitle("Text to Speech")
         self.resize(820, 440)
+        file_menu = self.menuBar().addMenu("&File")
+        file_menu.addAction("Choose Input Files…", self.choose_source_files, "Ctrl+O")
+        add_quit_action(self, file_menu)
+        add_about_menu(self, "Venice AI Text to Speech",
+                       "Convert text and HTML documents to narrated MP3 audio with Venice speech models.")
         self.apply_style()
 
         self.source_file_edit = QLineEdit()
@@ -649,6 +655,16 @@ class TextToSpeechWindow(QMainWindow):
         self.voice_combo.setEnabled(True)
         if processing:
             self.pause_button.setEnabled(False)
+
+    def closeEvent(self, event):
+        """Keep the application open while its conversion queue is processing."""
+        if self.thread is not None:
+            QMessageBox.warning(self, "Conversion in progress",
+                                "Wait for the audio conversion to finish before quitting.")
+            event.ignore()
+            return
+        self.player.stop()
+        super().closeEvent(event)
 
 
 def configure_logging():

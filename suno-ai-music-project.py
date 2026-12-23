@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from modules.qt_theme import theme_palette
 from modules.qt_window import fit_window_to_available_screen
+from modules.qt_menus import add_about_menu, add_quit_action
 from modules.suno_guitar_drums import (
     DEFAULT_DRUM_STYLE, guitar_drum_paths, import_guitar, parse_alignment, run_guitar_drums,
 )
@@ -400,7 +401,7 @@ class MusicProjectWindow(QMainWindow):
         self.file_menu.addSeparator()
         self.drums_action = self._action("Guitar to Drums…", self.open_guitar_drums)
         self.folder_action = self._action("Open Project Folder", self.open_folder)
-        self._action("Quit", self.close, QKeySequence.Quit)
+        add_quit_action(self, self.file_menu)
 
         settings_menu = self.menuBar().addMenu("&Settings")
         self.browser_action = settings_menu.addAction("Suno Authorization Browser…")
@@ -415,6 +416,8 @@ class MusicProjectWindow(QMainWindow):
             theme_group.addAction(action)
             action.triggered.connect(lambda _checked, value=theme: self.set_theme(value))
             self.theme_actions[theme] = action
+        add_about_menu(self, "Suno AI Music Project",
+                       "Draft lyrics and styles, generate music with Suno, and manage each song's project and takes.")
 
         central = QWidget()
         layout = QVBoxLayout(central)
