@@ -31,7 +31,7 @@ Third-party materials retain their respective licenses and rights.
 | Story Writer | `venice-ai-story-writer` | Write and revise long-form Markdown with Venice chat models. |
 | Image Generator | `venice-ai-image` | Generate image variants with model-aware dimensions, styles, and parameters. |
 | Image Editor | `venice-ai-image-edit` | Compare an original image with successive prompt-driven edits and export revisions. |
-| Image to Text | `venice-ai-image-to-text` | Describe local images with a selectable Venice vision model and a cost estimate. |
+| Image to Text | `venice-ai-image-to-text` | Describe images with Venice vision models, archive originals and organize generated stories in projects. |
 | Character Editor | `venice-ai-character-editor` | Manage global and project-local characters, generate matching front, side and back views from text or reference images, and refine each image. |
 | Video Generator | `venice-ai-video` | Build variable-length image-to-video or text-to-video projects from sequential clips. |
 | Video Project Builder | `venice-ai-video-project` | Build music videos with reusable scenes, vocal isolation, lyric SRT timing, title cards, previews, and captioned renders. |
@@ -281,7 +281,10 @@ Open an image, choose a Venice vision model, and review the estimated USD cost
 before sending it. The default model is **Venice Uncensored 1.2**. Edit the
 instructions to request a caption, alt text, or a transcription of visible
 text, then copy the response or save it as TXT. Save frequently used
-instructions as named custom prompts in the desktop app. It also remembers
+instructions as named custom prompts in the desktop app. Create a project
+to move successfully described images into its `images/` folder, save
+numbered stories in `descriptions/`, and browse prior images and results in
+**Project History**. The desktop app also remembers
 your last image source and text export directories across restarts, and
 preselects the loaded image when you reopen the file picker.
 

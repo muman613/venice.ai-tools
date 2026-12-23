@@ -11,7 +11,8 @@ choose **Venice AI Image to Text** in the applications menu. From the source
 checkout, activate the shared Python environment and run
 `python venice-ai-image-to-text.py`.
 
-Use **File → Open Image…**, **Save Text…**, **Save Prompt…**, or **Quit**. Use
+Use **File → New Project…**, **Open Project…**, **Close Project**,
+**Open Image…**, **Save Text…**, **Save Prompt…**, or **Quit**. Use
 **Help → About Venice AI Image to Text…** for the application information.
 
 Set `VENICE_API_KEY` in your environment or in a local `.env` or `venice.env`
@@ -33,6 +34,39 @@ file. You can also enter it in **Venice API key** in the desktop app.
 
 *Desktop app running with a local sample image and a mocked Venice response.*
 
+### Work with a project
+
+1. Click **New Project…** or choose it from **File**. Select a directory
+   (create a new folder in the picker if needed). The directory's name becomes
+   the project name.
+2. Open an image from your source directory and click **Describe Image**.
+   After Venice returns a description, the app saves the original image bytes
+   in the project's `images/` directory with a name such as `Cedar Lake-001.png`.
+   Once the image and result are recorded, the app removes the source file.
+   Failed requests leave the source in place. If a source changes while a request
+   is running, the app archives the described snapshot and keeps the changed file.
+3. Click **Save Text** to automatically export a numbered story such as
+   `Cedar Lake-001.txt` in the project's `descriptions/` directory. Each new
+   description gets its own number. Saving an already exported result returns
+   its existing file when the contents match.
+4. Continue opening images from your source directory. The app moves and names
+   each described image in the same project. Describing an archived image again
+   adds another description linked to that image.
+
+Choose **Project History** to select a previously archived image, preview it,
+and select any of its generated descriptions. The browser shows the original
+instructions and model, the result, and whether the text has been exported.
+Use **Copy Text**, **Save Text**, or **Open in Describe** to work with that
+image again. Generated results are stored in the project even before text export.
+
+![Project History displaying a numbered image and its generated stories](../images/image-to-text-project-history.png)
+
+Use **Open Project…** to reopen its directory and continue working. The whole
+project directory is portable and contains the manifest, archived images, and
+exported stories. Use **Close Project** to return to the standalone workflow.
+If project archiving fails after a successful description, **Save Text** retries
+the local archive using the current result without making another Venice request.
+
 ### Save custom prompts
 
 1. Enter the instructions you want to reuse.
@@ -50,14 +84,15 @@ or choose another prompt.
 
 ### Open and save locations
 
-**Open Image…** remembers the directory of the last image you successfully
+**Open Image…** remembers the directory of the last source image you successfully
 opened. While an image is loaded, opening the file picker again selects that
-image in the list so you can easily choose another nearby image. After
+image in the list if it is still in the source directory. After a project moves
+the image, the picker returns to the remembered source directory. After
 restarting the app, the picker opens in the remembered source directory.
 
 ![Open Image dialog with the loaded cedar-lake-poster.png selected](../images/image-to-text-open-dialog.png)
 
-**Save Text…** initially suggests a `.txt` file beside the source image. After
+Outside a project, **Save Text…** initially suggests a `.txt` file beside the source image. After
 you save a description, subsequent saves suggest the current image's name in
 the last successful export directory, even after restarting the app. You can
 choose a different directory whenever you save. Canceling or encountering a

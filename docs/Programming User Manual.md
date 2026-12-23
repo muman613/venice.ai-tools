@@ -98,7 +98,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `tts` for narration. Venice chat and prompt management are implemented in the script. |
 | Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library). |
 | Image Editor | [venice-ai-image-edit.py](../venice-ai-image-edit.py) | `image_edit`, `image_edit_gui`. The executable dispatches to the CLI when arguments are supplied. |
-| Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_edit` for image decoding. Arguments select CLI mode. |
+| Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_edit` for image decoding. Arguments select CLI mode. |
 | Character Editor | [venice-ai-character-editor.py](../venice-ai-character-editor.py) | `character_editor`, `character_editor_gui`, `video_project`, `slideshow_project`, `image_edit`, `image_edit_gui`, `qt_theme`. |
 | Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution. The script contains the video-model, quote, generation and stitching worker used by the Project Builder. |
 | Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `music_video`, `project_wizard`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
@@ -2028,15 +2028,37 @@ Import the synchronous service functions from
 [modules.image_to_text](../modules/image_to_text.py). They are usable without
 Qt. For a desktop interface, use
 `modules.image_to_text_gui.ImageToTextWindow()` with a running `QApplication`.
-`open_image(path)` loads and previews the source, resets the previous
+`open_image(path, *, remember_source=True)` loads and previews the source, resets the previous
 description, and persists the directory in `QSettings("VeniceAI", "ImageToText")`
-under `paths/input`. Invalid images raise an error without replacing the open
+under `paths/input` when `remember_source` is true. Invalid images raise an error without replacing the open
 image or its saved directory. Successful text exports persist `paths/output`
-in the same settings. Each value is an independent absolute directory path.
+in the same settings when working outside a project. Each value is an independent absolute directory path.
 The desktop prompt library stores each custom prompt under `prompts/custom/`
 in the same settings, using the hexadecimal encoding of the case-folded
 UTF-8 name as its key. Each value is a map containing the display `name` and
 the full multiline `text`. Prompt names are unique regardless of case.
+
+The optional [modules.image_to_text_project](../modules/image_to_text_project.py)
+project API uses a version 1 `project.venice-image-to-text-project.json` manifest
+in a user-selected directory. The directory name becomes the project name, and
+`images/` and `descriptions/` contain numbered project-named assets. The manifest
+stores image numbers, original filenames, SHA-256 digests and relative paths,
+plus description numbers, image references, prompts, model IDs, token limits,
+`ImageDescription` values and optional exported text paths. The entire directory
+can be relocated without changing its links. Project writes use a lock and an
+atomic JSON update. The original image is removed only after its exact bytes and
+description have been recorded successfully.
+
+| Project API | Behavior |
+| --- | --- |
+| `ImageToTextProject.create(directory)` | Initialize a new project in an existing named directory, refusing to replace an existing manifest. |
+| `ImageToTextProject.load(directory)` | Load and validate the manifest and internal file references. |
+| `project.record_description(source, image, result, *, prompt, model, max_tokens)` | Archive an `EditImage` snapshot and record an `ImageDescription`. Return `(ProjectImage, ProjectDescription, warning)`; the warning describes any retained or changed original. |
+| `project.image_path(image)` | Resolve a `ProjectImage` within the project image directory. |
+| `project.story_name(description)` | Return the numbered story name for its generated or exported description. |
+| `project.export_description(number)` | Save a generated record to a numbered UTF-8 TXT file in `descriptions/`, returning its path and preserving existing unrelated files. |
+
+`paths/project` remembers the parent directory used by the project's directory chooser.
 
 | API | Behavior |
 | --- | --- |

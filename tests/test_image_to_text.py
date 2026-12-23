@@ -11,10 +11,11 @@ from unittest.mock import patch
 
 from PIL import Image
 from PySide6.QtCore import QSettings
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
 from requests import Response
 
-from modules import image_to_text, image_to_text_gui
+from modules import image_to_text, image_to_text_gui, image_to_text_project
 
 
 def response(data, status=200):
@@ -306,3 +307,167 @@ class ImageToTextDesktopTests(unittest.TestCase):
         window.prompt.setPlainText("  \n")
         self.assertFalse(window.save_prompt_button.isEnabled())
         self.assertFalse(window.save_prompt_action.isEnabled())
+
+    def test_project_archives_named_images_and_browses_multiple_descriptions(self):
+        """Create and reopen a project through File, export stories, and browse history."""
+        root = self.destination / "Cedar Lake"
+        root.mkdir()
+        window = self._window()
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(root)):
+            window.new_project_action.trigger()
+        self.assertIsNotNone(window.project)
+
+        def describe(text):
+            window.key_edit.setText("offline-test-key")
+            result = image_to_text.ImageDescription(text, False)
+            with patch.object(window, "_start_request") as request:
+                window.describe_button.click()
+                request.assert_called_once()
+                request.call_args.args[2](result)
+            window._update_controls()
+
+        first_bytes = self.first.read_bytes()
+        self._select_image(window.open_action.trigger, self.first)
+        self.assertTrue(self.first.exists(), "Loading alone must leave the source in place")
+        describe("First description")
+        self.assertFalse(self.first.exists())
+        self.assertEqual(window.image_path, root / "images" / "Cedar Lake-001.png")
+        self.assertEqual(window.image_path.read_bytes(), first_bytes)
+        self.assertEqual(window.history_images.count(), 1)
+        window.save_action.trigger()
+        self.assertEqual((root / "descriptions" / "Cedar Lake-001.txt").read_text(), "First description\n")
+
+        # A second request for the same archived image creates a separate story.
+        describe("Another description of the first image")
+        window.save_button.click()
+        self.assertEqual(len(window.project.images), 1)
+        self.assertEqual((root / "descriptions" / "Cedar Lake-002.txt").read_text(),
+                         "Another description of the first image\n")
+        start, _ = self._select_image(window.open_action.trigger, self.second)
+        self.assertEqual(start, str(self.first.parent))
+        describe("Second image")
+        self.assertFalse(self.second.exists())
+        self.assertEqual(window.image_path, root / "images" / "Cedar Lake-002.png")
+        self.assertEqual(window.history_images.count(), 2)
+        window.close()
+
+        reopened = self._window()
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(root)):
+            reopened.open_project_action.trigger()
+        self.assertEqual(reopened.tabs.currentIndex(), 1)
+        reopened.history_images.setCurrentRow(0)
+        self.assertEqual(reopened.history_descriptions.count(), 2)
+        reopened.history_descriptions.setCurrentRow(1)
+        self.assertEqual(reopened.history_response.toPlainText(), "Another description of the first image")
+        reopened.history_images.setCurrentRow(1)
+        self.assertEqual(reopened.history_response.toPlainText(), "Second image")
+        reopened.save_action.trigger()
+        self.assertEqual((root / "descriptions" / "Cedar Lake-003.txt").read_text(), "Second image\n")
+        reopened.history_open_button.click()
+        self.assertEqual(reopened.tabs.currentIndex(), 0)
+        self.assertEqual(reopened.image_path, root / "images" / "Cedar Lake-002.png")
+        reopened.close_project_action.trigger()
+        self.assertIsNone(reopened.project)
+        self.assertFalse(reopened.tabs.isTabEnabled(1))
+
+    def test_project_failed_request_and_archive_retry_keep_source_safe(self):
+        """Only remove the image after a successful request and committed project history."""
+        root = self.destination / "Retry Project"
+        root.mkdir()
+        window = self._window()
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(root)):
+            window.new_project_action.trigger()
+        window.open_image(self.first)
+        window.key_edit.setText("offline-test-key")
+
+        def wait_for_request():
+            for _ in range(100):
+                QTest.qWait(10)
+                if window.worker is None:
+                    return
+            self.fail("Description request did not finish")
+
+        with patch.object(image_to_text_gui, "describe_image", side_effect=image_to_text.ImageToTextError("offline")):
+            window.describe_button.click()
+            wait_for_request()
+        self.assertTrue(self.first.exists())
+        self.assertEqual(window.project.images, ())
+        result = image_to_text.ImageDescription("A successful result.", False)
+        with patch.object(image_to_text_gui, "describe_image", return_value=result):
+            with patch.object(image_to_text_project, "save_project", side_effect=OSError("disk full")):
+                window.describe_button.click()
+                wait_for_request()
+        self.assertTrue(self.first.exists())
+        self.assertEqual(window.response.toPlainText(), result.text)
+        self.assertIn("Save Text to retry", window.status.text())
+        with patch.object(image_to_text_gui, "describe_image") as request:
+            window.save_button.click()
+            request.assert_not_called()
+        self.assertFalse(self.first.exists())
+        self.assertEqual((root / "descriptions" / "Retry Project-001.txt").read_text(), result.text + "\n")
+
+
+class ImageToTextProjectTests(unittest.TestCase):
+    """Exercise project persistence and safe source removal with local image fixtures."""
+
+    def setUp(self):
+        """Create a project and a separate source image."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        self.source = root / "original.jpg"
+        Image.new("RGB", (64, 64), "steelblue").save(self.source)
+        project_dir = root / "My Project"
+        project_dir.mkdir()
+        self.project = image_to_text_project.ImageToTextProject.create(project_dir)
+        self.image = image_to_text.load_image(self.source)
+        self.result = image_to_text.ImageDescription("A blue square.", False, 0.001)
+
+    def _record(self):
+        return self.project.record_description(self.source, self.image, self.result,
+                                               prompt="Describe it", model="vision", max_tokens=1024)
+
+    def test_failed_manifest_write_leaves_original_and_allows_retry(self):
+        """Never remove the source before the new image and description are recorded."""
+        with patch.object(image_to_text_project, "save_project", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                self._record()
+        self.assertEqual(self.source.read_bytes(), self.image.data)
+        self.assertEqual(list((self.project.root / "images").iterdir()), [])
+        self.assertEqual(self.project.descriptions, ())
+        image, description, warning = self._record()
+        self.assertFalse(warning)
+        self.assertFalse(self.source.exists())
+        self.assertEqual(image.path, "images/My Project-001.jpg")
+        self.assertEqual(description.image_number, image.number)
+
+    def test_changed_source_and_preexisting_destinations_are_preserved(self):
+        """Archive the exact described snapshot and skip colliding project names."""
+        existing = self.project.root / "images" / "My Project-001.jpg"
+        existing.write_bytes(b"existing image")
+        Image.new("RGB", (64, 64), "tomato").save(self.source)
+        changed = self.source.read_bytes()
+        image, description, warning = self._record()
+        self.assertTrue(warning)
+        self.assertEqual(self.source.read_bytes(), changed)
+        self.assertEqual(existing.read_bytes(), b"existing image")
+        self.assertEqual(image.path, "images/My Project-002.jpg")
+        self.assertEqual(self.project.image_path(image).read_bytes(), self.image.data)
+        existing_text = self.project.root / "descriptions" / "My Project-001.txt"
+        existing_text.write_text("Keep this")
+        exported = self.project.export_description(description.number)
+        self.assertEqual(existing_text.read_text(), "Keep this")
+        self.assertEqual(exported.name, "My Project-002.txt")
+        self.assertEqual(self.project.export_description(description.number), exported)
+
+    def test_project_can_be_moved_and_reopened(self):
+        """Keep image and description links relative to the project directory."""
+        image, description, _ = self._record()
+        exported = self.project.export_description(description.number)
+        new_root = self.project.root.with_name("Relocated")
+        self.project.root.rename(new_root)
+        reopened = image_to_text_project.ImageToTextProject.load(new_root)
+        self.assertEqual(reopened.name, "My Project")
+        self.assertEqual(reopened.image_path(reopened.images[0]).read_bytes(), self.image.data)
+        self.assertEqual(reopened.descriptions[0].result, self.result)
+        self.assertEqual(reopened.export_description(description.number), new_root / "descriptions" / exported.name)

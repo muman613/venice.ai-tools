@@ -25,7 +25,7 @@ def desktop_window_specs():
         ("venice-ai-story-writer", None, "StoryWriterWindow", None),
         ("venice-ai-image", None, "ImageGenerationWindow", ("new_project", "open_project")),
         ("venice-ai-image-edit", "modules.image_edit_gui", "ImageEditorWindow", None),
-        ("venice-ai-image-to-text", "modules.image_to_text_gui", "ImageToTextWindow", None),
+        ("venice-ai-image-to-text", "modules.image_to_text_gui", "ImageToTextWindow", ("_new_project", "_open_project")),
         ("venice-ai-character-editor", "modules.character_editor_gui", "CharacterEditorWindow",
          ("_new_character", "_open_project")),
         ("venice-ai-video", None, "VideoWindow", None),

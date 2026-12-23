@@ -7,7 +7,8 @@ import sys
 from PySide6.QtCore import QIODevice, QSaveFile, QSettings, QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-    QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QVBoxLayout, QWidget,
+    QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
+    QSplitter, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from modules.image_edit_gui import IMAGE_FILTER, ImagePreview, RequestWorker
@@ -15,6 +16,7 @@ from modules.image_to_text import (
     DEFAULT_MAX_TOKENS, DEFAULT_MODEL, DEFAULT_MODEL_NAME, DEFAULT_PROMPT, VisionModel,
     describe_image, estimate_cost, fetch_vision_models, format_estimate, load_image,
 )
+from modules.image_to_text_project import ImageToTextProject
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
@@ -34,6 +36,10 @@ class ImageToTextWindow(QMainWindow):
         self.resize(980, 650)
         self.settings = QSettings("VeniceAI", "ImageToText")
         file_menu = self.menuBar().addMenu("&File")
+        self.new_project_action = file_menu.addAction("New Project…", self._new_project, "Ctrl+N")
+        self.open_project_action = file_menu.addAction("Open Project…", self._open_project, "Ctrl+Shift+O")
+        self.close_project_action = file_menu.addAction("Close Project", self._close_project)
+        file_menu.addSeparator()
         self.open_action = file_menu.addAction("Open Image…", self._choose_image, "Ctrl+O")
         self.save_action = file_menu.addAction("Save Text…", self._save_text, "Ctrl+S")
         self.save_prompt_action = file_menu.addAction("Save Prompt…", self._save_prompt)
@@ -42,6 +48,10 @@ class ImageToTextWindow(QMainWindow):
                        "Describe images, generate alt text and transcribe visible text using Venice vision models.")
         self.image = None
         self.image_path = None
+        self._source_picker_path = None
+        self.project = None
+        self.current_description = None
+        self._pending_description = None
         self.worker = None
 
         self.key_edit = QLineEdit(get_venice_api_key() or "")
@@ -118,6 +128,23 @@ class ImageToTextWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
+        project_row = QHBoxLayout()
+        self.project_label = QLabel("No project open")
+        self.project_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.project_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.new_project_button = QPushButton("New Project…")
+        self.open_project_button = QPushButton("Open Project…")
+        self.new_project_button.clicked.connect(self._new_project)
+        self.open_project_button.clicked.connect(self._open_project)
+        project_row.addWidget(self.project_label, 1)
+        project_row.addWidget(self.new_project_button)
+        project_row.addWidget(self.open_project_button)
+        layout.addLayout(project_row)
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs, 1)
+        describe_tab = QWidget()
+        describe_layout = QVBoxLayout(describe_tab)
+        self.tabs.addTab(describe_tab, "Describe")
         form = QFormLayout()
         form.addRow("Venice API key", self.key_edit)
         model_row = QHBoxLayout()
@@ -126,7 +153,7 @@ class ImageToTextWindow(QMainWindow):
         form.addRow("Vision model", model_row)
         form.addRow("Max tokens", self.max_tokens)
         form.addRow("Cost", self.cost_label)
-        layout.addLayout(form)
+        describe_layout.addLayout(form)
 
         panels = QSplitter()
         source = QWidget()
@@ -159,8 +186,206 @@ class ImageToTextWindow(QMainWindow):
         panels.addWidget(text_panel)
         panels.setChildrenCollapsible(False)
         panels.setSizes([450, 530])
-        layout.addWidget(panels, 1)
+        describe_layout.addWidget(panels, 1)
+        self._build_history_tab()
+        self.tabs.setTabEnabled(1, False)
+        self.tabs.currentChanged.connect(self._update_controls)
         layout.addWidget(self.status)
+
+    def _build_history_tab(self):
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        panels = QSplitter()
+        images = QWidget()
+        image_layout = QVBoxLayout(images)
+        image_layout.setContentsMargins(0, 0, 0, 0)
+        self.history_image_label = QLabel("Project images")
+        self.history_images = QListWidget()
+        self.history_images.setAccessibleName("Project images")
+        self.history_open_button = QPushButton("Open in Describe")
+        image_layout.addWidget(self.history_image_label)
+        image_layout.addWidget(self.history_images, 1)
+        image_layout.addWidget(self.history_open_button)
+        panels.addWidget(images)
+        self.history_preview = ImagePreview("Select a project image.")
+        panels.addWidget(self.history_preview)
+
+        stories = QWidget()
+        story_layout = QVBoxLayout(stories)
+        story_layout.setContentsMargins(0, 0, 0, 0)
+        story_layout.addWidget(QLabel("Descriptions"))
+        self.history_descriptions = QListWidget()
+        self.history_descriptions.setAccessibleName("Image descriptions")
+        self.history_descriptions.setMaximumHeight(110)
+        story_layout.addWidget(self.history_descriptions)
+        self.history_details = QLabel()
+        self.history_details.setTextFormat(Qt.TextFormat.PlainText)
+        self.history_details.setWordWrap(True)
+        story_layout.addWidget(self.history_details)
+        self.history_instructions = QPlainTextEdit()
+        self.history_instructions.setReadOnly(True)
+        self.history_instructions.setAccessibleName("Original instructions")
+        self.history_instructions.setMaximumHeight(76)
+        story_layout.addWidget(self.history_instructions)
+        self.history_response = QPlainTextEdit()
+        self.history_response.setReadOnly(True)
+        self.history_response.setAccessibleName("Saved description")
+        story_layout.addWidget(self.history_response, 1)
+        buttons = QHBoxLayout()
+        self.history_copy_button = QPushButton("Copy Text")
+        self.history_save_button = QPushButton("Save Text")
+        buttons.addStretch()
+        buttons.addWidget(self.history_copy_button)
+        buttons.addWidget(self.history_save_button)
+        story_layout.addLayout(buttons)
+        panels.addWidget(stories)
+        panels.setChildrenCollapsible(False)
+        panels.setSizes([190, 330, 450])
+        layout.addWidget(panels)
+        self.tabs.addTab(tab, "Project History")
+        self.history_images.currentItemChanged.connect(self._history_image_changed)
+        self.history_descriptions.currentItemChanged.connect(self._history_description_changed)
+        self.history_open_button.clicked.connect(self._open_history_image)
+        self.history_save_button.clicked.connect(self._save_history_text)
+        self.history_copy_button.clicked.connect(self._copy_history_text)
+
+    def _confirm_pending(self):
+        return self._pending_description is None or QMessageBox.question(
+            self, "Unrecorded description",
+            "The current description has not been added to the project. Save Text retries the archive. Discard it?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+
+    def _choose_project_directory(self, title):
+        start = self.settings.value("paths/project", "", str)
+        return QFileDialog.getExistingDirectory(self, title, start)
+
+    def _new_project(self):
+        if not self._confirm_pending():
+            return
+        directory = self._choose_project_directory("New Image to Text Project Directory")
+        if directory:
+            try:
+                self._set_project(ImageToTextProject.create(directory))
+            except (OSError, ValueError) as exc:
+                self.status.setText(f"Could not create project: {exc}")
+
+    def _open_project(self):
+        if not self._confirm_pending():
+            return
+        directory = self._choose_project_directory("Open Image to Text Project Directory")
+        if directory:
+            try:
+                self._set_project(ImageToTextProject.load(directory))
+            except (OSError, ValueError) as exc:
+                self.status.setText(f"Could not open project: {exc}")
+
+    def _close_project(self):
+        if self._confirm_pending():
+            self._set_project(None)
+
+    def _set_project(self, project):
+        self.project = project
+        self.image = self.image_path = self._source_picker_path = None
+        self.current_description = self._pending_description = None
+        self.preview.set_image(None)
+        self.image_label.clear()
+        self.image_label.setToolTip("")
+        self.response.clear()
+        self.billing_label.clear()
+        self.project_label.setText(project.name if project else "No project open")
+        self.project_label.setToolTip(str(project.root) if project else "")
+        self.save_button.setText("Save Text" if project else "Save Text…")
+        self.save_action.setText(self.save_button.text())
+        self.setWindowTitle(f"Venice AI Image to Text — {project.name}" if project else "Venice AI Image to Text")
+        if project:
+            self.settings.setValue("paths/project", str(project.root.parent))
+            self.settings.sync()
+        self._refresh_history()
+        self.tabs.setTabEnabled(1, project is not None)
+        self.tabs.setCurrentIndex(1 if project and project.images else 0)
+        self.status.setText(f"Opened project {project.name}." if project else "Project closed.")
+        self._update_estimate()
+
+    def _selected_history_image(self):
+        item = self.history_images.currentItem()
+        return item.data(Qt.ItemDataRole.UserRole) if item else None
+
+    def _selected_history_description(self):
+        item = self.history_descriptions.currentItem()
+        return item.data(Qt.ItemDataRole.UserRole) if item else None
+
+    def _refresh_history(self, image_number=None, description_number=None):
+        if image_number is None:
+            selected = self._selected_history_image()
+            image_number = selected.number if selected else None
+        if description_number is None:
+            selected = self._selected_history_description()
+            description_number = selected.number if selected else None
+        with QSignalBlocker(self.history_images):
+            self.history_images.clear()
+            records = self.project.images if self.project else ()
+            self.history_image_label.setText(f"Project images ({len(records)})")
+            for image in records:
+                item = QListWidgetItem(Path(image.path).name)
+                item.setToolTip(f"Original: {image.original_name}")
+                item.setData(Qt.ItemDataRole.UserRole, image)
+                self.history_images.addItem(item)
+                if image.number == image_number:
+                    self.history_images.setCurrentItem(item)
+            if self.history_images.currentRow() < 0 and records:
+                self.history_images.setCurrentRow(0)
+        self._history_image_changed(description_number=description_number)
+
+    def _history_image_changed(self, *_args, description_number=None):
+        image = self._selected_history_image()
+        self.history_preview.set_image(None)
+        if image:
+            try:
+                self.history_preview.set_image(load_image(self.project.image_path(image)))
+            except (OSError, ValueError) as exc:
+                self.status.setText(f"Could not preview project image: {exc}")
+        with QSignalBlocker(self.history_descriptions):
+            self.history_descriptions.clear()
+            for description in self.project.descriptions if image else ():
+                if description.image_number != image.number:
+                    continue
+                label = self.project.story_name(description)
+                if not description.export_path:
+                    label += " (not exported)"
+                item = QListWidgetItem(label)
+                item.setData(Qt.ItemDataRole.UserRole, description)
+                self.history_descriptions.addItem(item)
+                if description.number == description_number:
+                    self.history_descriptions.setCurrentItem(item)
+            if self.history_descriptions.currentRow() < 0 and self.history_descriptions.count():
+                self.history_descriptions.setCurrentRow(0)
+        self._history_description_changed()
+
+    def _history_description_changed(self, *_args):
+        description = self._selected_history_description()
+        self.history_response.setPlainText(description.result.text if description else "")
+        self.history_instructions.setPlainText(description.prompt if description else "")
+        self.history_details.setText(f"{description.model} · {description.result.billing_summary()}".rstrip(" ·")
+                                     if description else "")
+        self._update_controls()
+
+    def _open_history_image(self):
+        image = self._selected_history_image()
+        if image and self._confirm_pending():
+            try:
+                self.open_image(self.project.image_path(image), remember_source=False)
+                self.tabs.setCurrentIndex(0)
+            except (OSError, ValueError) as exc:
+                self.status.setText(f"Could not open project image: {exc}")
+
+    def _save_history_text(self):
+        description = self._selected_history_description()
+        if description:
+            self._export_project_text(description.number)
+
+    def _copy_history_text(self):
+        QApplication.clipboard().setText(self.history_response.toPlainText())
+        self.status.setText("Description copied.")
 
     @staticmethod
     def _prompt_key(name):
@@ -236,12 +461,13 @@ class ImageToTextWindow(QMainWindow):
         self._reload_prompts()
         self.status.setText(f"Deleted prompt {name!r}.")
 
-    def open_image(self, path):
-        """Validate and preview a local image and remember its directory on success."""
+    def open_image(self, path, *, remember_source=True):
+        """Preview a valid image, optionally remembering its external source directory."""
         path = Path(path).absolute()
         image = load_image(path)
         self.image = image
         self.image_path = path
+        self.current_description = self._pending_description = None
         self.preview.set_image(image)
         self.image_label.setText(f"{path.name} ({image.width:,} × {image.height:,})")
         self.image_label.setToolTip(str(path))
@@ -249,21 +475,23 @@ class ImageToTextWindow(QMainWindow):
         self.billing_label.clear()
         self.status.clear()
         self._update_estimate()
-        self.settings.setValue("paths/input", str(path.parent))
-        self.settings.sync()
+        if remember_source:
+            self._source_picker_path = path
+            self.settings.setValue("paths/input", str(path.parent))
+            self.settings.sync()
 
     def _choose_image(self):
         start = self.settings.value("paths/input", "", str)
-        if self.image_path and self.image_path.parent.is_dir():
+        if self._source_picker_path and self._source_picker_path.is_file():
             # A full filename makes Qt preselect the currently loaded image.
-            start = str(self.image_path)
+            start = str(self._source_picker_path)
         elif start and not Path(start).is_dir():
             start = ""
         dialog = QFileDialog(self, "Open Image", start, IMAGE_FILTER)
         dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
         selected = dialog.selectedFiles() if dialog.exec() else []
         dialog.deleteLater()
-        if selected:
+        if selected and self._confirm_pending():
             try:
                 self.open_image(selected[0])
             except (OSError, ValueError) as exc:
@@ -306,8 +534,10 @@ class ImageToTextWindow(QMainWindow):
         idle = self.worker is None
         has_key = bool(self.key_edit.text().strip())
         for control in (self.key_edit, self.model_combo, self.open_button, self.open_action,
-                        self.prompt, self.prompt_combo, self.max_tokens):
+                        self.prompt, self.prompt_combo, self.max_tokens, self.new_project_action,
+                        self.open_project_action, self.new_project_button, self.open_project_button):
             control.setEnabled(idle)
+        self.close_project_action.setEnabled(idle and self.project is not None)
         self.refresh_button.setEnabled(idle and has_key)
         has_prompt = bool(self.prompt.toPlainText().strip())
         self.save_prompt_button.setEnabled(idle and has_prompt)
@@ -317,16 +547,28 @@ class ImageToTextWindow(QMainWindow):
                                         and has_prompt)
         has_text = bool(self.response.toPlainText())
         self.copy_button.setEnabled(has_text)
-        self.save_button.setEnabled(has_text)
-        self.save_action.setEnabled(has_text)
+        self.save_button.setEnabled(idle and has_text)
+        has_history_text = self._selected_history_description() is not None
+        self.history_open_button.setEnabled(idle and self._selected_history_image() is not None)
+        self.history_copy_button.setEnabled(has_history_text)
+        self.history_save_button.setEnabled(idle and has_history_text)
+        self.save_action.setEnabled(idle and (has_history_text if self.tabs.currentIndex() == 1 else has_text))
 
     def _describe(self):
+        if not self._confirm_pending():
+            return
+        self._pending_description = None
+        prompt = self.prompt.toPlainText()
+        model = self.model_combo.currentData().model_id
+        max_tokens = self.max_tokens.value()
         operation = partial(
-            describe_image, self.image, self.prompt.toPlainText(),
-            model=self.model_combo.currentData().model_id, api_key=self.key_edit.text().strip(),
-            max_tokens=self.max_tokens.value(),
+            describe_image, self.image, prompt, model=model, api_key=self.key_edit.text().strip(),
+            max_tokens=max_tokens,
         )
-        self._start_request("Waiting for Venice…", operation, self._show_description)
+        on_result = self._show_description
+        if self.project:
+            on_result = partial(self._show_project_description, prompt=prompt, model=model, max_tokens=max_tokens)
+        self._start_request("Waiting for Venice…", operation, on_result)
 
     def _start_request(self, status, operation, on_result):
         self.status.setText(status)
@@ -353,11 +595,61 @@ class ImageToTextWindow(QMainWindow):
         else:
             self.status.setText("Description ready.")
 
+    def _show_project_description(self, result, *, prompt, model, max_tokens):
+        self._show_description(result)
+        self._pending_description = (result, prompt, model, max_tokens)
+        self.current_description = None
+        self._archive_pending_description()
+
+    def _archive_pending_description(self):
+        result, prompt, model, max_tokens = self._pending_description
+        try:
+            image, description, warning = self.project.record_description(
+                self.image_path, self.image, result, prompt=prompt, model=model, max_tokens=max_tokens)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.status.setText(f"Description ready, but project archive failed: {exc}. Save Text to retry.")
+            return False
+        self.image_path = self.project.image_path(image)
+        self.image_label.setText(f"{self.image_path.name} ({self.image.width:,} × {self.image.height:,})")
+        self.image_label.setToolTip(str(self.image_path))
+        self.current_description = description.number
+        self._pending_description = None
+        self._refresh_history(image.number, description.number)
+        message = f"Description recorded in {self.project.name}."
+        if result.truncated:
+            message += " Venice reached the token limit."
+        if warning:
+            message += f" {warning}"
+        self.status.setText(message)
+        return True
+
+    def _export_project_text(self, number, archive_message=""):
+        try:
+            path = self.project.export_description(number)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.status.setText(f"Could not save project text: {exc}")
+            return
+        self._refresh_history()
+        message = f"Saved {path.name} in {path.parent.name}."
+        self.status.setText(f"{message} {archive_message}".strip())
+
     def _copy_text(self):
         QApplication.clipboard().setText(self.response.toPlainText())
         self.status.setText("Description copied.")
 
     def _save_text(self):
+        if self.tabs.currentIndex() == 1:
+            self._save_history_text()
+            return
+        if self.project:
+            archive_message = ""
+            if self._pending_description is not None:
+                if not self._archive_pending_description():
+                    return
+                archive_message = self.status.text()
+            if self.current_description is not None:
+                self._export_project_text(self.current_description, archive_message)
+            return
         directory = Path(self.settings.value("paths/output", str(self.image_path.parent), str))
         if not directory.is_dir():
             directory = self.image_path.parent
@@ -384,6 +676,9 @@ class ImageToTextWindow(QMainWindow):
         """Keep the window alive until a background request has finished."""
         if self.worker is not None:
             self.status.setText("Wait for the current Venice request to finish before closing.")
+            event.ignore()
+            return
+        if not self._confirm_pending():
             event.ignore()
             return
         super().closeEvent(event)
