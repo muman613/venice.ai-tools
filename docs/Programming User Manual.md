@@ -2053,11 +2053,20 @@ can be relocated without changing its links. Project writes use a lock and an
 atomic JSON update. The original image is removed only after its exact bytes and
 description have been recorded successfully.
 
+The optional `settings` object in the version 1 manifest contains the current
+`ProjectSettings(model, max_tokens, prompt, model_name="")`. The GUI initializes
+these settings when creating a project, saves them explicitly through Save Project,
+and records the request settings after a successful description. For older
+manifests without `settings`, the last generated description supplies the values
+when available.
+
 | Project API | Behavior |
 | --- | --- |
-| `ImageToTextProject.create(directory, name=None)` | Create the named project folder beneath an existing parent, immediately including the manifest and resource directories. With `name=None`, initialize the supplied existing directory. Existing projects are protected from replacement. |
+| `ImageToTextProject.create(directory, name=None, *, settings=None)` | Create the named project folder beneath an existing parent, immediately including the manifest and resource directories. With `name=None`, initialize the supplied existing directory. Existing projects are protected from replacement. |
 | `ImageToTextProject.load(directory)` | Load and validate the manifest and internal file references. |
-| `project.record_description(source, image, result, *, prompt, model, max_tokens)` | Archive an `EditImage` snapshot and record an `ImageDescription`. Return `(ProjectImage, ProjectDescription, warning)`; the warning describes any retained or changed original. |
+| `project.save(settings=None)` | Atomically save the `ProjectSettings` and existing history. |
+| `project.save_as(directory, name, *, settings=None)` | Create an independent named copy of a project with recorded images, descriptions, and text exports. Keep the record numbers and rename assets and relative links for the copy. Return the new `ImageToTextProject`. |
+| `project.record_description(source, image, result, *, prompt, model, max_tokens, model_name="")` | Archive an `EditImage` snapshot, record an `ImageDescription`, and update the project settings. Return `(ProjectImage, ProjectDescription, warning)`; the warning describes any retained or changed original. |
 | `project.image_path(image)` | Resolve a `ProjectImage` within the project image directory. |
 | `project.story_name(description)` | Return the numbered story name for its generated or exported description. |
 | `project.export_description(number)` | Save a generated record to a numbered UTF-8 TXT file in `descriptions/`, returning its path and preserving existing unrelated files. |
@@ -2065,8 +2074,8 @@ description have been recorded successfully.
 `paths/project` remembers the parent directory used by the project's directory chooser.
 The GUI persists the selected model ID, display name, and completion token
 limit in `generation/model`, `generation/model_name`, and `generation/max_tokens`.
-Opening a project with generated descriptions restores the latest record's
-model ID and token limit. Model refresh replaces the temporary saved-model
+Opening a project restores its saved instructions, model ID and token limit.
+Model refresh replaces the temporary saved-model
 entry with current catalog pricing and falls back to the default model if the
 saved model is unavailable.
 

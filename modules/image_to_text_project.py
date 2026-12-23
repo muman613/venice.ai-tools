@@ -41,6 +41,22 @@ class ProjectDescription:
     export_path: str = ""
 
 
+@dataclass(frozen=True)
+class ProjectSettings:
+    """The project's editable generation settings for its next description."""
+
+    model: str
+    max_tokens: int
+    prompt: str
+    model_name: str = ""
+
+    def __post_init__(self):
+        if (not isinstance(self.model, str) or not self.model.strip()
+                or type(self.max_tokens) is not int or self.max_tokens < 1
+                or not isinstance(self.prompt, str) or not isinstance(self.model_name, str)):
+            raise ValueError("Invalid project generation settings.")
+
+
 def _write_new_file(path, data):
     """Write a new file exclusively, removing a partial file if writing fails."""
     with path.open("xb") as output:
@@ -72,11 +88,12 @@ def _source_matches(source, data):
 class ImageToTextProject:
     """Manage a directory of archived images, generated descriptions, and named exports."""
 
-    def __init__(self, root, name, images=(), descriptions=()):
+    def __init__(self, root, name, images=(), descriptions=(), settings=None):
         self.root = Path(root)
         self.name = name
         self.images = tuple(images)
         self.descriptions = tuple(descriptions)
+        self.settings = settings
 
     @property
     def file(self):
@@ -98,9 +115,8 @@ class ImageToTextProject:
             raise ValueError(f"Project assets cannot be symbolic links: {target}")
         return target
 
-    @classmethod
-    def create(cls, directory, name=None):
-        """Create a named project beneath a parent directory, or initialize an existing directory."""
+    @staticmethod
+    def _create_root(directory, name):
         parent = Path(directory).expanduser().resolve(strict=True)
         if not parent.is_dir():
             raise ValueError("Choose an existing project directory.")
@@ -109,12 +125,26 @@ class ImageToTextProject:
         if not name or not name.isprintable() or name in (".", "..") or "/" in name or "\\" in name:
             raise ValueError("Enter a project name without directory separators.")
         root = parent / name if create_folder else parent
-        project = cls(root, name)
         if create_folder:
             try:
                 root.mkdir()
             except FileExistsError as exc:
                 raise FileExistsError(f"Project folder already exists: {root}. Choose another name or open the existing project.") from exc
+        return root, name
+
+    @staticmethod
+    def _remove_empty_directories(root):
+        for path in (root / "images", root / "descriptions", root):
+            try:
+                path.rmdir()
+            except OSError:
+                pass
+
+    @classmethod
+    def create(cls, directory, name=None, *, settings=None):
+        """Create a named project beneath a parent directory, or initialize an existing directory."""
+        root, project_name = cls._create_root(directory, name)
+        project = cls(root, project_name, settings=settings)
         try:
             if project.file.exists() or project.file.is_symlink():
                 raise FileExistsError("This directory already contains an Image to Text project. Open it instead.")
@@ -122,13 +152,9 @@ class ImageToTextProject:
                 project._directory(asset_directory).mkdir(exist_ok=True)
             _write_new_file(project.file, json.dumps(project._payload(), indent=2).encode("utf-8"))
         except BaseException:
-            if create_folder:
+            if name is not None:
                 # Only remove empty directories created for this attempt.
-                for path in (root / "images", root / "descriptions", root):
-                    try:
-                        path.rmdir()
-                    except OSError:
-                        pass
+                cls._remove_empty_directories(root)
             raise
         return project
 
@@ -148,7 +174,11 @@ class ImageToTextProject:
             images = [ProjectImage(**item) for item in data["images"]]
             descriptions = [ProjectDescription(**{**item, "result": ImageDescription(**item["result"])})
                             for item in data["descriptions"]]
-            project = cls(root, data["name"], images, descriptions)
+            settings = ProjectSettings(**data["settings"]) if data.get("settings") is not None else None
+            if settings is None and descriptions:
+                latest = max(descriptions, key=lambda item: item.number)
+                settings = ProjectSettings(latest.model, latest.max_tokens, latest.prompt)
+            project = cls(root, data["name"], images, descriptions, settings)
             image_numbers = {image.number for image in images}
             exports = [item.export_path for item in descriptions if item.export_path]
             if (len(image_numbers) != len(images) or len({item.path for item in images}) != len(images)
@@ -173,6 +203,7 @@ class ImageToTextProject:
 
     def _payload(self):
         return {"project_type": PROJECT_TYPE, "version": 1, "name": self.name,
+                "settings": asdict(self.settings) if self.settings is not None else None,
                 "images": [asdict(image) for image in self.images],
                 "descriptions": [asdict(item) for item in self.descriptions]}
 
@@ -184,9 +215,58 @@ class ImageToTextProject:
         try:
             current = self.load(self.root)
             yield current
-            self.images, self.descriptions = current.images, current.descriptions
+            self.images, self.descriptions, self.settings = current.images, current.descriptions, current.settings
         finally:
             lock.unlock()
+
+    def save(self, settings=None):
+        """Atomically save the current project settings alongside its existing history."""
+        with self._locked() as current:
+            if settings is not None:
+                current.settings = settings
+            save_project(current.file, current._payload())
+
+    def save_as(self, directory, name, *, settings=None):
+        """Create an independently named project copy, retaining all recorded images and stories."""
+        if name is None:
+            raise ValueError("Enter a name for the project copy.")
+        with self._locked() as current:
+            root, project_name = self._create_root(directory, name)
+            duplicate = ImageToTextProject(root, project_name, settings=settings or current.settings)
+            created_files = []
+            try:
+                for folder in ("images", "descriptions"):
+                    duplicate._directory(folder).mkdir()
+                for image in current.images:
+                    source = current.image_path(image)
+                    prefix = f"{current.name}-{image.number:03d}"
+                    revision = source.stem[len(prefix):] if source.stem.startswith(prefix) else ""
+                    if not (revision.startswith("-r") and revision[2:].isdigit()):
+                        revision = "-r01"
+                    target = root / "images" / f"{project_name}-{image.number:03d}{revision}{source.suffix}"
+                    _write_new_file(target, source.read_bytes())
+                    created_files.append(target)
+                    duplicate.images += (replace(image, path=target.relative_to(root).as_posix()),)
+                for description in current.descriptions:
+                    copied = description
+                    if description.export_path:
+                        source = current._asset(description.export_path, "descriptions")
+                        number_text = source.stem.removeprefix(f"{current.name}-")
+                        number = int(number_text) if number_text.isdecimal() and int(number_text) > 0 else description.number
+                        _, target = duplicate._next_file("descriptions", number, ".txt")
+                        data = source.read_bytes() if source.exists() else (description.result.text + "\n").encode("utf-8")
+                        _write_new_file(target, data)
+                        created_files.append(target)
+                        copied = replace(description, export_path=target.relative_to(root).as_posix())
+                    duplicate.descriptions += (copied,)
+                # Publish the manifest only after the referenced files have been copied.
+                _write_new_file(duplicate.file, json.dumps(duplicate._payload(), indent=2).encode("utf-8"))
+            except BaseException:
+                for path in reversed(created_files):
+                    path.unlink(missing_ok=True)
+                self._remove_empty_directories(root)
+                raise
+        return duplicate
 
     def image_path(self, image):
         """Resolve an archived image without allowing paths outside the project."""
@@ -205,7 +285,7 @@ class ImageToTextProject:
                 return number, path
             number += 1
 
-    def record_description(self, source, image, result, *, prompt, model, max_tokens):
+    def record_description(self, source, image, result, *, prompt, model, max_tokens, model_name=""):
         """Archive the described image and persist its result before removing the original.
 
         Return the image record, description record, and a warning if an original
@@ -213,6 +293,7 @@ class ImageToTextProject:
         """
         source = Path(source).absolute()
         digest = hashlib.sha256(image.data).hexdigest()
+        settings = ProjectSettings(model, max_tokens, prompt, model_name)
         warning = ""
         with self._locked() as current:
             source_path = source.resolve()
@@ -231,6 +312,7 @@ class ImageToTextProject:
                 current.images += (archived,)
             description = ProjectDescription(description_number, archived.number, prompt, model, max_tokens, result)
             current.descriptions += (description,)
+            current.settings = settings
             try:
                 save_project(current.file, current._payload())
             except BaseException:

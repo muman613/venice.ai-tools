@@ -458,6 +458,70 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(reopened.model_combo.currentData().model_id, image_to_text.DEFAULT_MODEL)
         self.assertIn("unavailable", reopened.status.text())
 
+    def test_save_and_save_as_project_actions_preserve_working_settings_and_image(self):
+        """Save editable settings before generation, then copy a project from the File menu."""
+        window = self._window()
+        self.assertFalse(window.save_project_action.isEnabled())
+        self.assertFalse(window.save_project_as_action.isEnabled())
+        self.assertEqual(window.save_action.shortcut().toString(), "Ctrl+S")
+        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
+              patch.object(QInputDialog, "getText", return_value=("Original", True))):
+            window.new_project_action.trigger()
+        original = window.project
+        self.assertEqual(window.save_project_action.shortcut().toString(), "Ctrl+S")
+        self.assertEqual(window.save_project_as_action.shortcut().toString(), "Ctrl+Shift+S")
+        self.assertEqual(window.save_action.shortcut().toString(), "Ctrl+Alt+S")
+        model = image_to_text.VisionModel("custom-vision", "Custom Vision", 1, 2)
+        window._set_models([model])
+        window.model_combo.setCurrentIndex(1)
+        window.max_tokens.setValue(3000)
+        window.prompt.setPlainText("Project draft prompt")
+        window.save_project_action.trigger()
+        saved = image_to_text_project.ImageToTextProject.load(original.root)
+        self.assertEqual(saved.settings, image_to_text_project.ProjectSettings(
+            model.model_id, 3000, "Project draft prompt", model.name))
+        self.assertEqual(saved.descriptions, ())
+        window.close()
+
+        reopened = self._window()
+        reopened._set_models([model])
+        reopened.model_combo.setCurrentIndex(0)
+        reopened.max_tokens.setValue(1024)
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(original.root)):
+            reopened.open_project_action.trigger()
+        self.assertEqual(reopened.model_combo.currentData(), model)
+        self.assertEqual(reopened.max_tokens.value(), 3000)
+        self.assertEqual(reopened.prompt.toPlainText(), "Project draft prompt")
+        original_bytes = self.first.read_bytes()
+        reopened.open_image(self.first)
+        reopened.key_edit.setText("offline-test-key")
+        with patch.object(reopened, "_start_request") as request:
+            reopened.describe_button.click()
+            request.call_args.args[2](image_to_text.ImageDescription("Generated text", False))
+        reopened._update_controls()
+        reopened.save_action.trigger()
+        original_file = original.root / "images" / "Original-001-r01.png"
+        self.assertEqual(original_file.read_bytes(), original_bytes)
+        reopened.prompt.setPlainText("Copy-only draft")
+        reopened.max_tokens.setValue(4000)
+        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
+              patch.object(QInputDialog, "getText", return_value=("Duplicate", True))):
+            reopened.save_project_as_action.trigger()
+            for _ in range(100):
+                QTest.qWait(10)
+                if reopened.worker is None:
+                    break
+            self.assertIsNone(reopened.worker)
+        self.assertEqual(reopened.project.name, "Duplicate")
+        self.assertEqual(reopened.image_path, reopened.project.root / "images" / "Duplicate-001-r01.png")
+        self.assertEqual(reopened.image_path.read_bytes(), original_file.read_bytes())
+        self.assertEqual(reopened.response.toPlainText(), "Generated text")
+        self.assertEqual((reopened.project.root / "descriptions" / "Duplicate-001.txt").read_text(), "Generated text\n")
+        self.assertEqual((original.root / "descriptions" / "Original-001.txt").read_text(), "Generated text\n")
+        self.assertEqual(reopened.project.settings.prompt, "Copy-only draft")
+        self.assertEqual(reopened.project.settings.max_tokens, 4000)
+        self.assertEqual(image_to_text_project.ImageToTextProject.load(original.root).settings.max_tokens, 3000)
+
 
 class ImageToTextProjectTests(unittest.TestCase):
     """Exercise project persistence and safe source removal with local image fixtures."""
@@ -535,6 +599,45 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertEqual(reopened.descriptions[0].result, self.result)
         self.assertEqual(reopened.export_description(description.number), new_root / "descriptions" / exported.name)
 
+    def test_save_as_copies_all_recorded_content_and_preserves_source(self):
+        """Copy project files under the new name and retain generated-but-unexported stories."""
+        image, description, _ = self._record()
+        existing = self.project.root / "descriptions" / "My Project-001.txt"
+        existing.write_text("Unrelated existing story")
+        exported = self.project.export_description(description.number)
+        self.assertEqual(exported.name, "My Project-002.txt")
+        self.project.record_description(self.project.image_path(image), self.image, self.result,
+                                        prompt="Second prompt", model="vision", max_tokens=2048)
+        settings = image_to_text_project.ProjectSettings("new-model", 4096, "New instructions")
+        original_manifest = self.project.file.read_bytes()
+        duplicate = self.project.save_as(self.project.root.parent, "Copy", settings=settings)
+        self.assertEqual(self.project.file.read_bytes(), original_manifest)
+        self.assertEqual(duplicate.images[0].path, "images/Copy-001-r01.jpg")
+        self.assertEqual(duplicate.image_path(duplicate.images[0]).read_bytes(), self.image.data)
+        self.assertEqual(duplicate.descriptions[0].export_path, "descriptions/Copy-002.txt")
+        self.assertEqual((duplicate.root / duplicate.descriptions[0].export_path).read_bytes(), exported.read_bytes())
+        self.assertEqual(duplicate.descriptions[1].export_path, "")
+        self.assertEqual(duplicate.descriptions[1].result, self.result)
+        self.assertEqual(duplicate.settings, settings)
+        self.assertEqual(image_to_text_project.ImageToTextProject.load(duplicate.root).settings, settings)
+
+    def test_failed_save_as_cleans_up_copy_and_protects_original(self):
+        """Remove a partial new copy if a referenced source image cannot be read."""
+        image, _, _ = self._record()
+        self.source.write_bytes(self.image.data)
+        second, _, _ = self._record()
+        self.project.image_path(second).unlink()
+        parent = self.project.root.parent
+        original_manifest = self.project.file.read_bytes()
+        with self.assertRaises(FileNotFoundError):
+            self.project.save_as(parent, "Unfinished Copy")
+        self.assertFalse((parent / "Unfinished Copy").exists())
+        self.assertEqual(self.project.file.read_bytes(), original_manifest)
+        self.assertEqual(self.project.image_path(image).read_bytes(), self.image.data)
+        with self.assertRaises(FileExistsError):
+            self.project.save_as(parent, self.project.name)
+        self.assertEqual(self.project.file.read_bytes(), original_manifest)
+
     def test_existing_unrevisioned_image_names_are_still_readable(self):
         """Keep older project references valid while applying r01 to new source images."""
         image, _, _ = self._record()
@@ -542,9 +645,11 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.project.image_path(image).rename(legacy)
         payload = json.loads(self.project.file.read_text(encoding="utf-8"))
         payload["images"][0]["path"] = "images/My Project-001.jpg"
+        payload.pop("settings")
         self.project.file.write_text(json.dumps(payload), encoding="utf-8")
 
         reopened = image_to_text_project.ImageToTextProject.load(self.project.root)
+        self.assertEqual(reopened.settings, image_to_text_project.ProjectSettings("vision", 1024, "Describe it"))
         archived, _, warning = reopened.record_description(
             legacy, image_to_text.load_image(legacy), self.result,
             prompt="Describe it again", model="vision", max_tokens=1024)

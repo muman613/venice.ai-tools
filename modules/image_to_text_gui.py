@@ -16,7 +16,7 @@ from modules.image_to_text import (
     DEFAULT_MAX_TOKENS, DEFAULT_MODEL, DEFAULT_MODEL_NAME, DEFAULT_PROMPT, VisionModel,
     describe_image, estimate_cost, fetch_vision_models, format_estimate, load_image,
 )
-from modules.image_to_text_project import ImageToTextProject
+from modules.image_to_text_project import ImageToTextProject, ProjectSettings
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
@@ -38,6 +38,8 @@ class ImageToTextWindow(QMainWindow):
         file_menu = self.menuBar().addMenu("&File")
         self.new_project_action = file_menu.addAction("New Project…", self._new_project, "Ctrl+N")
         self.open_project_action = file_menu.addAction("Open Project…", self._open_project, "Ctrl+Shift+O")
+        self.save_project_action = file_menu.addAction("Save Project", self._save_project)
+        self.save_project_as_action = file_menu.addAction("Save Project As…", self._save_project_as, "Ctrl+Shift+S")
         self.close_project_action = file_menu.addAction("Close Project", self._close_project)
         file_menu.addSeparator()
         self.open_action = file_menu.addAction("Open Image…", self._choose_image, "Ctrl+O")
@@ -256,7 +258,7 @@ class ImageToTextWindow(QMainWindow):
     def _confirm_pending(self):
         return self._pending_description is None or QMessageBox.question(
             self, "Unrecorded description",
-            "The current description has not been added to the project. Save Text retries the archive. Discard it?",
+            "The current description has not been added to the project. Save Project or Save Text retries the archive. Discard it?",
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
 
     def _choose_project_directory(self, title):
@@ -272,7 +274,7 @@ class ImageToTextWindow(QMainWindow):
         name, accepted = QInputDialog.getText(self, "New Project", "Project name")
         if accepted:
             try:
-                self._set_project(ImageToTextProject.create(directory, name))
+                self._set_project(ImageToTextProject.create(directory, name, settings=self._current_project_settings()))
             except (OSError, ValueError) as exc:
                 self.status.setText(f"Could not create project: {exc}")
 
@@ -290,6 +292,79 @@ class ImageToTextWindow(QMainWindow):
         if self._confirm_pending():
             self._set_project(None)
 
+    def _current_project_settings(self):
+        model = self.model_combo.currentData()
+        return ProjectSettings(model.model_id, self.max_tokens.value(), self.prompt.toPlainText(), model.name)
+
+    def _save_project(self):
+        if self.project is None:
+            return
+        archive_message = ""
+        if self._pending_description is not None:
+            if not self._archive_pending_description():
+                return
+            archive_message = self.status.text()
+        try:
+            self.project.save(self._current_project_settings())
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.status.setText(f"Could not save project: {exc}")
+            return
+        self._refresh_history()
+        self.status.setText(f"Saved project {self.project.name}. {archive_message}".strip())
+
+    def _save_project_as(self):
+        if self.project is None:
+            return
+        directory = self._choose_project_directory("Choose Parent Directory for Project Copy")
+        if not directory:
+            return
+        name, accepted = QInputDialog.getText(self, "Save Project As", "Project name", text=f"{self.project.name} Copy")
+        if not accepted:
+            return
+        settings = self._current_project_settings()
+        operation = partial(self.project.save_as, directory, name, settings=settings)
+        self._start_request("Saving project copy…", operation, partial(self._show_project_copy, settings=settings))
+
+    def _show_project_copy(self, duplicate, *, settings):
+        image_number = next((item.number for item in self.project.images
+                             if self.project.root / item.path == self.image_path), None)
+        self.project = duplicate
+        self._update_project_identity()
+        if image_number is not None:
+            previous_path = self.image_path
+            image = next(item for item in duplicate.images if item.number == image_number)
+            self.image_path = duplicate.image_path(image)
+            self.image_label.setText(f"{self.image_path.name} ({self.image.width:,} × {self.image.height:,})")
+            self.image_label.setToolTip(str(self.image_path))
+            if self._source_picker_path == previous_path:
+                self._source_picker_path = self.image_path
+        self._refresh_history()
+        message = f"Saved project as {duplicate.name}."
+        if self._pending_description is not None:
+            if not self._archive_pending_description():
+                return
+            message += f" {self.status.text()}"
+            try:
+                duplicate.save(settings)
+            except (OSError, ValueError, RuntimeError) as exc:
+                self.status.setText(f"{message} Could not save generation settings: {exc}")
+                return
+        self.status.setText(message)
+        self._update_controls()
+
+    def _update_project_identity(self):
+        project = self.project
+        self.project_label.setText(project.name if project else "No project open")
+        self.project_label.setToolTip(str(project.root) if project else "")
+        self.save_button.setText("Save Text" if project else "Save Text…")
+        self.save_action.setText(self.save_button.text())
+        self.save_action.setShortcut("Ctrl+Alt+S" if project else "Ctrl+S")
+        self.save_project_action.setShortcut("Ctrl+S" if project else "")
+        self.setWindowTitle(f"Venice AI Image to Text — {project.name}" if project else "Venice AI Image to Text")
+        if project:
+            self.settings.setValue("paths/project", str(project.root.parent))
+            self.settings.sync()
+
     def _set_project(self, project):
         self.project = project
         self.image = self.image_path = self._source_picker_path = None
@@ -299,23 +374,19 @@ class ImageToTextWindow(QMainWindow):
         self.image_label.setToolTip("")
         self.response.clear()
         self.billing_label.clear()
-        self.project_label.setText(project.name if project else "No project open")
-        self.project_label.setToolTip(str(project.root) if project else "")
-        self.save_button.setText("Save Text" if project else "Save Text…")
-        self.save_action.setText(self.save_button.text())
-        self.setWindowTitle(f"Venice AI Image to Text — {project.name}" if project else "Venice AI Image to Text")
-        if project:
-            self.settings.setValue("paths/project", str(project.root.parent))
-            self.settings.sync()
+        self._update_project_identity()
         message = f"Opened project {project.name}." if project else "Project closed."
-        if project and project.descriptions:
-            latest = max(project.descriptions, key=lambda description: description.number)
-            with QSignalBlocker(self.model_combo), QSignalBlocker(self.max_tokens):
-                restored = self._select_model(latest.model)
-                self.max_tokens.setValue(latest.max_tokens)
+        if project and project.settings is not None:
+            settings = project.settings
+            with (QSignalBlocker(self.model_combo), QSignalBlocker(self.max_tokens),
+                  QSignalBlocker(self.prompt_combo), QSignalBlocker(self.prompt)):
+                restored = self._select_model(settings.model, settings.model_name)
+                self.max_tokens.setValue(settings.max_tokens)
+                self.prompt_combo.setCurrentIndex(self.prompt_combo.findData(settings.prompt))
+                self.prompt.setPlainText(settings.prompt)
             self._generation_settings_changed()
             if not restored:
-                message += f" Model {latest.model} is unavailable; using {self.model_combo.currentText()}."
+                message += f" Model {settings.model} is unavailable; using {self.model_combo.currentText()}."
         self._refresh_history()
         self.tabs.setTabEnabled(1, project is not None)
         self.tabs.setCurrentIndex(1 if project and project.images else 0)
@@ -579,7 +650,8 @@ class ImageToTextWindow(QMainWindow):
                         self.prompt, self.prompt_combo, self.max_tokens, self.new_project_action,
                         self.open_project_action, self.new_project_button, self.open_project_button):
             control.setEnabled(idle)
-        self.close_project_action.setEnabled(idle and self.project is not None)
+        for control in (self.close_project_action, self.save_project_action, self.save_project_as_action):
+            control.setEnabled(idle and self.project is not None)
         self.refresh_button.setEnabled(idle and has_key)
         has_prompt = bool(self.prompt.toPlainText().strip())
         self.save_prompt_button.setEnabled(idle and has_prompt)
@@ -602,7 +674,8 @@ class ImageToTextWindow(QMainWindow):
         self._generation_settings_changed()
         self._pending_description = None
         prompt = self.prompt.toPlainText()
-        model = self.model_combo.currentData().model_id
+        selected_model = self.model_combo.currentData()
+        model = selected_model.model_id
         max_tokens = self.max_tokens.value()
         operation = partial(
             describe_image, self.image, prompt, model=model, api_key=self.key_edit.text().strip(),
@@ -610,7 +683,8 @@ class ImageToTextWindow(QMainWindow):
         )
         on_result = self._show_description
         if self.project:
-            on_result = partial(self._show_project_description, prompt=prompt, model=model, max_tokens=max_tokens)
+            on_result = partial(self._show_project_description, prompt=prompt, model=model,
+                                max_tokens=max_tokens, model_name=selected_model.name)
         self._start_request("Waiting for Venice…", operation, on_result)
 
     def _start_request(self, status, operation, on_result):
@@ -638,19 +712,19 @@ class ImageToTextWindow(QMainWindow):
         else:
             self.status.setText("Description ready.")
 
-    def _show_project_description(self, result, *, prompt, model, max_tokens):
+    def _show_project_description(self, result, *, prompt, model, max_tokens, model_name):
         self._show_description(result)
-        self._pending_description = (result, prompt, model, max_tokens)
+        self._pending_description = (result, prompt, model, max_tokens, model_name)
         self.current_description = None
         self._archive_pending_description()
 
     def _archive_pending_description(self):
-        result, prompt, model, max_tokens = self._pending_description
+        result, prompt, model, max_tokens, model_name = self._pending_description
         try:
             image, description, warning = self.project.record_description(
-                self.image_path, self.image, result, prompt=prompt, model=model, max_tokens=max_tokens)
+                self.image_path, self.image, result, prompt=prompt, model=model, max_tokens=max_tokens, model_name=model_name)
         except (OSError, ValueError, RuntimeError) as exc:
-            self.status.setText(f"Description ready, but project archive failed: {exc}. Save Text to retry.")
+            self.status.setText(f"Description ready, but project archive failed: {exc}. Save Text to retry, or use Save Project.")
             return False
         self.image_path = self.project.image_path(image)
         self.image_label.setText(f"{self.image_path.name} ({self.image.width:,} × {self.image.height:,})")
@@ -718,7 +792,7 @@ class ImageToTextWindow(QMainWindow):
     def closeEvent(self, event):
         """Keep the window alive until a background request has finished."""
         if self.worker is not None:
-            self.status.setText("Wait for the current Venice request to finish before closing.")
+            self.status.setText("Wait for the current operation to finish before closing.")
             event.ignore()
             return
         if not self._confirm_pending():

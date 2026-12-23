@@ -11,7 +11,8 @@ choose **Venice AI Image to Text** in the applications menu. From the source
 checkout, activate the shared Python environment and run
 `python venice-ai-image-to-text.py`.
 
-Use **File → New Project…**, **Open Project…**, **Close Project**,
+Use **File → New Project…**, **Open Project…**, **Save Project**,
+**Save Project As…**, **Close Project**,
 **Open Image…**, **Save Text…**, **Save Prompt…**, or **Quit**. Use
 **Help → About Venice AI Image to Text…** for the application information.
 
@@ -68,12 +69,23 @@ image again. Generated results are stored in the project even before text export
 
 ![Project History displaying a numbered image and its generated stories](../images/image-to-text-project-history.png)
 
-Use **Open Project…** to reopen its directory and continue working. The vision
-model and token limit from the project's latest generated description are
-restored when available. The whole
+Use **File → Save Project** (`Ctrl+S`) to save the current vision model,
+token limit, and instructions in the project manifest. Successful descriptions
+also update these settings automatically. **Save Text** (`Ctrl+Alt+S` while
+a project is open) exports the selected description as a numbered TXT file.
+
+Choose **File → Save Project As…** (`Ctrl+Shift+S`), select the destination
+parent directory, and enter a name for the copy. The app creates an independent
+project directory containing the recorded history, images, and exported stories,
+renames copied files using the new project name, and switches to the copy.
+
+![File menu showing Save Project, Save Project As and Save Text](../images/image-to-text-project-menu.png)
+
+Use **Open Project…** to reopen its directory and continue working. The saved
+vision model, token limit, and instructions are restored when available. The whole
 project directory is portable and contains the manifest, archived images, and
 exported stories. Use **Close Project** to return to the standalone workflow.
-If project archiving fails after a successful description, **Save Text** retries
+If project archiving fails after a successful description, **Save Project** or **Save Text** retries
 the local archive using the current result without making another Venice request.
 
 ### Save custom prompts

@@ -236,7 +236,9 @@ and lets you save and reuse named custom prompts. An optional project archives
 successfully described images under numbered project filenames starting at
 revision `r01` and records every generated description. New projects create a
 named folder in the selected parent directory. The desktop app remembers the
-vision model and completion token limit. Export stories as numbered TXT files and revisit images,
+vision model and completion token limit. Save the project's current instructions
+and generation settings, or copy the project with **Save Project As…**.
+Export stories as numbered TXT files and revisit images,
 instructions, and results in **Project History**.
 
 ### Give images motion
