@@ -410,6 +410,27 @@ app.exec()
 
 To use the full editor in an existing PySide6 application, create an `ImageEditorWindow()` after creating the `QApplication`, call `load_image(path)` if appropriate, and show the window. Retain a reference to the window for its lifetime.
 
+### Image Generator model selection
+
+In [venice-ai-image.py](../venice-ai-image.py), `extract_image_models(data, model_type="image")`
+returns a list of `ImageModelOption` objects for the requested model type.
+The `uncensored` field defaults to `False` and is true only when Venice sends
+`model_spec.uncensored` as JSON `true`. The picker prefixes those display labels
+with **[Uncensored]** and lists them first within each model type. The
+`inpaint` options also carry **[Image-to-image]** and their edit constraints.
+`selected_model()` returns the model ID for requests and saved settings.
+The **Safe mode** checkbox controls the separate `safe_mode` request field.
+
+`ImageGenerationWorker.run()` checks each returned image before saving it.
+It skips undecodable, entirely black, and fully transparent images. It reports
+partial responses, the `x-venice-is-content-violation` header when true, and
+any positive `content_policy_violation_count` in the generation response.
+The `finished` signal supplies `(paths, enhanced_prompt, warning)`, with an
+empty warning string for a complete result. If no variants are usable, the
+worker emits `failed(str)`. `ImageGenerationWindow.generation_finished(paths,
+enhanced_prompt, warning="")` shows the saved files and displays any warning.
+The completed generation log includes the warning when present.
+
 ## 5. Venice image pricing
 
 Source file [modules/venice_pricing.py](../modules/venice_pricing.py).

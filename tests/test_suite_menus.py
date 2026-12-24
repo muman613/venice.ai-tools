@@ -1,7 +1,9 @@
 """Exercise the menu contracts of every installed desktop application offline."""
 
+import base64
 import importlib
 import importlib.util
+from io import BytesIO
 import os
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -9,8 +11,9 @@ import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from PIL import Image
 from PySide6.QtCore import QSettings
 from PySide6.QtGui import QKeySequence, QPalette
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
@@ -156,6 +159,85 @@ class SuiteMenuTests(unittest.TestCase):
                 with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")):
                     window.open_project()
                 self.assertEqual(window.project_path, path)
+
+    def test_image_generator_marks_uncensored_models_without_changing_request_ids(self):
+        """Use Venice's explicit flag for both model types and keep display tags out of requests."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-image")
+        models = module.extract_image_models({"data": [
+            {"id": module.DEFAULT_MODEL, "model_spec": {"name": "Venice SD35"}},
+            {"id": "chroma", "model_spec": {"name": "Chroma", "uncensored": True}},
+            {"id": "other", "model_spec": {"uncensored": False}},
+        ]})
+        models.extend(module.extract_image_models({"data": [
+            {"id": "edit", "type": "inpaint", "model_spec": {"uncensored": True, "constraints": {"maxInputImages": 2}}},
+        ]}, "inpaint"))
+        with tempfile.TemporaryDirectory() as directory:
+            with isolated_window(command, module, window_class, Path(directory)) as (window, _):
+                window.metadata_loaded(models, [])
+                self.assertEqual(window.selected_model(), module.DEFAULT_MODEL)
+                self.assertEqual(window.model_combo.itemText(0), "[Uncensored] Chroma (chroma)")
+                self.assertNotIn("[Uncensored]", window.model_combo.itemText(window.find_model_index("other")))
+                window.model_combo.setCurrentIndex(0)
+                self.assertEqual(window.generation_payload()["model"], "chroma")
+                window.save_settings()
+                self.assertEqual(window.settings.value("generation_form/model"), "chroma")
+                window.metadata_loaded(models, [])
+                self.assertEqual(window.selected_model(), "chroma")
+                window.model_combo.setCurrentIndex(window.find_model_index("edit"))
+                self.assertEqual(window.model_combo.currentText(), "[Uncensored] edit [Image-to-image]")
+                self.assertEqual(window.edit_payload()["modelId"], "edit")
+                self.assertEqual(window.selected_model_option().max_input_images, 2)
+                window.model_combo.setEditText("manual-id")
+                self.assertEqual(window.selected_model(), "manual-id")
+                self.assertFalse(window.selected_model_option().uncensored)
+
+    def test_image_generator_reports_blank_and_partial_responses(self):
+        """Keep usable variants and report policy flags and blank frames without retrying."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-image")
+
+        def png(color):
+            buffer = BytesIO()
+            Image.new("RGBA", (16, 16), color).save(buffer, format="PNG")
+            return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+        black = png((0, 0, 0, 255))
+        transparent = png((255, 0, 0, 0))
+        valid = png((0, 0, 1, 255))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            worker = module.ImageGenerationWorker("offline", {"variants": 4}, root, "test", "png", "")
+            saved, failed = Mock(), Mock()
+            worker.finished.connect(saved)
+            worker.failed.connect(failed)
+            response = Mock(ok=True, headers={"x-venice-is-content-violation": "true"})
+            response.json.return_value = {"images": [black, valid, transparent], "content_policy_violation_count": 1}
+            with patch.object(module.requests, "post", return_value=response) as post:
+                worker.run()
+                post.assert_called_once()
+            failed.assert_not_called()
+            paths, prompt, warning = saved.call_args.args
+            self.assertEqual(len(paths), 1)
+            self.assertEqual(Path(paths[0]).read_bytes(), base64.b64decode(valid))
+            self.assertIn("content policy", warning)
+            self.assertIn("entirely black", warning)
+            self.assertIn("fully transparent", warning)
+            self.assertIn("3 of 4", warning)
+            with isolated_window(command, module, window_class, root) as (window, _):
+                with patch.object(QMessageBox, "warning") as dialog:
+                    window.generation_finished(paths, prompt, warning)
+                self.assertIn(warning, dialog.call_args.args[2])
+                self.assertEqual(window.output_list.count(), 1)
+
+            saved.reset_mock()
+            response.headers = {}
+            response.json.return_value = {"images": [black, "invalid!"]}
+            with patch.object(module.requests, "post", return_value=response) as post:
+                worker.run()
+                post.assert_called_once()
+            saved.assert_not_called()
+            self.assertIn("entirely black", failed.call_args.args[0])
+            self.assertNotIn("content policy", failed.call_args.args[0])
+            self.assertEqual(list(root.glob("*.png")), [Path(paths[0])])
 
     def test_every_application_switches_and_remembers_its_file_theme(self):
         """Exercise both File → Theme actions and restore the selection on the next launch."""

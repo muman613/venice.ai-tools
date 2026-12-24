@@ -244,7 +244,7 @@ Story audio uses the same chunked Venice text-to-speech implementation as the st
 ## Image Generator
 
 <p align="center">
-  <img src="images/image-generator.png" alt="Venice AI Image Generator" width="75%">
+  <img src="images/image-generator.png" alt="Venice AI Image Generator with an uncensored model selected" width="75%">
 </p>
 
 Start the application:
@@ -256,6 +256,10 @@ venice-ai-image
 The application loads current image models and Venice style presets when an API key is available. To generate an image:
 
 1. Select a model or enter a model ID. Use **Refresh** to reload models, pricing, and style presets.
+   Look for **[Uncensored]** at the start of the model name. The picker lists
+   models with this Venice flag first within each group. **[Image-to-image]**
+   identifies models that use a reference image. An unmarked model has no
+   positive uncensored flag in the current listing.
 2. Choose an output directory and filename prefix.
 3. Enter the main prompt and, if needed, a negative prompt.
 4. Select the sizing mode required by the model:
@@ -263,10 +267,19 @@ The application loads current image models and Venice style presets when an API 
    - **Aspect ratio** sends an aspect ratio such as `16:9` or `9:16`.
    - **Res + aspect** sends a resolution tier (`1K`, `2K`, or `4K`) and an aspect ratio.
 5. Configure the output format, quality, number of variants, inference steps, CFG scale, and seed.
-6. Optionally enable safe mode, watermark hiding, prompt enhancement, EXIF metadata, or a PNG description.
+6. Optionally enable watermark hiding, prompt enhancement, EXIF metadata, or a PNG description.
+   **Safe mode** requests blurring of images classified as adult content.
+   [Venice image generation settings](https://docs.venice.ai/api-reference/endpoint/image/generate)
 7. Select **Generate Image**.
 
 The generated-file list can contain up to four variants. Select a file to preview it and inspect embedded metadata, or double-click it to open it with the system image viewer.
+
+The generator checks each returned image before saving it. It skips unreadable,
+entirely black, and fully transparent results. A partial response saves the
+usable variants and shows a warning. If every variant fails, the app reports
+the failure. When Venice flags a content policy violation or reports rejected
+variants, the message includes that information. A blank image alone does not
+identify the cause. [Venice response fields](https://docs.venice.ai/api-reference/endpoint/image/generate)
 
 When pricing metadata is available, the tool estimates the total request cost for the selected model, size, quality, and variant count. Each completed request is appended to `venice-image-gen.log` in the output directory with its parameters, estimated cost, generated paths, and any enhanced prompt returned by Venice.
 
