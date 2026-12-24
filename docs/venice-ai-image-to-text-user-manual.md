@@ -156,21 +156,45 @@ the estimate is unavailable. Requests can still run with the selected model.
    The app queues PNG, JPEG, and WebP files directly inside the folder, including
    uppercase extensions. Subdirectories and symbolic links are skipped. Choose
    a folder outside Image to Text projects to protect their archived image links.
-2. Select a **Vision model** and **Max tokens** above the tabs. Check the images
-   to include and click **Generate Suggestions**. The app sends a separate
-   Venice request for each included unfinished image. The queue displays the
-   original filename, generated filename, description, and request status.
+   Scanning runs in a background thread, and the queue fills in batches with
+   a status update as images are added.
+2. Select a **Vision model** and **Max tokens** above the tabs. Use **Additional
+   instructions** to request a filename convention or a description style. For
+   example, enter “Start filenames with `museum-` and describe the image in two
+   sentences.” The app appends this text to the built-in prompt, which requests
+   a JSON filename and description. Leave the field blank to use the built-in
+   instructions alone. Check the images to include and click **Generate Suggestions**.
+   The app sends a separate Venice request for each included unfinished image
+   using the instructions in effect when you start the batch. The queue displays the
+   original filename, generated filename, description, and request status. The
+   **Analyzing…** status identifies the current image. Results and progress
+   appear as each background request finishes. The status below the queue shows
+   the current filename, elapsed time for that request, and ready and failed
+   counts. This status continues updating while waiting for Venice to respond.
+   You can scroll the queue, select rows, preview images, and read completed
+   suggestions during analysis.
    **Stop After Current** pauses the queue after the current request has finished.
-3. Select each row to see the image and read the full description. Edit
-   **Suggested filename** and **Description** as needed. The original file
-   extension is preserved. The read-only **SHA-256 fingerprint** identifies
+3. Once generation finishes or stops, you can change which images are included
+   and edit suggestions. Select each row to see the image and read the full
+   description. Edit **Suggested filename** and **Description** as needed. The
+   original file extension is preserved. The read-only **SHA-256 fingerprint** identifies
    the exact bytes sent to Venice and can be copied for verification.
    Generated names that collide with existing names or
    other suggestions receive a numbered suffix. Failed images display their
    error when selected. Use **Generate Suggestions** to retry unfinished
    included images, or uncheck images you wish to skip.
 
-   ![Directory Catalog showing image previews, the review queue, and editable suggestions](../images/image-to-text-directory-catalog.png)
+   ![Directory Catalog showing additional instructions and a completed suggestion during analysis](../images/image-to-text-directory-catalog.png)
+
+   Right-click a row and choose **Open in Image Viewer** to open its file with
+   the system's default image viewer. This action is available during analysis.
+   Once analysis finishes or stops, choose **Move to Trash…** and confirm to
+   move the actual image into the system Trash. The queue removes the row after
+   a successful move, discarding any unapplied suggestion for that image.
+   Saved catalog descriptions are kept so a restored image can retain its
+   description. If a move fails, the row stays in the queue.
+
+   ![Directory Catalog row context menu with Open in Image Viewer and Move to Trash](../images/image-to-text-directory-context-menu.png)
 
 4. When every included image has a suggestion, click **Approve & Apply…** and
    confirm the dialog. The app renames the approved files in the selected
@@ -191,8 +215,10 @@ The SQLite database contains an `image_descriptions` table with `image_path`
 hexadecimal SHA-256 fingerprint of the image file's bytes), and
 `updated_at`. Keep the database alongside its images when moving the directory
 to preserve the links. Scanning and applying an already cataloged image updates
-its record to the new filename and description. Open the database in a SQLite
-viewer or query it with the SQLite command-line utility, if installed:
+its record to the new filename and description. Use the standalone
+[Image Browser](venice-ai-image-browser-user-manual.md) to search the saved
+descriptions and preview the images. You can also query the database with the
+SQLite command-line utility, if installed.
 
 ```bash
 sqlite3 image-descriptions.sqlite3 'SELECT image_path, sha256, description FROM image_descriptions;'

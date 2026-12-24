@@ -1,5 +1,6 @@
-"""Generate and apply reviewed filename and description suggestions for local images."""
+"""Generate, save, and read directory catalogs of local image descriptions."""
 
+from contextlib import closing
 import ctypes
 from dataclasses import dataclass, replace
 import errno
@@ -13,7 +14,7 @@ import sys
 
 from modules.image_edit import IMAGE_FORMATS, MAX_IMAGE_BYTES
 from modules.image_to_text import (
-    DEFAULT_MAX_TOKENS, DEFAULT_MODEL, ImageToTextError, describe_image, load_image,
+    DEFAULT_MAX_TOKENS, DEFAULT_MODEL, DEFAULT_PROMPT, ImageToTextError, describe_image, load_image,
 )
 from modules.image_to_text_project import PROJECT_FILE
 
@@ -22,9 +23,9 @@ DATABASE_NAME = "image-descriptions.sqlite3"
 CATALOG_PROMPT = (
     'Describe the visible contents of this image and suggest a short, descriptive filename. '
     'Return only a JSON object with two string fields: "filename" (a lowercase, '
-    'hyphen-separated filename stem without a directory or extension) and "description" '
-    '(a factual description of the subjects, setting, composition, lighting and readable text). '
-    'Use only what is visible. Do not include Markdown or additional keys.'
+    'hyphen-separated filename stem without a directory or extension) and "description". '
+    f'For the "description" field, use the following instructions: {DEFAULT_PROMPT} '
+    'Return only the JSON object. Do not include Markdown or additional keys.'
 )
 
 
@@ -37,6 +38,53 @@ class CatalogSuggestion:
     description: str
     sha256: str
     model: str
+
+
+@dataclass(frozen=True)
+class CatalogRecord:
+    """A saved description and metadata for an image beside its SQLite catalog."""
+
+    image_path: str
+    original_name: str
+    description: str
+    model: str
+    sha256: str
+    updated_at: str
+
+    def image_file(self, directory):
+        """Resolve an existing regular image within the catalog directory."""
+        filename = Path(self.image_path)
+        if (filename.name != self.image_path or filename.suffix.lower() not in IMAGE_FORMATS
+                or "\\" in self.image_path or "\0" in self.image_path):
+            raise ValueError(f"Invalid image filename in catalog: {self.image_path}")
+        path = Path(directory).resolve(strict=True) / filename
+        if path.is_symlink():
+            raise ValueError(f"Catalog image is a symbolic link: {self.image_path}")
+        if not path.is_file():
+            raise FileNotFoundError(f"Image file is missing: {self.image_path}")
+        return path
+
+
+def read_catalog(database):
+    """Read a catalog in read-only mode and return its resolved path and records.
+
+    Accept a database file or a directory containing the default database.
+    Records are sorted by image filename and include links to missing images.
+    """
+    path = Path(database).expanduser().resolve(strict=True)
+    if path.is_dir():
+        path = (path / DATABASE_NAME).resolve(strict=True)
+    if not path.is_file():
+        raise ValueError("Choose an existing image descriptions database.")
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
+        records = connection.execute("""SELECT image_path, original_name, description, model, sha256, updated_at
+            FROM image_descriptions ORDER BY image_path COLLATE NOCASE, image_path""")
+        result = []
+        for record in records:
+            if not all(isinstance(value, str) for value in record):
+                raise ValueError("The image catalog contains a record with invalid fields.")
+            result.append(CatalogRecord(*record))
+    return path, tuple(result)
 
 
 def _directory(directory):
@@ -56,13 +104,17 @@ def scan_directory(directory):
                         key=lambda path: (path.name.casefold(), path.name)))
 
 
-def suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS):
-    """Request one structured suggestion using the original local image bytes."""
+def suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS,
+                  additional_instructions=""):
+    """Request a JSON suggestion and append any additional instructions to the catalog prompt."""
     source = Path(source).absolute()
     if source.is_symlink() or not source.is_file():
         raise ValueError(f"Source image is missing or is a symbolic link: {source.name}")
     image = load_image(source)
-    result = describe_image(image, CATALOG_PROMPT, model=model, api_key=api_key, max_tokens=max_tokens)
+    prompt = CATALOG_PROMPT
+    if additional_instructions := additional_instructions.strip():
+        prompt += f"\n\nAdditional instructions (follow the JSON format above):\n{additional_instructions}"
+    result = describe_image(image, prompt, model=model, api_key=api_key, max_tokens=max_tokens)
     if result.truncated:
         raise ImageToTextError("Venice reached the token limit. Increase Max tokens and retry.")
     content = result.text.strip()

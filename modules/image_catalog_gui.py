@@ -4,9 +4,10 @@ from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QSignalBlocker, Qt, QThread, Signal
+from PySide6.QtCore import QFile, QElapsedTimer, QSignalBlocker, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
+    QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
     QPlainTextEdit, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -23,30 +24,62 @@ class _QueueImage:
     suggestion: CatalogSuggestion | None = None
     error: str = ""
     applied: bool = False
+    analyzing: bool = False
+
+    @property
+    def path(self):
+        """Return the image's current on-disk path, including an approved rename."""
+        return self.source.with_name(self.suggestion.filename) if self.applied else self.source
+
+
+def _scan_queue(directory):
+    root = Path(directory).expanduser().resolve(strict=True)
+    return root, scan_directory(root)
+
+
+def _move_image_to_trash(directory, path):
+    if (path.parent != directory or path.parent.resolve(strict=True) != directory
+            or path.is_symlink() or not path.is_file()):
+        raise ValueError("The selected file is no longer a regular image in the scanned directory.")
+    file = QFile(str(path))
+    if not file.moveToTrash():
+        raise OSError(file.errorString())
+    return path
 
 
 class _SuggestionWorker(QThread):
     """Generate one suggestion at a time and signal the result for each queue row."""
 
+    row_started = Signal(int)
     row_ready = Signal(int, object, str)
+    completed = Signal()
+    failed = Signal(str)
 
-    def __init__(self, rows, occupied, generation, parent):
+    def __init__(self, directory, rows, occupied, generation, parent):
         super().__init__(parent)
+        self.directory = directory
         self.rows = rows
         self.occupied = occupied
         self.generation = generation
 
     def run(self):
         """Continue through per-image request failures until the queue is finished or stopped."""
+        try:
+            self.occupied.update(path.name for path in self.directory.iterdir())
+        except OSError as exc:
+            self.failed.emit(str(exc))
+            return
         for index, source in self.rows:
             if self.isInterruptionRequested():
                 break
+            self.row_started.emit(index)
             try:
                 suggestion = unique_suggestion(suggest_image(source, **self.generation), self.occupied)
                 self.occupied.add(suggestion.filename)
                 self.row_ready.emit(index, suggestion, "")
             except Exception as exc:
                 self.row_ready.emit(index, None, str(exc))
+        self.completed.emit()
 
 
 class ImageCatalogWidget(QWidget):
@@ -54,6 +87,7 @@ class ImageCatalogWidget(QWidget):
 
     busy_changed = Signal()
     applied = Signal(object)
+    trashed = Signal(object)
 
     def __init__(self, settings, generation_settings, parent=None):
         super().__init__(parent)
@@ -62,12 +96,28 @@ class ImageCatalogWidget(QWidget):
         self.directory = None
         self.rows = []
         self.worker = None
+        self._scan_paths = ()
+        self._populate_timer = QTimer(self)
+        self._populate_timer.setInterval(1)
+        self._populate_timer.timeout.connect(self._populate_rows)
+        self._generation_timer = QTimer(self)
+        self._generation_timer.setInterval(1000)
+        self._generation_timer.timeout.connect(self._update_generation_status)
+        self._generation_elapsed = QElapsedTimer()
+        self._active_index = None
+        self._generation_completed = 0
+        self._generation_ready_count = 0
+        self._generation_failed_count = 0
         self._available = True
         self._has_key = False
         self.directory_label = QLabel("Choose a directory of images.")
         self.directory_label.setTextFormat(Qt.TextFormat.PlainText)
         self.directory_label.setWordWrap(True)
         self.scan_button = QPushButton("Scan Directory…")
+        self.additional_instructions = QPlainTextEdit()
+        self.additional_instructions.setAccessibleName("Additional instructions")
+        self.additional_instructions.setPlaceholderText("Optional guidance for the filename or description")
+        self.additional_instructions.setMaximumHeight(64)
         self.generate_button = QPushButton("Generate Suggestions")
         self.stop_button = QPushButton("Stop After Current")
         self.apply_button = QPushButton("Approve && Apply…")
@@ -76,6 +126,7 @@ class ImageCatalogWidget(QWidget):
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.setWordWrap(False)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
@@ -107,6 +158,9 @@ class ImageCatalogWidget(QWidget):
         directory_row.addWidget(self.directory_label, 1)
         directory_row.addWidget(self.scan_button)
         layout.addLayout(directory_row)
+        instructions = QFormLayout()
+        instructions.addRow("Additional instructions", self.additional_instructions)
+        layout.addLayout(instructions)
         actions = QHBoxLayout()
         actions.addWidget(self.generate_button)
         actions.addWidget(self.stop_button)
@@ -138,14 +192,15 @@ class ImageCatalogWidget(QWidget):
         self.apply_button.clicked.connect(self._apply)
         self.table.currentCellChanged.connect(self._selection_changed)
         self.table.itemChanged.connect(self._update_controls)
+        self.table.customContextMenuRequested.connect(self._row_context_menu)
         self.filename_edit.textChanged.connect(self._edit_suggestion)
         self.description_edit.textChanged.connect(self._edit_suggestion)
         self._update_controls()
 
     @property
     def busy(self):
-        """Indicate whether local application or network generation is in progress."""
-        return self.worker is not None
+        """Indicate whether scanning, generation, applying, or trashing is in progress."""
+        return self.worker is not None or self._populate_timer.isActive()
 
     def set_available(self, available, has_key):
         """Synchronize the panel with the main window's shared request controls."""
@@ -159,10 +214,7 @@ class ImageCatalogWidget(QWidget):
                                                       self.settings.value("paths/catalog", "", str))
         if not directory or not self.confirm_discard():
             return
-        try:
-            self.scan(directory)
-        except (OSError, ValueError) as exc:
-            self.status.setText(f"Could not scan directory: {exc}")
+        self.scan(directory)
 
     def confirm_discard(self):
         """Confirm before leaving a queue containing unapplied suggestions."""
@@ -171,30 +223,64 @@ class ImageCatalogWidget(QWidget):
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
 
     def scan(self, directory):
-        """Populate a new in-memory queue without sending requests or modifying files."""
-        paths = scan_directory(directory)
-        self.directory = Path(directory).expanduser().resolve(strict=True)
+        """Start a background scan, replacing the queue after successful discovery."""
+        if self.busy or not self._available:
+            return
+        self.worker = RequestWorker(partial(_scan_queue, directory), self)
+        self.worker.result_ready.connect(self._scan_ready)
+        self.worker.failed.connect(self._scan_failed)
+        self.worker.finished.connect(self._finished)
+        self.status.setText(f"Scanning directory: {directory}…")
+        self._start_worker()
+
+    def _scan_ready(self, result):
+        self.directory, self._scan_paths = result
         self.settings.setValue("paths/catalog", str(self.directory))
         self.directory_label.setText(str(self.directory))
-        self.rows = [_QueueImage(path) for path in paths]
+        self.rows = []
         with QSignalBlocker(self.table):
-            self.table.clearContents()
-            self.table.setRowCount(len(self.rows))
-            for index in range(len(self.rows)):
+            self.table.setRowCount(0)
+        self.status.setText(f"Queueing {len(self._scan_paths)} image(s)…")
+        self._populate_timer.start()
+        self._selection_changed()
+
+    def _populate_rows(self):
+        # Build the table in small batches so Qt can repaint and process input
+        # between batches, even when the directory contains many images.
+        start = len(self.rows)
+        total = len(self._scan_paths)
+        end = min(start + 100, total)
+        self.rows.extend(_QueueImage(path) for path in self._scan_paths[start:end])
+        with QSignalBlocker(self.table):
+            self.table.setRowCount(end)
+            for index in range(start, end):
                 item = QTableWidgetItem()
                 item.setCheckState(Qt.CheckState.Checked)
                 self.table.setItem(index, 0, item)
                 self._render_row(index)
+        if end < total:
+            self.status.setText(f"Queued {end} of {total} image(s)…")
+            return
+        self._populate_timer.stop()
+        self._scan_paths = ()
         if self.rows:
-            self.table.selectRow(0)
+            with QSignalBlocker(self.table):
+                self.table.selectRow(0)
         self._selection_changed()
         self.status.setText(f"Queued {len(self.rows)} image(s). Generate Suggestions sends one Venice request per included image.")
         self._update_controls()
+        self.busy_changed.emit()
+
+    def _scan_failed(self, error):
+        self.status.setText(f"Could not scan directory: {error}")
 
     def _render_row(self, index):
         row = self.rows[index]
         suggestion = row.suggestion
-        state = "Saved" if row.applied else "Ready" if suggestion else "Failed" if row.error else "Queued"
+        if row.analyzing:
+            state = "Analyzing…"
+        else:
+            state = "Saved" if row.applied else "Ready" if suggestion else "Failed" if row.error else "Queued"
         with QSignalBlocker(self.table):
             for column, value in enumerate((row.source.name, suggestion.filename if suggestion else "",
                                             suggestion.description if suggestion else "", state), 1):
@@ -216,13 +302,64 @@ class ImageCatalogWidget(QWidget):
         self.preview.set_image(None)
         self.detail_label.setText((row.error or row.source.name) if row else "")
         if row:
-            path = self.directory / row.suggestion.filename if row.applied else row.source
+            path = row.path
             try:
                 self.preview.set_image(load_image(path))
             except (OSError, ValueError) as exc:
                 self.detail_label.setText(f"Could not preview {path.name}: {exc}")
         self._show_suggestion(row)
         self._update_controls()
+
+    def _row_context_menu(self, position):
+        index = self.table.indexAt(position).row()
+        if not 0 <= index < len(self.rows):
+            return
+        self.table.setCurrentCell(index, 1)
+        menu = QMenu(self.table)
+        open_action = menu.addAction("Open in Image Viewer")
+        trash_action = menu.addAction("Move to Trash…")
+        trash_action.setEnabled(self._available and not self.busy)
+        selected = menu.exec(self.table.viewport().mapToGlobal(position))
+        menu.deleteLater()
+        if selected is open_action:
+            self._open_in_viewer(self.rows[index].path)
+        elif selected is trash_action:
+            self._trash_row(index)
+
+    def _open_in_viewer(self, path):
+        if not path.is_file() or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+            QMessageBox.warning(self, "Open in Image Viewer", f"Could not open {path.name} in the default image viewer.")
+
+    def _trash_row(self, index):
+        if self.busy or not self._available or not 0 <= index < len(self.rows):
+            return
+        row = self.rows[index]
+        path = row.path
+        message = f"Move {path.name} to the system Trash?"
+        if row.suggestion and not row.applied:
+            message += "\nThe unapplied suggestion for this image will be discarded."
+        if QMessageBox.question(self, "Move to Trash", message,
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.worker = RequestWorker(partial(_move_image_to_trash, self.directory, path), self)
+        self.worker.result_ready.connect(partial(self._trash_completed, index))
+        self.worker.failed.connect(self._trash_failed)
+        self.worker.finished.connect(self._finished)
+        self.status.setText(f"Moving {path.name} to Trash…")
+        self._start_worker()
+
+    def _trash_completed(self, index, path):
+        self.rows.pop(index)
+        with QSignalBlocker(self.table):
+            self.table.removeRow(index)
+            if self.rows:
+                self.table.setCurrentCell(min(index, len(self.rows) - 1), 1)
+        self._selection_changed()
+        self.status.setText(f"Moved {path.name} to Trash. {len(self.rows)} image(s) in the queue.")
+        self.trashed.emit(path)
+
+    def _trash_failed(self, error):
+        self.status.setText(f"Could not move image to Trash: {error}")
 
     def _show_suggestion(self, row):
         suggestion = row.suggestion if row else None
@@ -242,11 +379,13 @@ class ImageCatalogWidget(QWidget):
 
     def _update_controls(self, *_args):
         idle = self._available and not self.busy
-        included = self._included()
+        generating = isinstance(self.worker, _SuggestionWorker)
+        included = self._included() if idle else []
         self.scan_button.setEnabled(idle)
-        self.table.setEnabled(idle)
+        self.additional_instructions.setReadOnly(not idle)
+        self.table.setEnabled(idle or generating)
         self.generate_button.setEnabled(idle and self._has_key and any(not self.rows[i].suggestion for i in included))
-        self.stop_button.setEnabled(isinstance(self.worker, _SuggestionWorker) and not self.worker.isInterruptionRequested())
+        self.stop_button.setEnabled(generating and not self.worker.isInterruptionRequested())
         self.apply_button.setEnabled(idle and bool(included) and all(self.rows[i].suggestion for i in included))
         index = self.table.currentRow()
         editable = idle and 0 <= index < len(self.rows) and bool(self.rows[index].suggestion) and not self.rows[index].applied
@@ -255,44 +394,105 @@ class ImageCatalogWidget(QWidget):
 
     def _generate(self):
         rows = [(index, self.rows[index].source) for index in self._included() if not self.rows[index].suggestion]
-        try:
-            occupied = {path.name for path in self.directory.iterdir()}
-        except OSError as exc:
-            self.status.setText(f"Could not read directory: {exc}")
-            return
-        occupied.update(row.suggestion.filename for row in self.rows if row.suggestion)
-        self.worker = _SuggestionWorker(rows, occupied, self.generation_settings(), self)
+        occupied = {row.suggestion.filename for row in self.rows if row.suggestion}
+        generation = {
+            **self.generation_settings(),
+            "additional_instructions": self.additional_instructions.toPlainText(),
+        }
+        self.worker = _SuggestionWorker(self.directory, rows, occupied, generation, self)
+        self._active_index = None
+        self._generation_completed = 0
+        self._generation_ready_count = sum(row.suggestion is not None and not row.applied for row in self.rows)
+        self._generation_failed_count = sum(bool(row.error) for row in self.rows)
+        self.worker.row_started.connect(self._row_started)
         self.worker.row_ready.connect(self._row_ready)
-        self.worker.finished.connect(self._generation_finished)
-        self.status.setText(f"Generating suggestions for {len(rows)} image(s)…")
-        self.busy_changed.emit()
-        self.worker.start()
+        self.worker.completed.connect(self._generation_finished)
+        self.worker.failed.connect(self._generation_failed)
+        self.worker.finished.connect(self._finished)
+        self._set_include_checkable(False)
+        self._generation_elapsed.start()
+        self._generation_timer.start()
+        self._update_generation_status()
+        self._start_worker()
+
+    def _set_include_checkable(self, checkable):
+        # Keep row selection available during generation while freezing the
+        # set of images included in the running request queue.
+        with QSignalBlocker(self.table):
+            for index, row in enumerate(self.rows):
+                item = self.table.item(index, 0)
+                flags = item.flags() & ~Qt.ItemFlag.ItemIsUserCheckable
+                if checkable:
+                    flags |= Qt.ItemFlag.ItemIsEnabled
+                    if not row.applied:
+                        flags |= Qt.ItemFlag.ItemIsUserCheckable
+                else:
+                    flags &= ~Qt.ItemFlag.ItemIsEnabled
+                item.setFlags(flags)
+
+    def _row_started(self, index):
+        row = self.rows[index]
+        if row.error:
+            self._generation_failed_count -= 1
+        row.analyzing = True
+        row.error = ""
+        self._active_index = index
+        self._generation_elapsed.restart()
+        self._render_row(index)
+        if index == self.table.currentRow():
+            self.detail_label.setText(row.source.name)
+        self._update_generation_status()
 
     def _row_ready(self, index, suggestion, error):
         row = self.rows[index]
+        row.analyzing = False
         row.suggestion, row.error = suggestion, error
+        self._active_index = None
+        self._generation_completed += 1
+        self._generation_ready_count += int(suggestion is not None)
+        self._generation_failed_count += int(bool(error))
         self._render_row(index)
         if index == self.table.currentRow():
             self.detail_label.setText(error or row.source.name)
             self._show_suggestion(row)
-        ready = sum(row.suggestion is not None and not row.applied for row in self.rows)
-        failed = sum(bool(row.error) for row in self.rows)
-        self.status.setText(f"{ready} ready · {failed} failed · {len(self.rows)} total")
+        self._update_generation_status()
+
+    def _update_generation_status(self):
+        if not isinstance(self.worker, _SuggestionWorker):
+            return
+        total = len(self.worker.rows)
+        elapsed = self._generation_elapsed.elapsed() // 1000
+        if self._active_index is not None:
+            source = self.rows[self._active_index].source
+            activity = f"Analyzing {self._generation_completed + 1} of {total}: {source.name} ({elapsed}s elapsed)"
+        elif self._generation_completed:
+            activity = f"Analyzed {self._generation_completed} of {total} image(s)"
+        else:
+            activity = f"Preparing suggestions for {total} image(s) ({elapsed}s elapsed)"
+        if self.worker.isInterruptionRequested():
+            activity = f"Stopping after current request · {activity}"
+        self.status.setText(f"{activity} · {self._generation_ready_count} ready · "
+                            f"{self._generation_failed_count} failed · {len(self.rows)} total")
 
     def _stop(self):
         if isinstance(self.worker, _SuggestionWorker):
             self.worker.requestInterruption()
             self.stop_button.setEnabled(False)
-            self.status.setText("Stopping after the current Venice request…")
+            self._update_generation_status()
 
     def _generation_finished(self):
+        self._generation_timer.stop()
         ready = sum(row.suggestion is not None and not row.applied for row in self.rows)
         failed = sum(bool(row.error) for row in self.rows)
-        message = f"{ready} ready for review · {failed} failed."
+        queued = sum(row.suggestion is None and not row.error for row in self.rows)
+        message = f"{ready} ready for review · {failed} failed · {queued} queued."
         if any(not self.rows[index].suggestion for index in self._included()):
             message += " Retry unfinished included images or uncheck them before approval."
         self.status.setText(message)
-        self._finished()
+
+    def _generation_failed(self, error):
+        self._generation_timer.stop()
+        self.status.setText(f"Could not read directory: {error}")
 
     def _apply(self):
         indices = self._included()
@@ -307,6 +507,10 @@ class ImageCatalogWidget(QWidget):
         self.worker.failed.connect(self._apply_failed)
         self.worker.finished.connect(self._finished)
         self.status.setText("Applying approved filenames and saving descriptions…")
+        self._start_worker()
+
+    def _start_worker(self):
+        self._update_controls()
         self.busy_changed.emit()
         self.worker.start()
 
@@ -315,7 +519,7 @@ class ImageCatalogWidget(QWidget):
         for index in indices:
             row = self.rows[index]
             row.applied = True
-            renames[row.source] = self.directory / row.suggestion.filename
+            renames[row.source] = row.path
             self._render_row(index)
         self._selection_changed()
         self.status.setText(f"Saved {len(indices)} image description(s) in {database}.")
@@ -325,6 +529,9 @@ class ImageCatalogWidget(QWidget):
         self.status.setText(f"Could not apply catalog: {error}")
 
     def _finished(self):
+        if isinstance(self.worker, _SuggestionWorker):
+            self._generation_timer.stop()
+            self._set_include_checkable(True)
         self.worker.deleteLater()
         self.worker = None
         self._update_controls()

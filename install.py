@@ -18,6 +18,7 @@ APPLICATIONS = {
     "venice-ai-image": ("Venice AI Image Generator", "Graphics;"),
     "venice-ai-image-edit": ("Venice AI Image Editor", "Graphics;"),
     "venice-ai-image-to-text": ("Venice AI Image to Text", "Graphics;"),
+    "venice-ai-image-browser": ("Venice AI Image Browser", "Graphics;Viewer;"),
     "venice-ai-character-editor": ("Venice AI Character Editor", "Graphics;"),
     "venice-ai-video": ("Venice AI Video Generator", "AudioVideo;Video;"),
     "venice-ai-video-project": ("Venice AI Video Project Builder", "AudioVideo;Video;"),
