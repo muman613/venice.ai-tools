@@ -678,10 +678,14 @@ Convert one or more `.txt`, `.md`, `.html`, or `.htm` files to MP3. The app extr
 
 1. Select **Choose Input Files** and pick one or more documents.
 2. Choose an output directory.
-3. Select either **Kokoro** or **ElevenLabs Turbo v2.5**.
-4. Choose a voice. The ElevenLabs voice field is editable, so it also accepts a raw ElevenLabs voice ID.
+3. Select a **Model**. The app fetches Venice’s speech catalog on startup. Use **Refresh Models** to check again. If the request fails, the app keeps the last list and offers **Retry Models**. The initial list includes Kokoro and ElevenLabs Turbo v2.5.
+4. Choose a **Voice** for that model. You can also enter a supported custom voice ID. Keep the original capitalization.
 5. Leave **Review extracted HTML text** enabled if you want to inspect and edit the visible text extracted from HTML before conversion.
 6. Select **Add to Queue**.
+
+**Uncensored** shows the status Venice explicitly reports for the selected speech model. **Unknown** means the catalog provides no answer. The model’s privacy tier describes data handling.
+
+The app lists online models with voices and MP3 or WAV output. It requests MP3 when available and uses FFmpeg to convert WAV speech locally. Each queued file keeps its selected model, voice and format.
 
 Files are processed in order on a background thread. Long documents are split into request-sized chunks, converted, and combined into one MP3 per input file. The queue reports pending, running, completed, and failed items. Select a completed item and use **Play**, **Pause**, or **Stop** for local playback.
 

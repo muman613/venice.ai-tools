@@ -280,8 +280,10 @@ dedicated, fixed one-minute image-to-video workflow using four Wan 2.7 clips.
 ### Give written content a voice
 
 The **Text-to-Speech** application turns plain text, Markdown, and HTML documents
-into spoken audio. Choose from supported voice models, queue multiple files,
-review text extracted from HTML, and play completed MP3s in the application.
+into spoken audio. It loads Venice’s current speech models and their voices,
+shows the reported uncensored status, and converts WAV responses to MP3 with
+FFmpeg. Queue multiple files, review text extracted from HTML, and play
+completed MP3s in the application.
 Long documents are automatically divided into manageable requests and
 reassembled into one audio file per document.
 
