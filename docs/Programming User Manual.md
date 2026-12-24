@@ -447,13 +447,13 @@ if price is not None:
 
 Source file [modules/tts.py](../modules/tts.py).
 
-The TTS module provides reusable Venice API-key lookup and text-to-MP3 conversion. It uses Requests and Python's filesystem utilities. It is shared by the Story Writer and standalone Text-to-Speech application.
+The TTS module provides reusable Venice API-key lookup and text-to-MP3 conversion. It uses Requests, Python’s filesystem utilities and FFmpeg for WAV conversion. It is shared by the Story Writer and standalone Text-to-Speech application.
 
 ### Configuration
 
 - `API_BASE_URL` is the Venice v1 endpoint.
 - `DEFAULT_MODEL` is `tts-kokoro`. `ELEVENLABS_TURBO_MODEL` is `tts-elevenlabs-turbo-v2-5`.
-- `TTS_MODELS`, `TTS_MODEL_LABELS`, `VALID_VOICES`, `ELEVENLABS_TURBO_VOICES`, `VOICES_BY_MODEL` and `DEFAULT_VOICE_BY_MODEL` expose the supported model choices and known voices.
+- `TTS_MODELS`, `TTS_MODEL_LABELS`, `VALID_VOICES`, `ELEVENLABS_TURBO_VOICES`, `VOICES_BY_MODEL` and `DEFAULT_VOICE_BY_MODEL` provide the built-in choices and voices used by Story Writer and the standalone app before discovery.
 - `VENICE_VOICE_ALIASES` maps familiar Kokoro voice labels to Venice voice identifiers.
 - `DEFAULT_CHUNK_SIZE` is 1,800 characters unless overridden by `VENICE_TTS_CHUNK_SIZE`.
 - `DEFAULT_TIMEOUT_SECONDS` is 180 seconds unless overridden by `VENICE_TTS_TIMEOUT`.
@@ -465,17 +465,22 @@ The TTS module provides reusable Venice API-key lookup and text-to-MP3 conversio
 | Signature | Behavior |
 | --- | --- |
 | `env_int(name, default)` | Reads a positive integer environment setting, or uses the supplied default. |
+| `parse_speech_models(payload)` | Reads the decoded `GET /models?type=tts` response. Returns a dictionary keyed by model ID for online models with voices and MP3 or WAV output. Raises `TextToSpeechError` for an unusable catalog. |
 | `get_venice_api_key(api_key=None)` | Returns an explicit key if supplied, then checks the process environment and local credential files. Returns `None` when no key can be found. |
 | `env_file_candidates()` | Returns paths for `.env` and `venice.env` in the current directory and repository root. |
 | `read_env_file_value(env_file, key)` | Reads a shell-style key assignment, including an optional leading `export` and quotes. Expects a `Path` and returns the string value or `None`. |
 | `chunk_text(text, chunk_size=DEFAULT_CHUNK_SIZE)` | Returns a list of text chunks, preferring available paragraph, sentence or word breaks near the character limit. |
-| `synthesize_text_to_mp3(text, output_path, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, api_base_url=API_BASE_URL, timeout=DEFAULT_TIMEOUT_SECONDS)` | Sends one chunk to `POST /audio/speech` and writes the returned MP3 bytes. Returns the output `Path`. |
-| `text_file_to_mp3(text_file_path, output_path=None, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, chunk_size=DEFAULT_CHUNK_SIZE, delay_seconds=DEFAULT_DELAY_SECONDS, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None)` | Reads UTF-8 text, converts and joins chunks in order, and returns the resulting `Path`. Defaults to the source filename with an MP3 extension. |
-| `text_to_mp3(text, output_path, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, chunk_size=DEFAULT_CHUNK_SIZE, delay_seconds=DEFAULT_DELAY_SECONDS, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None, source_description="text")` | Converts in-memory text using the same chunked workflow and returns the output `Path`. |
+| `synthesize_text_to_mp3(text, output_path, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, response_format="mp3", api_base_url=API_BASE_URL, timeout=DEFAULT_TIMEOUT_SECONDS)` | Sends one chunk to `POST /audio/speech` and saves an MP3. Returns the output `Path`. |
+| `text_file_to_mp3(text_file_path, output_path=None, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, response_format="mp3", chunk_size=DEFAULT_CHUNK_SIZE, delay_seconds=DEFAULT_DELAY_SECONDS, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None)` | Reads UTF-8 text, converts and joins chunks in order, and returns the resulting `Path`. Defaults to the source filename with an MP3 extension. |
+| `text_to_mp3(text, output_path, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, response_format="mp3", chunk_size=DEFAULT_CHUNK_SIZE, delay_seconds=DEFAULT_DELAY_SECONDS, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None, source_description="text")` | Converts in-memory text using the same chunked workflow and returns the output `Path`. |
 | `model_label(model)` | Returns the display label for a known model, or the supplied model ID. |
 | `voices_for_model(model)` | Returns the tuple of known voice choices for that model. |
 | `default_voice_for_model(model)` | Returns the preferred default voice or `"default"`. |
-| `normalize_voice(voice_id, model=DEFAULT_MODEL)` | Resolves Kokoro aliases, canonical IDs and `vv` identifiers. Preserves ElevenLabs voice names. Raises `TextToSpeechError` for an unsupported Kokoro voice. |
+| `normalize_voice(voice_id, model=DEFAULT_MODEL)` | Resolves Kokoro aliases, canonical IDs and `vv` identifiers. Preserves case for other models. Raises `TextToSpeechError` for an unsupported Kokoro voice. |
+
+Each `SpeechModel` contains a display `label`, a tuple of case-sensitive `voices`, a `response_format` and an `uncensored` status. The status is `True` for an explicit uncensored flag or trait, `False` for an explicit false flag and `None` when the catalog is silent. Privacy metadata describes data handling.
+
+Pass the model ID, a matching voice and the model’s `response_format` to a conversion function. The default is `"mp3"`. With `"wav"`, FFmpeg converts each response to MP3 locally before joining chunks.
 
 The optional progress callback receives `(current_chunk, total_chunks, message)`, with 1-based chunk numbers. The functions run synchronously and log request status and timing through Python logging. They assemble an output MP3 incrementally and delete temporary chunk files. An interrupted conversion can leave a partial destination. Choose a fresh temporary destination when the completed file must replace an existing recording only after success.
 
