@@ -114,6 +114,10 @@ class ImageCatalogWidget(QWidget):
         self.directory_label.setTextFormat(Qt.TextFormat.PlainText)
         self.directory_label.setWordWrap(True)
         self.scan_button = QPushButton("Scan Directory…")
+        self.additional_instructions = QPlainTextEdit()
+        self.additional_instructions.setAccessibleName("Additional instructions")
+        self.additional_instructions.setPlaceholderText("Optional guidance for the filename or description")
+        self.additional_instructions.setMaximumHeight(64)
         self.generate_button = QPushButton("Generate Suggestions")
         self.stop_button = QPushButton("Stop After Current")
         self.apply_button = QPushButton("Approve && Apply…")
@@ -154,6 +158,9 @@ class ImageCatalogWidget(QWidget):
         directory_row.addWidget(self.directory_label, 1)
         directory_row.addWidget(self.scan_button)
         layout.addLayout(directory_row)
+        instructions = QFormLayout()
+        instructions.addRow("Additional instructions", self.additional_instructions)
+        layout.addLayout(instructions)
         actions = QHBoxLayout()
         actions.addWidget(self.generate_button)
         actions.addWidget(self.stop_button)
@@ -375,6 +382,7 @@ class ImageCatalogWidget(QWidget):
         generating = isinstance(self.worker, _SuggestionWorker)
         included = self._included() if idle else []
         self.scan_button.setEnabled(idle)
+        self.additional_instructions.setReadOnly(not idle)
         self.table.setEnabled(idle or generating)
         self.generate_button.setEnabled(idle and self._has_key and any(not self.rows[i].suggestion for i in included))
         self.stop_button.setEnabled(generating and not self.worker.isInterruptionRequested())
@@ -387,7 +395,11 @@ class ImageCatalogWidget(QWidget):
     def _generate(self):
         rows = [(index, self.rows[index].source) for index in self._included() if not self.rows[index].suggestion]
         occupied = {row.suggestion.filename for row in self.rows if row.suggestion}
-        self.worker = _SuggestionWorker(self.directory, rows, occupied, self.generation_settings(), self)
+        generation = {
+            **self.generation_settings(),
+            "additional_instructions": self.additional_instructions.toPlainText(),
+        }
+        self.worker = _SuggestionWorker(self.directory, rows, occupied, generation, self)
         self._active_index = None
         self._generation_completed = 0
         self._generation_ready_count = sum(row.suggestion is not None and not row.applied for row in self.rows)

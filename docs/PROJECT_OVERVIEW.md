@@ -243,9 +243,11 @@ Each successful description is automatically saved as a numbered TXT file. Revis
 instructions, and results in **Project History**.
 The Settings menu provides a persistent description font and size preference.
 The **Directory Catalog** tab scans folders and runs sequential vision requests
-in background threads. Queue rows and progress update as results arrive, and
-the status shows elapsed time for the active request and ready and failed
-counts. Users can browse image previews and completed suggestions during analysis.
+in background threads. Optional additional instructions guide filenames and
+descriptions within the catalog's JSON format. Queue rows and progress update
+as results arrive, and the status shows elapsed time for the active request and
+ready and failed counts. Users can browse image previews and completed suggestions
+during analysis.
 The row context menu opens the image in the system viewer and moves unwanted
 files to the system Trash when the queue is idle.
 After analysis finishes or stops, users can edit suggestions and rename the

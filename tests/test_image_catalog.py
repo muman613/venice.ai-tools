@@ -85,6 +85,13 @@ class CatalogTests(unittest.TestCase):
         self.assertIn(f'For the "description" field, use the following instructions: {image_to_text.DEFAULT_PROMPT}',
                       describe.call_args.args[1])
         self.assertEqual(describe.call_args.kwargs, {"model": "vision", "api_key": "offline", "max_tokens": 512})
+        instructions = "Start the filename with archive.\nWrite the description in Spanish."
+        with patch.object(image_catalog, "describe_image", return_value=answer) as describe:
+            image_catalog.suggest_image(self.first, additional_instructions=f"  {instructions}\n")
+            self.assertEqual(describe.call_args.args[1], image_catalog.CATALOG_PROMPT +
+                             "\n\nAdditional instructions (follow the JSON format above):\n" + instructions)
+            image_catalog.suggest_image(self.first, additional_instructions=" \n ")
+            self.assertEqual(describe.call_args.args[1], image_catalog.CATALOG_PROMPT)
         self.assertFalse(self.database.exists())
         self.assertTrue(self.first.exists())
         for answer in (image_to_text.ImageDescription("not JSON", False),
@@ -205,21 +212,26 @@ class CatalogTests(unittest.TestCase):
         self.assertFalse(panel.apply_button.isEnabled())
 
         suggestions = [self._suggestion(self.first, "blue.PNG"), self._suggestion(self.second, "orange.jpg")]
-
-        with patch.object(image_catalog_gui, "suggest_image", side_effect=[suggestions[0], ValueError("Offline failure")]):
+        instructions = "Describe the colors.\nKeep the filename short."
+        panel.additional_instructions.setPlainText(instructions)
+        with patch.object(image_catalog_gui, "suggest_image",
+                          side_effect=[suggestions[0], ValueError("Offline failure")]) as suggest:
             panel.generate_button.click()
             wait_for_worker()
+        self.assertEqual([call.kwargs["additional_instructions"] for call in suggest.call_args_list], [instructions] * 2)
         self.assertEqual(panel.table.item(0, 4).text(), "Ready")
         self.assertEqual(panel.table.item(1, 4).text(), "Failed")
         self.assertFalse(panel.apply_button.isEnabled())
         panel.table.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
         self.assertTrue(panel.apply_button.isEnabled())
         panel.table.item(1, 0).setCheckState(Qt.CheckState.Checked)
+        panel.additional_instructions.setPlainText("Focus on the foreground.")
         with patch.object(image_catalog_gui, "suggest_image", return_value=suggestions[1]) as suggest:
             panel.generate_button.click()
             wait_for_worker()
         suggest.assert_called_once()
         self.assertEqual(suggest.call_args.args[0], self.second)
+        self.assertEqual(suggest.call_args.kwargs["additional_instructions"], "Focus on the foreground.")
         panel.table.setCurrentCell(0, 1)
         self.assertEqual(panel.filename_edit.text(), "blue.PNG")
         self.assertTrue(panel.fingerprint_edit.isReadOnly())
@@ -425,6 +437,7 @@ class CatalogTests(unittest.TestCase):
             self.assertTrue(panel.table.isEnabled())
             self.assertFalse(panel.table.item(0, 0).flags() & Qt.ItemFlag.ItemIsUserCheckable)
             self.assertFalse(panel.apply_button.isEnabled())
+            self.assertTrue(panel.additional_instructions.isReadOnly())
             panel.table.setCurrentCell(1, 1)
             panel.table.setCurrentCell(0, 1)
             self.assertEqual(panel.filename_edit.text(), "reviewed-a.PNG")
@@ -441,6 +454,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("2 ready for review · 0 failed · 1 queued", panel.status.text())
         self.assertTrue(panel.table.item(0, 0).flags() & Qt.ItemFlag.ItemIsUserCheckable)
         self.assertFalse(panel.description_edit.isReadOnly())
+        self.assertFalse(panel.additional_instructions.isReadOnly())
         self.assertTrue(panel.generate_button.isEnabled())
 
         with patch.object(image_catalog_gui, "scan_directory", side_effect=OSError("Offline scan failure")):

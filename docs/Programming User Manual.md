@@ -2132,7 +2132,7 @@ filename and JSON format requirements.
 | Directory catalog API | Behavior |
 | --- | --- |
 | `scan_directory(directory)` | Return a sorted tuple of absolute image paths directly inside the directory. Accept PNG, JPEG, and WebP paths; skip symlinks and subdirectories; reject directories inside Image to Text projects. |
-| `suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS)` | Load one supported image and send `CATALOG_PROMPT` through `describe_image`. Parse the JSON filename and description, sanitize the proposed name, preserve its extension, and return a `CatalogSuggestion`. Reject incomplete or invalid responses with `ImageToTextError`. |
+| `suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS, additional_instructions="")` | Load one supported image and send `CATALOG_PROMPT` through `describe_image`. Append `additional_instructions` after the built-in prompt when it contains text. Parse the JSON filename and description, sanitize the proposed name, preserve its extension, and return a `CatalogSuggestion`. Reject incomplete or invalid responses with `ImageToTextError`. |
 | `unique_suggestion(suggestion, occupied)` | Return a new `CatalogSuggestion` with a numbered filename suffix if its proposed name conflicts with the iterable of occupied filenames. |
 | `apply_catalog(directory, suggestions)` | Validate approved suggestions, check the submitted image digests and filename collisions, rename files exclusively, and commit the SQLite records. Return the database `Path`. Roll back changes on errors. |
 
@@ -2147,9 +2147,9 @@ creation followed by removal of the old filename where needed.
 The `ImageCatalogWidget` in `modules.image_catalog_gui` starts directory
 discovery asynchronously with `scan(directory)` and populates the resulting
 sorted queue in batches on the GUI thread. Its `busy` property remains true
-until discovery and queue population both complete. The widget snapshots the
-main window's current model, key, token limit, and included unfinished images
-before running sequential vision requests in a Qt worker. Queued signals update
+until discovery and queue population both complete. Before running sequential
+vision requests in a Qt worker, the widget snapshots the model, key, token
+limit, **Additional instructions**, and included unfinished images. Queued signals update
 the current analysis status and each completed row on the GUI thread. A GUI timer
 updates elapsed time and the ready and failed counts while a request is pending.
 The table remains selectable during generation, and inclusion and suggestion editing

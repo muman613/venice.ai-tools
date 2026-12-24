@@ -56,13 +56,17 @@ def scan_directory(directory):
                         key=lambda path: (path.name.casefold(), path.name)))
 
 
-def suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS):
-    """Request one structured suggestion using the original local image bytes."""
+def suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS,
+                  additional_instructions=""):
+    """Request a JSON suggestion and append any additional instructions to the catalog prompt."""
     source = Path(source).absolute()
     if source.is_symlink() or not source.is_file():
         raise ValueError(f"Source image is missing or is a symbolic link: {source.name}")
     image = load_image(source)
-    result = describe_image(image, CATALOG_PROMPT, model=model, api_key=api_key, max_tokens=max_tokens)
+    prompt = CATALOG_PROMPT
+    if additional_instructions := additional_instructions.strip():
+        prompt += f"\n\nAdditional instructions (follow the JSON format above):\n{additional_instructions}"
+    result = describe_image(image, prompt, model=model, api_key=api_key, max_tokens=max_tokens)
     if result.truncated:
         raise ImageToTextError("Venice reached the token limit. Increase Max tokens and retry.")
     content = result.text.strip()

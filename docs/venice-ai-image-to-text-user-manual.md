@@ -157,11 +157,14 @@ the estimate is unavailable. Requests can still run with the selected model.
    a folder outside Image to Text projects to protect their archived image links.
    Scanning runs in a background thread, and the queue fills in batches with
    a status update as images are added.
-2. Select a **Vision model** and **Max tokens** above the tabs. Check the images
-   to include and click **Generate Suggestions**. The app sends a separate
-   Venice request for each included unfinished image. The description follows
-   the default image prompt, covering the main subjects, setting, composition,
-   lighting, and clearly readable text using visible details. The queue displays the
+2. Select a **Vision model** and **Max tokens** above the tabs. Use **Additional
+   instructions** to request a filename convention or a description style. For
+   example, enter “Start filenames with `museum-` and describe the image in two
+   sentences.” The app appends this text to the built-in prompt, which requests
+   a JSON filename and description. Leave the field blank to use the built-in
+   instructions alone. Check the images to include and click **Generate Suggestions**.
+   The app sends a separate Venice request for each included unfinished image
+   using the instructions in effect when you start the batch. The queue displays the
    original filename, generated filename, description, and request status. The
    **Analyzing…** status identifies the current image. Results and progress
    appear as each background request finishes. The status below the queue shows
@@ -180,7 +183,7 @@ the estimate is unavailable. Requests can still run with the selected model.
    error when selected. Use **Generate Suggestions** to retry unfinished
    included images, or uncheck images you wish to skip.
 
-   ![Directory Catalog showing a completed suggestion while another image is being analyzed](../images/image-to-text-directory-catalog.png)
+   ![Directory Catalog showing additional instructions and a completed suggestion during analysis](../images/image-to-text-directory-catalog.png)
 
    Right-click a row and choose **Open in Image Viewer** to open its file with
    the system's default image viewer. This action is available during analysis.
