@@ -1,5 +1,7 @@
+/dist/
 __pycache__/
 stories/**
 *.log
 nohup.out
+image-descriptions.sqlite3*
 

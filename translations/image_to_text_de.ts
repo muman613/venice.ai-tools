@@ -56,6 +56,82 @@
         <translation>Text speichern …</translation>
     </message>
     <message>
+        <source>&amp;File</source>
+        <translation>&amp;Datei</translation>
+    </message>
+    <message>
+        <source>New Project…</source>
+        <translation>Neues Projekt…</translation>
+    </message>
+    <message>
+        <source>Open Project…</source>
+        <translation>Projekt öffnen …</translation>
+    </message>
+    <message>
+        <source>Save Project</source>
+        <translation>Projekt speichern</translation>
+    </message>
+    <message>
+        <source>Save Project As…</source>
+        <translation>Projekt speichern unter …</translation>
+    </message>
+    <message>
+        <source>Close Project</source>
+        <translation>Projekt schließen</translation>
+    </message>
+    <message>
+        <source>Scan Directory…</source>
+        <translation>Ordner scannen …</translation>
+    </message>
+    <message>
+        <source>Save Prompt…</source>
+        <translation>Anweisung speichern …</translation>
+    </message>
+    <message>
+        <source>&amp;Settings</source>
+        <translation>&amp;Einstellungen</translation>
+    </message>
+    <message>
+        <source>Description Font…</source>
+        <translation>Schrift der Beschreibung …</translation>
+    </message>
+    <message>
+        <source>Describe images, generate alt text and transcribe visible text using Venice vision models.</source>
+        <translation>Bilder beschreiben, Alternativtexte erstellen und sichtbaren Text mit Venice-Bildmodellen abschreiben.</translation>
+    </message>
+    <message>
+        <source>Open a project to enable drag and drop.</source>
+        <translation>Zum Ziehen und Ablegen ein Projekt öffnen.</translation>
+    </message>
+    <message>
+        <source>Drop another image on the preview.</source>
+        <translation>Ein weiteres Bild auf die Vorschau ziehen.</translation>
+    </message>
+    <message>
+        <source>Saved prompt</source>
+        <translation>Gespeicherte Anweisung</translation>
+    </message>
+    <message>
+        <source>Choose saved prompt</source>
+        <translation>Gespeicherte Anweisung wählen</translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation>Löschen …</translation>
+    </message>
+    <message>
+        <source>Delete the selected saved prompt</source>
+        <translation>Ausgewählte Anweisung löschen</translation>
+    </message>
+    <message>
+        <source>Default instructions</source>
+        <translation>Standardanweisungen</translation>
+    </message>
+    <message>
+        <source>No project open</source>
+        <translation>Kein Projekt geöffnet</translation>
+    </message>
+    <message>
         <source>Interface language</source>
         <translation>Sprache der Benutzeroberfläche</translation>
     </message>
@@ -72,12 +148,207 @@
         <translation>Max. Tokens</translation>
     </message>
     <message>
+        <source>Describe</source>
+        <translation>Beschreiben</translation>
+    </message>
+    <message>
         <source>Cost</source>
         <translation>Kosten</translation>
     </message>
     <message>
+        <source>Directory Catalog</source>
+        <translation>Ordnerkatalog</translation>
+    </message>
+    <message>
         <source>Language preference saved for Venice AI Tools. Restart to apply.</source>
         <translation>Die Spracheinstellung wurde für Venice AI Tools gespeichert. Starten Sie die Anwendung neu, um sie zu übernehmen.</translation>
+    </message>
+    <message>
+        <source>{image} — in Trash</source>
+        <translation>{image} — im Papierkorb</translation>
+    </message>
+    <message>
+        <source>Project images</source>
+        <translation>Projektbilder</translation>
+    </message>
+    <message>
+        <source>Open in Describe</source>
+        <translation>In „Beschreiben“ öffnen</translation>
+    </message>
+    <message>
+        <source>Select a project image.</source>
+        <translation>Ein Projektbild auswählen.</translation>
+    </message>
+    <message>
+        <source>Descriptions</source>
+        <translation>Beschreibungen</translation>
+    </message>
+    <message>
+        <source>Image descriptions</source>
+        <translation>Bildbeschreibungen</translation>
+    </message>
+    <message>
+        <source>Original instructions</source>
+        <translation>Ursprüngliche Anweisungen</translation>
+    </message>
+    <message>
+        <source>Saved description</source>
+        <translation>Gespeicherte Beschreibung</translation>
+    </message>
+    <message>
+        <source>Save Text</source>
+        <translation>Text speichern</translation>
+    </message>
+    <message>
+        <source>Project History</source>
+        <translation>Projektverlauf</translation>
+    </message>
+    <message>
+        <source>Unrecorded description</source>
+        <translation>Nicht archivierte Beschreibung</translation>
+    </message>
+    <message>
+        <source>The current description has not been added to the project. Save Project or Save Text retries the archive. Discard it?</source>
+        <translation>Die aktuelle Beschreibung fehlt im Projekt. Mit „Projekt speichern“ oder „Text speichern“ erneut archivieren. Verwerfen?</translation>
+    </message>
+    <message>
+        <source>Choose Project Parent Directory</source>
+        <translation>Übergeordneten Projektordner wählen</translation>
+    </message>
+    <message>
+        <source>New Project</source>
+        <translation>Neues Projekt</translation>
+    </message>
+    <message>
+        <source>Project name</source>
+        <translation>Projektname</translation>
+    </message>
+    <message>
+        <source>Could not create project: {detail}</source>
+        <translation>Projekt konnte nicht erstellt werden: {detail}</translation>
+    </message>
+    <message>
+        <source>Open Image to Text Project Directory</source>
+        <translation>Projektordner von Bild zu Text öffnen</translation>
+    </message>
+    <message>
+        <source>Could not open project: {detail}</source>
+        <translation>Projekt konnte nicht geöffnet werden: {detail}</translation>
+    </message>
+    <message>
+        <source>Opened {name}, but could not save missing descriptions: {detail}. Save Project to retry.</source>
+        <translation>{name} geöffnet. Fehlende Beschreibungen konnten nicht gespeichert werden: {detail}. Mit „Projekt speichern“ erneut versuchen.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Restored %n description file(s).</source>
+        <translation>
+            <numerusform>%n Beschreibungsdatei wiederhergestellt.</numerusform>
+            <numerusform>%n Beschreibungsdateien wiederhergestellt.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Could not save project: {detail}</source>
+        <translation>Projekt konnte nicht gespeichert werden: {detail}</translation>
+    </message>
+    <message>
+        <source>Saved project {name}.</source>
+        <translation>Projekt {name} gespeichert.</translation>
+    </message>
+    <message>
+        <source>Choose Parent Directory for Project Copy</source>
+        <translation>Übergeordneten Ordner für Projektkopie wählen</translation>
+    </message>
+    <message>
+        <source>Save Project As</source>
+        <translation>Projekt speichern unter</translation>
+    </message>
+    <message>
+        <source>{name} Copy</source>
+        <translation>Kopie von {name}</translation>
+    </message>
+    <message>
+        <source>Saving project copy…</source>
+        <translation>Projektkopie wird gespeichert …</translation>
+    </message>
+    <message>
+        <source>Saved project as {name}.</source>
+        <translation>Projekt als {name} gespeichert.</translation>
+    </message>
+    <message>
+        <source>Could not save generation settings: {detail}</source>
+        <translation>Generierungseinstellungen konnten nicht gespeichert werden: {detail}</translation>
+    </message>
+    <message>
+        <source>Opened project {name}.</source>
+        <translation>Projekt {name} geöffnet.</translation>
+    </message>
+    <message>
+        <source>Project closed.</source>
+        <translation>Projekt geschlossen.</translation>
+    </message>
+    <message>
+        <source>Project images ({count})</source>
+        <translation>Projektbilder ({count})</translation>
+    </message>
+    <message>
+        <source>Original: {name}</source>
+        <translation>Original: {name}</translation>
+    </message>
+    <message>
+        <source>Could not preview project image: {detail}</source>
+        <translation>Vorschau des Projektbilds fehlgeschlagen: {detail}</translation>
+    </message>
+    <message>
+        <source> (not exported)</source>
+        <translation> (nicht exportiert)</translation>
+    </message>
+    <message>
+        <source>Could not open project image: {detail}</source>
+        <translation>Projektbild konnte nicht geöffnet werden: {detail}</translation>
+    </message>
+    <message>
+        <source>Save Prompt</source>
+        <translation>Anweisung speichern</translation>
+    </message>
+    <message>
+        <source>Prompt name</source>
+        <translation>Name der Anweisung</translation>
+    </message>
+    <message>
+        <source>Choose a non-empty name different from Default instructions.</source>
+        <translation>Einen nicht leeren Namen außer „Standardanweisungen“ wählen.</translation>
+    </message>
+    <message>
+        <source>Replace Prompt</source>
+        <translation>Anweisung ersetzen</translation>
+    </message>
+    <message>
+        <source>Replace the saved prompt {name!r}?</source>
+        <translation>Gespeicherte Anweisung {name!r} ersetzen?</translation>
+    </message>
+    <message>
+        <source>Could not save the prompt to your preferences.</source>
+        <translation>Anweisung konnte nicht in den Einstellungen gespeichert werden.</translation>
+    </message>
+    <message>
+        <source>Saved prompt {name!r}.</source>
+        <translation>Anweisung {name!r} gespeichert.</translation>
+    </message>
+    <message>
+        <source>Delete Prompt</source>
+        <translation>Anweisung löschen</translation>
+    </message>
+    <message>
+        <source>Delete the saved prompt {name!r}?</source>
+        <translation>Gespeicherte Anweisung {name!r} löschen?</translation>
+    </message>
+    <message>
+        <source>Could not delete the prompt from your preferences.</source>
+        <translation>Anweisung konnte nicht aus den Einstellungen gelöscht werden.</translation>
+    </message>
+    <message>
+        <source>Deleted prompt {name!r}.</source>
+        <translation>Anweisung {name!r} gelöscht.</translation>
     </message>
     <message>
         <source>Open Image</source>
@@ -107,6 +378,10 @@
         <translation>Venice hat keine verfügbaren Bildanalysemodelle zurückgegeben.</translation>
     </message>
     <message>
+        <source>Model {model} is unavailable; using {fallback}.</source>
+        <translation>Modell {model} ist nicht verfügbar. Stattdessen wird {fallback} verwendet.</translation>
+    </message>
+    <message>
         <source>Open an image to estimate cost.</source>
         <translation>Öffnen Sie ein Bild, um die Kosten zu schätzen.</translation>
     </message>
@@ -117,6 +392,14 @@
     <message>
         <source>Estimated cost ≈ {amount} USD (~{input} input tokens, {limit} completion token limit)</source>
         <translation>Geschätzte Kosten ≈ {amount} USD (ca. {input} Eingabetokens, max. {limit} Ausgabetokens)</translation>
+    </message>
+    <message>
+        <source>Drag and drop a PNG, JPEG, or WebP image here.</source>
+        <translation>Ein PNG-, JPEG- oder WebP-Bild hier ablegen.</translation>
+    </message>
+    <message>
+        <source>Drag and drop an image here when the current operation finishes.</source>
+        <translation>Nach Abschluss des Vorgangs ein Bild hier ablegen.</translation>
     </message>
     <message>
         <source>Waiting for Venice…</source>
@@ -139,8 +422,36 @@
         <translation>Beschreibung fertig.</translation>
     </message>
     <message>
+        <source>Wait for the current operation to finish before closing.</source>
+        <translation>Vor dem Schließen das Ende des Vorgangs abwarten.</translation>
+    </message>
+    <message>
         <source>Description copied.</source>
         <translation>Beschreibung kopiert.</translation>
+    </message>
+    <message>
+        <source>Description ready, but project archive failed: {detail}. Save Text to retry, or use Save Project.</source>
+        <translation>Beschreibung fertig, Archivierung fehlgeschlagen: {detail}. Mit „Text speichern“ oder „Projekt speichern“ erneut versuchen.</translation>
+    </message>
+    <message>
+        <source>Saved {filename} in descriptions.</source>
+        <translation>{filename} in descriptions gespeichert.</translation>
+    </message>
+    <message>
+        <source>Venice reached the token limit.</source>
+        <translation>Venice hat das Tokenlimit erreicht.</translation>
+    </message>
+    <message>
+        <source>Could not save project text: {detail}</source>
+        <translation>Projekttext konnte nicht gespeichert werden: {detail}</translation>
+    </message>
+    <message>
+        <source>Saved {filename} in {directory}.</source>
+        <translation>{filename} in {directory} gespeichert.</translation>
+    </message>
+    <message>
+        <source>Description Font</source>
+        <translation>Schrift der Beschreibung</translation>
     </message>
     <message>
         <source>Save Description</source>
@@ -165,10 +476,6 @@
     <message>
         <source>Saved {filename}.</source>
         <translation>{filename} wurde gespeichert.</translation>
-    </message>
-    <message>
-        <source>Wait for the current Venice request to finish before closing.</source>
-        <translation>Warten Sie vor dem Schließen, bis die laufende Venice-Anfrage abgeschlossen ist.</translation>
     </message>
 </context>
 </TS>
