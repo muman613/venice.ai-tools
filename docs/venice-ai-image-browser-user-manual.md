@@ -44,5 +44,6 @@ beside the image files when copying or moving the folder. Browsing is read-only.
   Text or restoring an image. Reload keeps your filter and selected filename
   when that filename is still visible.
 
+Use **View → Toggle Full Screen** or press **F11** to enter or leave full-screen mode.
 Use **File → Theme** to switch between **Light** and **Dark**. The browser
 remembers your choice. Select **File → Quit** to exit.

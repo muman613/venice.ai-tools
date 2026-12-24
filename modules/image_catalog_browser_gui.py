@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from modules.image_catalog import DATABASE_NAME, read_catalog
 from modules.image_edit_gui import ImagePreview, RequestWorker
-from modules.qt_menus import add_about_menu, add_quit_action
+from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 
@@ -55,6 +55,7 @@ class ImageCatalogBrowserWindow(QMainWindow):
         self.open_action = file_menu.addAction("&Open Catalog…", self._choose_catalog, QKeySequence.StandardKey.Open)
         self.reload_action = file_menu.addAction("&Reload Catalog", self._reload_catalog, "F5")
         add_quit_action(self, file_menu)
+        add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Image Browser",
                        "Browse local images and descriptions saved by the Image to Text Directory Catalog.")
 
