@@ -2141,9 +2141,10 @@ filename and JSON format requirements.
 
 | Directory catalog API | Behavior |
 | --- | --- |
-| `scan_directory(directory)` | Return a sorted tuple of absolute image paths directly inside the directory. Accept PNG, JPEG, and WebP paths; skip symlinks and subdirectories; reject directories inside Image to Text projects. |
-| `read_catalog(database)` | Open an existing SQLite file or the default database in a supplied directory in read-only mode. Return `(Path, tuple[CatalogRecord, ...])` with the resolved database path and records ordered by current filename. Missing linked files retain their records. Invalid databases raise `sqlite3.Error`, invalid record fields raise `ValueError`, and missing database paths raise `OSError`. |
-| `CatalogRecord.image_file(directory)` | Resolve the record's existing image in the supplied catalog directory. Reject invalid filenames and symbolic links with `ValueError` and missing files with `FileNotFoundError`. |
+| `scan_directory(directory)` | Return absolute PNG, JPEG, and WebP paths from the directory and its descendants, sorted by relative path. Skip symlinks and nested Image to Text projects. Reject a scan root inside a project. |
+| `catalog_image_file(directory, image_path)` | Resolve a catalog-relative image path to a regular file. Reject absolute paths, traversal, unsupported extensions, and symlinks in the path with `ValueError`. Missing images raise `FileNotFoundError`. |
+| `read_catalog(database)` | Open an existing SQLite file or the default database in a supplied directory in read-only mode. Return `(Path, tuple[CatalogRecord, ...])` with the resolved database path and records ordered by relative path. Missing linked files retain their records. Invalid databases raise `sqlite3.Error`, invalid record fields raise `ValueError`, and missing database paths raise `OSError`. |
+| `CatalogRecord.image_file(directory)` | Resolve the record's existing image in the catalog tree with `catalog_image_file`. |
 | `suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS, additional_instructions="")` | Load one supported image and send `CATALOG_PROMPT` through `describe_image`. Append `additional_instructions` after the built-in prompt when it contains text. Parse the JSON filename and description, sanitize the proposed name, preserve its extension, and return a `CatalogSuggestion`. Reject incomplete or invalid responses with `ImageToTextError`. |
 | `unique_suggestion(suggestion, occupied)` | Return a new `CatalogSuggestion` with a numbered filename suffix if its proposed name conflicts with the iterable of occupied filenames. |
 | `apply_catalog(directory, suggestions)` | Validate approved suggestions, check the submitted image digests and filename collisions, rename files exclusively, and commit the SQLite records. Return the database `Path`. Roll back changes on errors. |
@@ -2151,13 +2152,15 @@ filename and JSON format requirements.
 The catalog database is `image-descriptions.sqlite3` with the table
 `image_descriptions(image_path TEXT PRIMARY KEY, original_name TEXT,
 description TEXT, model TEXT, sha256 TEXT, updated_at TEXT)`. `image_path` is
-the current filename relative to the database directory. Applying a new
+the current path relative to the database directory, using forward slashes
+for subfolders. Existing single-filename records work as before. Renames and
+filename collision checks operate within each image's own folder. Applying a new
 suggestion to a cataloged file replaces its old path and description record.
 SQLite writers use an immediate transaction. Exclusive renames use Linux
 `renameat2` with `RENAME_NOREPLACE`, Windows `os.rename`, or exclusive hard-link
 creation followed by removal of the old filename where needed.
 The `ImageCatalogWidget` in `modules.image_catalog_gui` starts directory
-discovery asynchronously with `scan(directory)` and populates the resulting
+discovery recursively in a worker with `scan(directory)` and populates the resulting
 sorted queue in batches on the GUI thread. Its `busy` property remains true
 until discovery and queue population both complete. Before running sequential
 vision requests in a Qt worker, the widget snapshots the model, key, token
@@ -2196,7 +2199,7 @@ file or folder and preserves the previous catalog on failure. The window
 stores the current `database` and `records`, and remembers the chooser directory
 in `VeniceAI/ImageCatalogBrowser` under `paths/catalog_directory`. Its initial
 chooser location falls back to `VeniceAI/ImageToText` under `paths/catalog`.
-A Qt proxy model filters the current and original filenames and descriptions.
+A Qt proxy model filters the current paths, original filenames and descriptions.
 A separate worker decodes the selected image with EXIF orientation and a maximum preview
 dimension of 1920 pixels. Rapid selection changes retain only the latest
 pending preview. `closeEvent(event)` defers closing until active reads finish.

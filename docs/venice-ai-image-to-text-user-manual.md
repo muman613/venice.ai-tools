@@ -153,9 +153,11 @@ the estimate is unavailable. Requests can still run with the selected model.
 
 1. Select **Directory Catalog** or **File → Scan Directory…**. Click
    **Scan Directory…** and choose the folder containing the images to organize.
-   The app queues PNG, JPEG, and WebP files directly inside the folder, including
-   uppercase extensions. Subdirectories and symbolic links are skipped. Choose
-   a folder outside Image to Text projects to protect their archived image links.
+   The app queues PNG, JPEG, and WebP files in the selected folder and all its
+   subfolders, including uppercase extensions. It skips symbolic links and Image
+   to Text project folders. Choose a folder outside Image to Text projects.
+   **Original path** shows each file's location relative to the selected folder,
+   so `Trips/photo.jpg` and `Family/photo.jpg` appear as separate rows.
    Scanning runs in a background thread, and the queue fills in batches with
    a status update as images are added.
 2. Select a **Vision model** and **Max tokens** above the tabs. Use **Additional
@@ -166,7 +168,7 @@ the estimate is unavailable. Requests can still run with the selected model.
    instructions alone. Check the images to include and click **Generate Suggestions**.
    The app sends a separate Venice request for each included unfinished image
    using the instructions in effect when you start the batch. The queue displays the
-   original filename, generated filename, description, and request status. The
+   original path, suggested filename, description, and request status. The
    **Analyzing…** status identifies the current image. Results and progress
    appear as each background request finishes. The status below the queue shows
    the current filename, elapsed time for that request, and ready and failed
@@ -179,8 +181,8 @@ the estimate is unavailable. Requests can still run with the selected model.
    description. Edit **Suggested filename** and **Description** as needed. The
    original file extension is preserved. The read-only **SHA-256 fingerprint** identifies
    the exact bytes sent to Venice and can be copied for verification.
-   Generated names that collide with existing names or
-   other suggestions receive a numbered suffix. Failed images display their
+   Generated names that collide with existing names or other suggestions in
+   the same folder receive a numbered suffix. Failed images display their
    error when selected. Use **Generate Suggestions** to retry unfinished
    included images, or uncheck images you wish to skip.
 
@@ -197,8 +199,9 @@ the estimate is unavailable. Requests can still run with the selected model.
    ![Directory Catalog row context menu with Open in Image Viewer and Move to Trash](../images/image-to-text-directory-context-menu.png)
 
 4. When every included image has a suggestion, click **Approve & Apply…** and
-   confirm the dialog. The app renames the approved files in the selected
-   directory and saves their descriptions to `image-descriptions.sqlite3`.
+   confirm the dialog. Each approved image stays in its own folder. The app
+   saves all approved descriptions to `image-descriptions.sqlite3` in the
+   selected folder.
    Files keep their original bytes, and existing filenames are protected from
    replacement. If a proposed name conflicts or a source has changed since
    generation, the app reports the error before applying the batch. The queue
@@ -210,11 +213,11 @@ until the queue is replaced or the app is closed. The app asks before
 discarding generated suggestions.
 
 The SQLite database contains an `image_descriptions` table with `image_path`
-(the current filename relative to the database directory), `original_name`
+(the current path relative to the database directory), `original_name`
 (the filename before approval), `description`, `model`, `sha256` (the 64-digit
 hexadecimal SHA-256 fingerprint of the image file's bytes), and
-`updated_at`. Keep the database alongside its images when moving the directory
-to preserve the links. Scanning and applying an already cataloged image updates
+`updated_at`. Move the entire directory tree with the database to preserve
+the links. Scanning and applying an already cataloged image updates
 its record to the new filename and description. Use the standalone
 [Image Browser](venice-ai-image-browser-user-manual.md) to search the saved
 descriptions and preview the images. You can also query the database with the

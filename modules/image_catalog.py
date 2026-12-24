@@ -42,7 +42,7 @@ class CatalogSuggestion:
 
 @dataclass(frozen=True)
 class CatalogRecord:
-    """A saved description and metadata for an image beside its SQLite catalog."""
+    """A saved description and metadata for an image in the catalog tree."""
 
     image_path: str
     original_name: str
@@ -52,24 +52,30 @@ class CatalogRecord:
     updated_at: str
 
     def image_file(self, directory):
-        """Resolve an existing regular image within the catalog directory."""
-        filename = Path(self.image_path)
-        if (filename.name != self.image_path or filename.suffix.lower() not in IMAGE_FORMATS
-                or "\\" in self.image_path or "\0" in self.image_path):
-            raise ValueError(f"Invalid image filename in catalog: {self.image_path}")
-        path = Path(directory).resolve(strict=True) / filename
-        if path.is_symlink():
-            raise ValueError(f"Catalog image is a symbolic link: {self.image_path}")
-        if not path.is_file():
-            raise FileNotFoundError(f"Image file is missing: {self.image_path}")
-        return path
+        """Resolve an existing regular image within the catalog tree."""
+        return catalog_image_file(directory, self.image_path)
+
+
+def catalog_image_file(directory, image_path):
+    """Validate a catalog-relative image path and reject traversal and symbolic links."""
+    relative = Path(image_path)
+    if (relative.anchor or ".." in relative.parts or relative.suffix.lower() not in IMAGE_FORMATS
+            or "\\" in str(image_path) or "\0" in str(image_path)):
+        raise ValueError(f"Invalid image filename in catalog: {image_path}")
+    root = Path(directory).absolute()
+    path = root / relative
+    if path.is_symlink() or path.parent.resolve() != path.parent:
+        raise ValueError(f"Catalog image or parent is a symbolic link: {image_path}")
+    if not path.is_file():
+        raise FileNotFoundError(f"Image file is missing: {image_path}")
+    return path
 
 
 def read_catalog(database):
     """Read a catalog in read-only mode and return its resolved path and records.
 
     Accept a database file or a directory containing the default database.
-    Records are sorted by image filename and include links to missing images.
+    Records are sorted by relative image path and include links to missing images.
     """
     path = Path(database).expanduser().resolve(strict=True)
     if path.is_dir():
@@ -97,11 +103,26 @@ def _directory(directory):
 
 
 def scan_directory(directory):
-    """Return sorted, supported regular image paths directly inside a directory."""
+    """Recursively list supported images by relative path, skipping links and project trees."""
     root = _directory(directory)
-    return tuple(sorted((path for path in root.iterdir() if not path.is_symlink()
-                         and path.is_file() and path.suffix.lower() in IMAGE_FORMATS),
-                        key=lambda path: (path.name.casefold(), path.name)))
+    pending = [root]
+    images = []
+    while pending:
+        folder = pending.pop()
+        if (folder / PROJECT_FILE).is_file():
+            continue
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(Path(entry.path))
+                elif entry.is_file(follow_symlinks=False) and Path(entry.name).suffix.lower() in IMAGE_FORMATS:
+                    images.append(Path(entry.path))
+
+    def sort_key(path):
+        relative = path.relative_to(root).as_posix()
+        return relative.casefold(), relative
+
+    return tuple(sorted(images, key=sort_key))
 
 
 def suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS,
@@ -198,7 +219,7 @@ def _rename_exclusive(source, target):
 def apply_catalog(directory, suggestions):
     """Apply reviewed suggestions and return the database path.
 
-    Store a single record per current filename with a directory-relative image
+    Store a single record per current path with a directory-relative image
     link. Validate the entire batch first; rollback renamed files and database
     changes on failure. Existing files are never intentionally replaced.
     """
@@ -222,30 +243,41 @@ def apply_catalog(directory, suggestions):
             sha256 TEXT NOT NULL,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
-        occupied = {path.name for path in root.iterdir()}
+        occupied = {}
         sources = set()
         destinations = set()
         for suggestion in suggestions:
             source = suggestion.source
             name = suggestion.filename
-            if source.parent != root or source.suffix.lower() not in IMAGE_FORMATS or source in sources:
+            if not source.is_relative_to(root) or source in sources:
                 raise ValueError(f"Invalid or duplicate source: {source}")
+            source_key = source.relative_to(root).as_posix()
+            catalog_image_file(root, source_key)
             _validate_filename(source, name)
             if not suggestion.description.strip():
                 raise ValueError(f"Enter a description for {source.name}.")
-            if name.casefold() in destinations or any(
-                    existing != source.name and existing.casefold() == name.casefold() for existing in occupied):
+            folder = source.parent
+            if folder not in occupied:
+                _directory(folder)
+                occupied[folder] = {path.name for path in folder.iterdir()}
+            destination = (folder, name.casefold())
+            if destination in destinations or any(
+                    existing != source.name and existing.casefold() == name.casefold() for existing in occupied[folder]):
                 raise FileExistsError(f"The suggested filename {name} is already in use. Choose another name.")
+            target_key = source.with_name(name).relative_to(root).as_posix()
+            prefix = target_key[:-len(name)]
             if name != source.name and connection.execute(
-                    "SELECT 1 FROM image_descriptions WHERE image_path = ? COLLATE NOCASE AND image_path != ?",
-                    (name, source.name)).fetchone():
-                raise FileExistsError(f"A catalog record already uses {name}. Choose another name.")
+                    "SELECT 1 FROM image_descriptions WHERE image_path = ? COLLATE NOCASE AND image_path != ? "
+                    "AND substr(image_path, 1, ?) = ?",
+                    (target_key, source_key, len(prefix), prefix)).fetchone():
+                raise FileExistsError(f"A catalog record already uses {target_key}. Choose another name.")
             _verify_source(source, suggestion.sha256)
             sources.add(source)
-            destinations.add(name.casefold())
+            destinations.add(destination)
         for suggestion in suggestions:
             source = suggestion.source
-            target = root / suggestion.filename
+            target = source.with_name(suggestion.filename)
+            target_key = target.relative_to(root).as_posix()
             _verify_source(source, suggestion.sha256)
             if target != source:
                 _rename_exclusive(source, target)
@@ -257,9 +289,10 @@ def apply_catalog(directory, suggestions):
                 ON CONFLICT(image_path) DO UPDATE SET description=excluded.description,
                 original_name=excluded.original_name, model=excluded.model, sha256=excluded.sha256,
                 updated_at=CURRENT_TIMESTAMP""",
-                (target.name, source.name, suggestion.description.strip(), suggestion.model, suggestion.sha256))
+                (target_key, source.name, suggestion.description.strip(), suggestion.model, suggestion.sha256))
             if target != source:
-                connection.execute("DELETE FROM image_descriptions WHERE image_path = ?", (source.name,))
+                connection.execute("DELETE FROM image_descriptions WHERE image_path = ?",
+                                   (source.relative_to(root).as_posix(),))
         connection.commit()
     except BaseException as exc:
         rollback_errors = []
