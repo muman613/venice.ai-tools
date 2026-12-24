@@ -197,6 +197,10 @@ for creators who want to work in both written and spoken formats.
 
 The **Image Generator** makes it easy to explore creative directions through
 multiple image variations, different models, aspect ratios, styles, and seeds.
+The model picker marks models that Venice lists as **[Uncensored]** and
+identifies reference-image editors with **[Image-to-image]**.
+The generator checks returned images for blank or unreadable results and
+reports incomplete batches and any content policy flags from Venice.
 Save complete prompt configurations and generation logs to capture the settings
 behind successful results. Use the images for character references, storyboards,
 cover art, backgrounds, title cards, or opening frames.
