@@ -36,7 +36,7 @@ def desktop_window_specs():
         ("venice-ai-video-project", None, "ProjectWindow", ("new_project", "load_project_dialog")),
         ("venice-ai-slideshow-project", None, "SlideshowWindow", ("_new_project", "_choose_project")),
         ("venice-ai-video-classic", None, "OneMinuteWindow", None),
-        ("venice-ai-tts", None, "TextToSpeechWindow", None),
+        ("venice-ai-tts", None, "TextToSpeechWindow", ("new_project", "open_project")),
         ("venice-ai-audio-post-processing", "modules.audio_post_processing_gui", "AudioPostProcessingWindow",
          ("_new_project", "_open_project")),
         ("suno-ai-music-project", None, "MusicProjectWindow", ("new_project", "choose_project")),
@@ -73,6 +73,8 @@ def isolated_window(command, module, window_class, root, handlers=None):
         if command == "venice-ai-audio-post-processing":
             presets = module.EQPresetLibrary(QSettings(str(root / "eq-presets.ini"), QSettings.IniFormat))
             stack.enter_context(patch.object(module, "EQPresetLibrary", return_value=presets))
+        if command == "venice-ai-tts":
+            stack.enter_context(patch.object(window_class, "refresh_models"))
         if command == "venice-ai-video":
             stack.enter_context(patch.object(window_class, "startup", return_value=None))
         if command == "venice-ai-video-classic":
@@ -292,6 +294,41 @@ class SuiteMenuTests(unittest.TestCase):
                     self.app.processEvents()
                     pixel = window.preview.grab().toImage().pixelColor(10, 10)
                     self.assertEqual(pixel.lightness() > 128, theme == "light")
+
+    def test_text_to_speech_reopens_independent_assignments_without_converting(self):
+        """Restore each document's model and voice, including an offline catalog entry."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-tts")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with isolated_window(command, module, window_class, root) as (window, _):
+                with patch.object(QFileDialog, "getExistingDirectory", return_value=directory), \
+                        patch.object(module.QInputDialog, "getText", return_value=("Narration", True)):
+                    self.assertTrue(window.new_project())
+                path = window.project_path
+                source = root / "chapter.md"
+                source.write_text("Chapter", encoding="utf-8")
+                other = root / "ending.txt"
+                other.write_text("Ending", encoding="utf-8")
+                window.add_files([source, other])
+                window.model_combo.setCurrentIndex(window.model_combo.findData(module.ELEVENLABS_TURBO_MODEL))
+                window.voice_combo.setCurrentText("Rachel")
+                window.queue_list.setCurrentItem(window.queue_list.topLevelItem(1))
+                self.assertEqual(window.current_model(), module.DEFAULT_MODEL)
+                window.voice_combo.setCurrentText("echo")
+                window.close_project()
+                with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")) as picker:
+                    self.assertTrue(window.open_project())
+                    self.assertEqual(picker.call_args.args[2], directory)
+                self.assertEqual(window.voice_combo.currentText(), "Rachel")
+                self.assertEqual(window.project.jobs[1].voice, "echo")
+                self.assertIsNone(window.thread)
+                window.models.pop(module.ELEVENLABS_TURBO_MODEL)
+                window.restore_saved_model()
+                self.assertEqual(window.current_model(), module.ELEVENLABS_TURBO_MODEL)
+                self.assertEqual(window.voice_combo.currentText(), "Rachel")
+                window.remove_selected()
+                self.assertEqual(len(module.TtsProject.load(path).jobs), 1)
+                self.assertTrue(source.exists())
 
     def test_text_to_speech_quit_protects_active_conversion(self):
         """Quit uses the normal close handler and does not destroy an active conversion."""

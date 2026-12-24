@@ -22,8 +22,10 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QListWidget,
-    QListWidgetItem,
+    QHeaderView,
+    QInputDialog,
+    QTreeWidget,
+    QTreeWidgetItem,
     QMainWindow,
     QMessageBox,
     QProgressBar,
@@ -38,8 +40,12 @@ from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
+from modules.tts_project import TtsProject, scan_directory
 from modules.tts import (
     API_BASE_URL,
+    ELEVENLABS_TURBO_MODEL,
+    DEFAULT_MODEL,
+    VENICE_VOICE_ALIASES,
     TTS_MODELS,
     SpeechModel,
     normalize_voice,
@@ -54,6 +60,7 @@ from modules.tts import (
 
 ORGANIZATION_NAME = "venice-ai-tools"
 APPLICATION_NAME = "venice-ai-tts"
+PROJECT_DIR_SETTING = "paths/project"
 SOURCE_DIR_SETTING = "paths/source_dir"
 OUTPUT_DIR_SETTING = "paths/output_dir"
 REVIEW_HTML_SETTING = "html/review_extracted_text"
@@ -83,43 +90,36 @@ class TtsWorker(QObject):
     failed = Signal(int, str)
     finished = Signal(int, str)
 
-    def __init__(self, queue_index, source_file, output_dir, model, voice_id, review_html, response_format):
+    def __init__(self, queue_index, job):
         super().__init__()
         self.queue_index = queue_index
-        self.source_file = Path(source_file)
-        self.output_dir = Path(output_dir)
-        self.model = model
-        self.voice_id = voice_id
-        self.review_html = review_html
-        self.response_format = response_format
+        self.job = job
 
     def run(self):
-        """Convert the selected file and report completion."""
-        cleanup_text_file = False
-        text_file = None
+        """Publish the completed MP3 only after every chunk succeeds."""
+        job = self.job
         try:
-            text_file, output_file, cleanup_text_file = prepare_source_text(
-                self.source_file,
-                self.output_dir,
-                self.emit_progress,
-                review_html=self.review_html,
-            )
-            output_path = text_file_to_mp3(
-                text_file,
-                output_file,
-                self.voice_id,
-                model=self.model,
-                response_format=self.response_format,
-                progress_callback=self.emit_progress,
-            )
-        except (OSError, TextToSpeechError) as exc:
-            LOGGER.exception("TTS queue item failed: source=%s", self.source_file)
+            job.output.parent.mkdir(parents=True, exist_ok=True)
+            # Isolate temporary chunks and HTML review text from other jobs and inputs.
+            with tempfile.TemporaryDirectory(dir=job.output.parent) as staging:
+                text_file, _, cleanup = prepare_source_text(
+                    job.source, Path(staging), self.emit_progress, review_html=job.review_html,
+                )
+                try:
+                    output = text_file_to_mp3(
+                        text_file, Path(staging) / job.output.name, job.voice,
+                        model=job.model, response_format=job.response_format,
+                        progress_callback=self.emit_progress,
+                    )
+                    output.replace(job.output)
+                finally:
+                    if cleanup:
+                        text_file.unlink(missing_ok=True)
+        except (OSError, ValueError, TextToSpeechError) as exc:
+            LOGGER.exception("TTS queue item failed: source=%s", job.source)
             self.failed.emit(self.queue_index, str(exc))
             return
-        finally:
-            if cleanup_text_file and text_file:
-                Path(text_file).unlink(missing_ok=True)
-        self.finished.emit(self.queue_index, str(output_path))
+        self.finished.emit(self.queue_index, str(job.output))
 
     def emit_progress(self, current, total, message):
         """Attach the queue item index to worker progress."""
@@ -195,44 +195,51 @@ def open_text_for_review(text_file):
 
 
 class TextToSpeechWindow(QMainWindow):
-    """Main window for selecting a text file, voice, and MP3 playback."""
+    """Manage narration projects, per-document voices and MP3 playback."""
 
     def __init__(self):
         super().__init__()
         self.thread = None
         self.worker = None
-        self.output_file = None
-        self.selected_source_files = []
-        self.queue_items = []
-        self.current_queue_index = None
+        self.project_path = None
         self.settings = QSettings(ORGANIZATION_NAME, APPLICATION_NAME)
 
         self.setWindowTitle("Text to Speech")
-        self.resize(820, 440)
+        self.resize(980, 610)
         file_menu = self.menuBar().addMenu("&File")
-        file_menu.addAction("Choose Input Files…", self.choose_source_files, "Ctrl+O")
+        self.project_actions = [
+            file_menu.addAction("New Project…", self.new_project, "Ctrl+N"),
+            file_menu.addAction("Open Project…", self.open_project, "Ctrl+O"),
+            file_menu.addAction("Save Project", self.save_project, "Ctrl+S"),
+            file_menu.addAction("Save Project As…", self.save_project_as, "Ctrl+Shift+S"),
+            file_menu.addAction("Close Project", self.close_project),
+        ]
+        file_menu.addSeparator()
+        self.project_actions.extend([
+            file_menu.addAction("Add Files…", self.choose_source_files, "Ctrl+I"),
+            file_menu.addAction("Add Directory…", self.choose_directory),
+        ])
         add_quit_action(self, file_menu)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Text to Speech",
                        "Convert text and HTML documents to narrated MP3 audio with Venice speech models.")
         add_theme_menu(self, self.settings, on_change=self.apply_style)
 
-        self.source_file_edit = QLineEdit()
-        self.source_file_edit.setReadOnly(True)
         self.output_dir_edit = QLineEdit()
         self.output_dir_edit.setReadOnly(True)
         self.output_file_edit = QLineEdit()
         self.output_file_edit.setReadOnly(True)
 
         self.model_combo = QComboBox()
-        self.model_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.model_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
         self.model_combo.setMinimumContentsLength(22)
         self.models = {
-            model: SpeechModel(model_label(model), voices_for_model(model))
+            model: SpeechModel(model_label(model), voices_for_model(model),
+                               supports_custom_voice_id=model == ELEVENLABS_TURBO_MODEL)
             for model in TTS_MODELS
         }
-        for model, info in self.models.items():
-            self.model_combo.addItem(info.label, model)
         self.network = QNetworkAccessManager(self)
         self.refresh_button = QPushButton("Refresh Models")
         self.refresh_button.clicked.connect(self.refresh_models)
@@ -242,23 +249,24 @@ class TextToSpeechWindow(QMainWindow):
         self.model_combo.currentIndexChanged.connect(self.model_selection_changed)
 
         self.voice_combo = QComboBox()
-        self.voice_combo.setEditable(True)
         self.voice_combo.currentTextChanged.connect(self.remember_voice)
 
         self.review_html_check = QCheckBox("Review extracted HTML text")
         self.review_html_check.setChecked(
             self.settings.value(REVIEW_HTML_SETTING, True, bool)
         )
-        self.review_html_check.stateChanged.connect(self.save_review_html_setting)
+        self.review_html_check.toggled.connect(self.review_changed)
 
-        self.browse_button = QPushButton("Choose Input Files")
+        self.browse_button = QPushButton("Add Files")
         self.browse_button.clicked.connect(self.choose_source_files)
-
+        self.directory_button = QPushButton("Add Directory")
+        self.directory_button.clicked.connect(self.choose_directory)
+        self.remove_button = QPushButton("Remove")
+        self.remove_button.clicked.connect(self.remove_selected)
         self.output_button = QPushButton("Choose Output Directory")
         self.output_button.clicked.connect(self.choose_output_dir)
-
-        self.convert_button = QPushButton("Add to Queue")
-        self.convert_button.clicked.connect(self.add_selected_to_queue)
+        self.convert_button = QPushButton("Convert Queue")
+        self.convert_button.clicked.connect(self.start_conversion)
 
         self.play_button = QPushButton("Play")
         self.play_button.clicked.connect(self.play)
@@ -275,22 +283,38 @@ class TextToSpeechWindow(QMainWindow):
         self.progress = QProgressBar()
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
-        self.status_label = QLabel("Select .txt, .md, .html, or .htm files to add to the queue.")
+        self.status_label = QLabel("Add files or a directory to build a narration queue.")
+        self.status_label.setWordWrap(True)
 
-        self.queue_list = QListWidget()
-        self.queue_list.itemSelectionChanged.connect(self.queue_selection_changed)
+        self.queue_list = QTreeWidget()
+        self.queue_list.setRootIsDecorated(False)
+        self.queue_list.setHeaderLabels(["Document", "Model", "Voice", "Status"])
+        self.queue_list.setUniformRowHeights(True)
+        self.queue_list.setAlternatingRowColors(True)
+        header = self.queue_list.header()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.Stretch)
+        self.queue_list.setColumnWidth(2, 145)
+        self.queue_list.setColumnWidth(3, 125)
+        self.queue_list.currentItemChanged.connect(self.queue_selection_changed)
 
         self.player = QMediaPlayer(self)
         self.audio_output = QAudioOutput(self)
         self.player.setAudioOutput(self.audio_output)
         self.player.playbackStateChanged.connect(self.update_playback_buttons)
 
+        imports = QHBoxLayout()
+        imports.addWidget(self.browse_button)
+        imports.addWidget(self.directory_button)
+        imports.addStretch()
+        imports.addWidget(self.remove_button)
+
         form = QFormLayout()
-        form.addRow("Input files", self.row(self.source_file_edit, self.browse_button))
         form.addRow("Output directory", self.row(self.output_dir_edit, self.output_button))
-        form.addRow("Output MP3", self.output_file_edit)
         form.addRow("Model", self.row(self.model_combo, self.moderation_label, self.refresh_button))
         form.addRow("Voice", self.voice_combo)
+        form.addRow("Output MP3", self.output_file_edit)
         form.addRow("", self.review_html_check)
 
         controls = QHBoxLayout()
@@ -300,9 +324,9 @@ class TextToSpeechWindow(QMainWindow):
         controls.addWidget(self.stop_button)
 
         layout = QVBoxLayout()
+        layout.addLayout(imports)
+        layout.addWidget(self.queue_list, 1)
         layout.addLayout(form)
-        layout.addWidget(QLabel("Queue"))
-        layout.addWidget(self.queue_list)
         layout.addWidget(self.progress)
         layout.addWidget(self.status_label)
         layout.addLayout(controls)
@@ -310,8 +334,7 @@ class TextToSpeechWindow(QMainWindow):
         central = QWidget()
         central.setLayout(layout)
         self.setCentralWidget(central)
-        self.restore_saved_paths()
-        self.restore_saved_model()
+        self.activate_project(TtsProject(), None)
         QTimer.singleShot(0, self, self.refresh_models)
         fit_window_to_available_screen(self, center=True)
 
@@ -328,7 +351,7 @@ class TextToSpeechWindow(QMainWindow):
 
             QLineEdit,
             QComboBox,
-            QListWidget {
+            QTreeWidget {
                 background: #2f3136;
                 border: 1px solid #4b4f58;
                 border-radius: 4px;
@@ -337,12 +360,20 @@ class TextToSpeechWindow(QMainWindow):
                 selection-background-color: #2f80ed; selection-color: palette(highlighted-text);
             }
 
-            QListWidget {
+            QTreeWidget {
+                alternate-background-color: #292b2f;
                 min-height: 150px;
             }
 
-            QListWidget::item {
+            QHeaderView::section {
+                background: #3c4043;
+                color: #f1f3f4;
                 padding: 6px;
+                border: none;
+            }
+
+            QTreeWidget::item {
+                padding: 5px;
             }
 
             QLineEdit:read-only {
@@ -391,84 +422,226 @@ class TextToSpeechWindow(QMainWindow):
     def row(*widgets):
         """Return a horizontal row for a form field."""
         layout = QHBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
         for widget in widgets:
             layout.addWidget(widget)
         container = QWidget()
         container.setLayout(layout)
         return container
 
-    def choose_source_files(self):
-        """Prompt for one or more plain text, Markdown, or HTML files."""
-        filenames, _ = QFileDialog.getOpenFileNames(
-            self,
-            "Choose input files",
-            self.saved_source_dir(),
-            "Supported files (*.txt *.md *.html *.htm);;"
-            "Text files (*.txt);;"
-            "Markdown files (*.md);;"
-            "HTML files (*.html *.htm);;"
-            "All files (*)",
+    def project_directory(self):
+        """Return the remembered parent folder for the project pickers."""
+        return self.settings.value(PROJECT_DIR_SETTING, str(Path.home()), str)
+
+    def new_project(self):
+        """Create a project folder beneath the chosen parent directory."""
+        parent = QFileDialog.getExistingDirectory(
+            self, "Choose Project Parent Directory", self.project_directory()
         )
-        if not filenames:
+        if not parent:
+            return False
+        name, accepted = QInputDialog.getText(self, "New Project", "Project name")
+        if not accepted or not self.confirm_project_change():
+            return False
+        try:
+            project, path = TtsProject.create(parent, name)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "New project failed", str(exc))
+            return False
+        self.activate_project(project, path)
+        return True
+
+    def open_project(self):
+        """Browse from the projects folder and open the selected JSON manifest."""
+        filename, _ = QFileDialog.getOpenFileName(
+            self, "Open Text to Speech Project", self.project_directory(),
+            "Text to Speech projects (*.venice-tts-project.json);;JSON files (*.json)",
+        )
+        if not filename:
+            return False
+        path = Path(filename)
+        try:
+            project = TtsProject.load(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Open project failed", str(exc))
+            return False
+        if not self.confirm_project_change():
+            return False
+        self.activate_project(project, path)
+        return True
+
+    def activate_project(self, project, path):
+        """Replace the queue and restore its settings without starting a conversion."""
+        self.player.stop()
+        self.player.setSource(QUrl())
+        self.project = project
+        self.project_path = path
+        self.dirty = False
+        self.setWindowModified(False)
+        self.setWindowTitle(f"Text to Speech — {path.parent.name}[*]" if path else "Text to Speech[*]")
+        if path:
+            self.settings.setValue(PROJECT_DIR_SETTING, str(path.parent.parent))
+        else:
+            directory = self.settings.value(OUTPUT_DIR_SETTING, "", str)
+            project.output_dir = Path(directory) if directory else None
+        self.output_dir_edit.setText(str(project.output_dir or ""))
+        self.queue_list.blockSignals(True)
+        self.queue_list.clear()
+        self.populate_rows()
+        self.queue_list.setCurrentItem(self.queue_list.topLevelItem(0))
+        self.queue_list.blockSignals(False)
+        self.queue_selection_changed()
+        self.progress.setRange(0, 1)
+        self.progress.setValue(0)
+        self.status_label.setText(
+            f"{len(project.jobs)} documents in {path}" if path
+            else "Add files or a directory to build a narration queue."
+        )
+
+    def save_project(self):
+        """Save the current queue or prompt for a new manifest."""
+        if self.project_path is None:
+            return self.save_project_as()
+        return self.write_project(self.project_path)
+
+    def save_project_as(self):
+        """Save a separate manifest referencing the same documents and audio."""
+        filename, _ = QFileDialog.getSaveFileName(
+            self, "Save Text to Speech Project",
+            str(self.project_path or Path(self.project_directory()) / "tts-project.json"),
+            "JSON files (*.json)",
+        )
+        if not filename:
+            return False
+        path = Path(filename)
+        return self.write_project(path if path.suffix.lower() == ".json" else path.with_suffix(".json"))
+
+    def write_project(self, path):
+        """Keep the previous manifest and mark the queue dirty if saving fails."""
+        try:
+            self.project.save(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Save project failed", str(exc))
+            return False
+        self.project_path = path
+        self.settings.setValue(PROJECT_DIR_SETTING, str(path.parent.parent))
+        self.setWindowTitle(f"Text to Speech — {path.parent.name}[*]")
+        self.dirty = False
+        self.setWindowModified(False)
+        return True
+
+    def project_changed(self):
+        """Persist edits and worker status changes for a named project."""
+        self.dirty = True
+        self.setWindowModified(True)
+        if self.project_path:
+            self.write_project(self.project_path)
+
+    def confirm_project_change(self):
+        """Protect unsaved changes before leaving the active queue."""
+        if not self.dirty:
+            return True
+        answer = QMessageBox.question(
+            self, "Unsaved queue", "Save the current queue as a project?",
+            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save,
+        )
+        return answer == QMessageBox.Discard or (answer == QMessageBox.Save and self.save_project())
+
+    def close_project(self):
+        """Return to an empty standalone queue."""
+        if self.confirm_project_change():
+            self.activate_project(TtsProject(), None)
+
+    def choose_source_files(self):
+        """Add individual documents to the queue in the chosen order."""
+        filenames, _ = QFileDialog.getOpenFileNames(
+            self, "Add Files", self.settings.value(SOURCE_DIR_SETTING, "", str),
+            "Supported files (*.txt *.md *.html *.htm);;All files (*)",
+        )
+        if filenames:
+            self.settings.setValue(SOURCE_DIR_SETTING, str(Path(filenames[0]).parent))
+            self.add_files(filenames)
+
+    def choose_directory(self):
+        """Add supported documents from a folder and its descendants."""
+        directory = QFileDialog.getExistingDirectory(
+            self, "Add Directory", self.settings.value(SOURCE_DIR_SETTING, "", str),
+        )
+        if directory:
+            self.settings.setValue(SOURCE_DIR_SETTING, directory)
+            try:
+                self.add_files(scan_directory(directory))
+            except OSError as exc:
+                QMessageBox.warning(self, "Directory scan failed", str(exc))
+
+    def add_files(self, filenames):
+        """Stage new documents with the currently displayed narration settings."""
+        model = self.current_model()
+        if not self.voice_supported(model, self.voice_combo.currentText().strip()):
+            QMessageBox.warning(self, "Choose speech settings", "Select an available model and a voice.")
             return
-        self.selected_source_files = filenames
-        self.source_file_edit.setText(self.selected_files_label())
-        self.save_source_dir(Path(filenames[0]).parent)
-        if not self.output_dir_edit.text():
-            self.output_dir_edit.setText(str(Path(filenames[0]).parent))
-            self.save_output_dir(Path(filenames[0]).parent)
-        self.update_output_file()
+        start = len(self.project.jobs)
+        try:
+            count = self.project.add_files(
+                filenames, model=model, voice=self.voice_combo.currentText().strip(),
+                response_format=self.models[model].response_format,
+                review_html=self.review_html_check.isChecked(),
+            )
+        except OSError as exc:
+            QMessageBox.warning(self, "Add files failed", str(exc))
+            return
+        if not count:
+            self.status_label.setText("No new supported documents found.")
+            return
+        self.output_dir_edit.setText(str(self.project.output_dir))
+        if not self.project_path:
+            self.settings.setValue(OUTPUT_DIR_SETTING, str(self.project.output_dir))
+        self.populate_rows()
+        self.queue_list.setCurrentItem(self.queue_list.topLevelItem(start))
+        self.status_label.setText(f"Added {count} file(s). Select a row to edit its model and voice.")
+        self.project_changed()
+
+    def populate_rows(self):
+        """Append rows for newly loaded or added documents."""
+        for index in range(self.queue_list.topLevelItemCount(), len(self.project.jobs)):
+            self.queue_list.addTopLevelItem(QTreeWidgetItem())
+            self.update_row(index)
+
+    def remove_selected(self):
+        """Remove a queue entry while retaining its source and any generated audio."""
+        index = self.queue_list.indexOfTopLevelItem(self.queue_list.currentItem())
+        if index >= 0:
+            self.queue_list.blockSignals(True)
+            self.project.jobs.pop(index)
+            self.queue_list.takeTopLevelItem(index)
+            self.queue_list.blockSignals(False)
+            self.queue_selection_changed()
+            self.project_changed()
 
     def choose_output_dir(self):
-        """Prompt for the destination MP3 directory."""
-        dirname = QFileDialog.getExistingDirectory(
-            self,
-            "Choose output directory",
-            self.output_dir_edit.text() or "",
-        )
-        if dirname:
-            self.output_dir_edit.setText(dirname)
-            self.save_output_dir(dirname)
-            self.update_output_file()
-
-    def update_output_file(self):
-        """Display the derived MP3 output path."""
-        output_dir = self.output_dir_edit.text().strip()
-        if len(self.selected_source_files) == 1 and output_dir:
-            source_file = self.selected_source_files[0]
-            self.output_file_edit.setText(str(Path(output_dir) / f"{Path(source_file).stem}.mp3"))
-        elif len(self.selected_source_files) > 1 and output_dir:
-            self.output_file_edit.setText(
-                f"{len(self.selected_source_files)} MP3 files in {output_dir}"
-            )
-
-    def selected_files_label(self):
-        """Return compact text for the selected input files field."""
-        if len(self.selected_source_files) == 1:
-            return self.selected_source_files[0]
-        return f"{len(self.selected_source_files)} files selected"
-
-    def restore_saved_paths(self):
-        """Restore remembered source and destination directories."""
-        output_dir = self.settings.value(OUTPUT_DIR_SETTING, "", str)
-        if output_dir:
-            self.output_dir_edit.setText(output_dir)
-
-    def saved_source_dir(self):
-        """Return the last remembered source directory for file browsing."""
-        return self.settings.value(SOURCE_DIR_SETTING, "", str)
-
-    def save_source_dir(self, source_dir):
-        """Remember the last source directory used by the file picker."""
-        self.settings.setValue(SOURCE_DIR_SETTING, str(source_dir))
-
-    def save_output_dir(self, output_dir):
-        """Remember the destination directory."""
-        self.settings.setValue(OUTPUT_DIR_SETTING, str(output_dir))
-
-    def save_review_html_setting(self):
-        """Remember whether extracted HTML should be reviewed before conversion."""
-        self.settings.setValue(REVIEW_HTML_SETTING, self.review_html_check.isChecked())
+        """Choose a new destination, keeping existing audio files in place."""
+        dirname = QFileDialog.getExistingDirectory(self, "Choose Output Directory", self.output_dir_edit.text())
+        if not dirname or Path(dirname) == self.project.output_dir:
+            return
+        if self.project.jobs and QMessageBox.question(
+            self, "Change output directory", "Queue all documents for the new directory? Existing MP3s stay in place.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        ) != QMessageBox.Yes:
+            return
+        directory = Path(dirname)
+        if any((directory / job.output.name).exists() for job in self.project.jobs):
+            QMessageBox.warning(self, "Output conflict", "Choose a directory without matching MP3 filenames.")
+            return
+        self.project.output_dir = directory
+        self.output_dir_edit.setText(dirname)
+        if not self.project_path:
+            self.settings.setValue(OUTPUT_DIR_SETTING, dirname)
+        for index, job in enumerate(self.project.jobs):
+            job.output = directory / job.output.name
+            job.status, job.error = "queued", ""
+            self.update_row(index)
+        self.queue_selection_changed()
+        self.project_changed()
 
     def refresh_models(self):
         """Fetch the public speech catalog without blocking the queue or the UI."""
@@ -483,7 +656,7 @@ class TextToSpeechWindow(QMainWindow):
         """Apply a valid catalog and retain the previous choices when discovery fails."""
         reply = self.sender()
         self.refresh_button.setText("Refresh Models")
-        self.refresh_button.setEnabled(True)
+        self.refresh_button.setEnabled(self.thread is None)
         try:
             if reply.error() != QNetworkReply.NetworkError.NoError:
                 raise TextToSpeechError(reply.errorString())
@@ -498,219 +671,244 @@ class TextToSpeechWindow(QMainWindow):
 
         self.refresh_button.setToolTip("")
         self.models = models
-        self.model_combo.blockSignals(True)
-        self.model_combo.clear()
-        for model, info in models.items():
-            self.model_combo.addItem(info.label, model)
         self.restore_saved_model()
-        self.model_combo.blockSignals(False)
+        for index in range(len(self.project.jobs)):
+            self.update_row(index)
+
+    def selected_job(self):
+        """Return the document being edited, if any."""
+        index = self.queue_list.indexOfTopLevelItem(self.queue_list.currentItem())
+        return self.project.jobs[index] if 0 <= index < len(self.project.jobs) else None
 
     def current_model(self):
-        """Return the selected Venice TTS model ID."""
-        return self.model_combo.currentData() or self.model_combo.currentText()
+        """Return the selected Venice model ID."""
+        return self.model_combo.currentData()
 
     def restore_saved_model(self):
-        """Restore the remembered TTS model and initialize voice choices."""
-        saved_model = self.settings.value(TTS_MODEL_SETTING, TTS_MODELS[0], str)
-        model_index = self.model_combo.findData(saved_model)
-        if model_index >= 0:
-            self.model_combo.setCurrentIndex(model_index)
-        self.update_voice_options()
+        """Restore the selected document's model even when the catalog is unavailable."""
+        job = self.selected_job()
+        selected = job.model if job else self.settings.value(TTS_MODEL_SETTING, TTS_MODELS[0], str)
+        self.model_combo.blockSignals(True)
+        self.model_combo.clear()
+        for model, info in self.models.items():
+            self.model_combo.addItem(info.label, model)
+        if job and selected not in self.models:
+            self.model_combo.addItem(f"{selected} (unavailable)", selected)
+        self.model_combo.setCurrentIndex(max(0, self.model_combo.findData(selected)))
+        self.model_combo.blockSignals(False)
+        self.update_voice_options(job.voice if job else None)
 
     def model_selection_changed(self):
-        """Persist model selection and refresh model-specific voices."""
-        self.settings.setValue(TTS_MODEL_SETTING, self.current_model())
-        self.update_voice_options()
-
-    def remember_voice(self, voice):
-        """Save the selected voice or custom voice ID for this model."""
-        if voice.strip():
-            self.settings.setValue(f"{TTS_VOICE_SETTING_PREFIX}/{self.current_model()}", voice.strip())
-
-    def update_voice_options(self):
-        """Refresh the voice choices for the selected model."""
+        """Assign the selected model and a matching voice to just the current row."""
         model = self.current_model()
-        info = self.models[model]
-        status = {True: "Yes", False: "No", None: "Unknown"}[info.uncensored]
+        if model not in self.models:
+            return
+        self.settings.setValue(TTS_MODEL_SETTING, model)
+        self.update_voice_options()
+        self.update_assignment()
+
+    def voice_supported(self, model, voice):
+        """Check a saved voice ID against the model, including older Kokoro aliases."""
+        info = self.models.get(model)
+        if not info:
+            return False
+        if model == DEFAULT_MODEL and voice not in info.voices:
+            voice = VENICE_VOICE_ALIASES.get(voice, voice)
+        return info.accepts_voice(voice)
+
+    def update_voice_options(self, voice=None):
+        """Populate the matching voices without replacing a saved custom voice ID."""
+        model = self.current_model()
+        info = self.models.get(model)
+        status = {True: "Yes", False: "No", None: "Unknown"}[info.uncensored if info else None]
         self.moderation_label.setText(f"Uncensored: {status}")
-        saved = self.settings.value(f"{TTS_VOICE_SETTING_PREFIX}/{model}", "", str)
         self.voice_combo.blockSignals(True)
         self.voice_combo.clear()
-        self.voice_combo.addItems(info.voices)
-        default = normalize_voice(default_voice_for_model(model), model)
-        if saved:
-            self.voice_combo.setCurrentText(saved)
-        elif default in info.voices:
-            self.voice_combo.setCurrentText(default)
+        self.voice_combo.setEditable(bool(info and (info.supports_custom_voice_id or info.voice_cloning)))
+        if info:
+            self.voice_combo.addItems(info.voices)
+            if voice is None:
+                default = normalize_voice(default_voice_for_model(model), model)
+                saved = self.settings.value(f"{TTS_VOICE_SETTING_PREFIX}/{model}", default, str)
+                voice = saved if info.accepts_voice(saved) else info.voices[0]
+        if voice and not self.voice_combo.isEditable() and self.voice_combo.findText(voice) < 0:
+            self.voice_combo.addItem(voice)
+        self.voice_combo.setCurrentText(voice or "")
         self.voice_combo.blockSignals(False)
 
-    def add_selected_to_queue(self):
-        """Add selected files to the conversion queue."""
-        output_dir = self.output_dir_edit.text().strip()
-        if not self.selected_source_files:
-            QMessageBox.warning(
-                self,
-                "Missing input files",
-                "Choose one or more .txt, .md, .html, or .htm files first.",
-            )
-            return
-        if not output_dir:
-            QMessageBox.warning(
-                self,
-                "Missing output directory",
-                "Choose an output directory first.",
-            )
-            return
-        self.update_output_file()
+    def remember_voice(self, voice):
+        """Keep voice preferences per model and update the selected document."""
+        info = self.models.get(self.current_model())
+        if info and self.voice_supported(self.current_model(), voice.strip()):
+            self.settings.setValue(f"{TTS_VOICE_SETTING_PREFIX}/{self.current_model()}", voice.strip())
+            self.update_assignment()
 
+    def review_changed(self, checked):
+        """Remember the HTML review preference for this document and new imports."""
+        self.settings.setValue(REVIEW_HTML_SETTING, checked)
+        self.update_assignment()
+
+    def update_assignment(self):
+        """Requeue a changed document while leaving all other assignments intact."""
+        job = self.selected_job()
         model = self.current_model()
-        voice_id = self.voice_combo.currentText()
-        review_html = self.review_html_check.isChecked()
-        for filename in self.selected_source_files:
-            source_file = Path(filename)
-            output_file = Path(output_dir) / f"{source_file.stem}.mp3"
-            queue_item = QListWidgetItem(f"Queued: {source_file.name} -> {output_file.name}")
-            self.queue_list.addItem(queue_item)
-            self.queue_items.append(
-                {
-                    "source_file": source_file,
-                    "output_dir": Path(output_dir),
-                    "model": model,
-                    "response_format": self.models[model].response_format,
-                    "voice_id": voice_id,
-                    "review_html": review_html,
-                    "output_file": output_file,
-                    "list_item": queue_item,
-                    "status": "queued",
-                }
-            )
+        if not job or model not in self.models or self.thread is not None:
+            return
+        voice = self.voice_combo.currentText().strip()
+        review = self.review_html_check.isChecked()
+        if not self.voice_supported(model, voice):
+            return
+        if (job.model, job.voice, job.review_html) == (model, voice, review):
+            return
+        job.model, job.voice, job.review_html = model, voice, review
+        job.response_format = self.models[model].response_format
+        job.status, job.error = "queued", ""
+        self.update_row(self.queue_list.indexOfTopLevelItem(self.queue_list.currentItem()))
+        self.update_playback_target()
+        self.set_processing(False)
+        self.project_changed()
 
-        self.status_label.setText(f"Added {len(self.selected_source_files)} file(s) to the queue.")
+    def update_row(self, index):
+        """Display the document's identity, settings and current conversion state."""
+        job = self.project.jobs[index]
+        row = self.queue_list.topLevelItem(index)
+        info = self.models.get(job.model)
+        status = job.status.title()
+        if not job.source.is_file():
+            status = "Missing file"
+        elif not info and job.status != "done":
+            status = "Unavailable"
+        elif info and not self.voice_supported(job.model, job.voice) and job.status != "done":
+            status = "Check voice"
+        row.setText(0, job.source.name)
+        row.setText(1, info.label if info else job.model)
+        row.setText(2, job.voice)
+        row.setText(3, status)
+        row.setToolTip(0, str(job.source))
+        row.setToolTip(1, job.model)
+        row.setToolTip(3, job.error or str(job.output))
+
+    def queue_selection_changed(self):
+        """Show the selected document's settings and its playback target."""
+        job = self.selected_job()
+        self.restore_saved_model()
+        self.review_html_check.blockSignals(True)
+        self.review_html_check.setChecked(
+            job.review_html if job else self.settings.value(REVIEW_HTML_SETTING, True, bool)
+        )
+        self.review_html_check.blockSignals(False)
+        self.update_playback_target()
+        self.set_processing(self.thread is not None)
+
+    def playable(self):
+        """Return whether a completed MP3 exists for the selected document."""
+        job = self.selected_job()
+        return bool(job and job.status == "done" and job.output.is_file())
+
+    def update_playback_target(self):
+        """Stop playback when switching away from a completed document."""
+        job = self.selected_job()
+        self.output_file_edit.setText(str(job.output) if job else "")
+        self.player.stop()
+        self.player.setSource(QUrl.fromLocalFile(str(job.output)) if self.playable() else QUrl())
+        self.update_playback_buttons(self.player.playbackState())
+
+    def start_conversion(self):
+        """Start pending documents and retry failures only on an explicit request."""
+        if self.thread is not None:
+            return
+        job = self.selected_job()
+        if job and self.voice_combo.currentText().strip() != job.voice:
+            QMessageBox.warning(self, "Invalid voice", "Choose a supported voice for the selected document.")
+            return
+        for job in self.project.jobs:
+            if job.status == "failed":
+                job.status, job.error = "queued", ""
         self.process_next_queue_item()
 
     def process_next_queue_item(self):
-        """Start the next queued item if no conversion is currently running."""
+        """Run one queued document at a time, skipping missing or unavailable inputs."""
         if self.thread is not None:
             return
-
-        next_index = self.next_queued_index()
-        if next_index is None:
-            self.current_queue_index = None
-            self.set_processing(False)
-            if self.queue_items:
-                self.status_label.setText(self.queue_summary())
+        for index, job in enumerate(self.project.jobs):
+            if job.status != "queued":
+                continue
+            if not job.source.is_file():
+                self.conversion_failed(index, "Source file is missing.")
+                continue
+            if job.model not in self.models:
+                self.conversion_failed(index, "Model unavailable. Refresh Models or select another model.")
+                continue
+            if not self.voice_supported(job.model, job.voice):
+                self.conversion_failed(index, "Select a voice supported by this model.")
+                continue
+            job.status = "running"
+            job.response_format = self.models[job.model].response_format
+            self.update_row(index)
+            self.project_changed()
+            self.progress.setRange(0, 0)
+            self.status_label.setText(f"Starting {job.source.name}…")
+            self.thread = QThread(self)
+            self.worker = TtsWorker(index, job)
+            self.worker.moveToThread(self.thread)
+            self.thread.started.connect(self.worker.run)
+            self.worker.progress_changed.connect(self.update_progress)
+            self.worker.failed.connect(self.conversion_failed)
+            self.worker.finished.connect(self.conversion_finished)
+            self.worker.failed.connect(self.thread.quit)
+            self.worker.finished.connect(self.thread.quit)
+            self.thread.finished.connect(self.worker.deleteLater)
+            self.thread.finished.connect(self.thread.deleteLater)
+            self.thread.finished.connect(self.clear_thread)
+            self.set_processing(True)
+            self.thread.start()
             return
-
-        queue_item = self.queue_items[next_index]
-        self.current_queue_index = next_index
-        self.set_processing(True)
-        self.progress.setRange(0, 0)
-        self.status_label.setText(f"Starting {queue_item['source_file'].name}...")
-        queue_item["status"] = "running"
-        queue_item["list_item"].setText(
-            f"Running: {queue_item['source_file'].name} -> {queue_item['output_file'].name}"
-        )
-
-        self.thread = QThread(self)
-        self.worker = TtsWorker(
-            next_index,
-            queue_item["source_file"],
-            queue_item["output_dir"],
-            queue_item["model"],
-            queue_item["voice_id"],
-            queue_item["review_html"],
-            queue_item["response_format"],
-        )
-        self.worker.moveToThread(self.thread)
-        self.thread.started.connect(self.worker.run)
-        self.worker.progress_changed.connect(self.update_progress)
-        self.worker.failed.connect(self.conversion_failed)
-        self.worker.finished.connect(self.conversion_finished)
-        self.worker.failed.connect(self.thread.quit)
-        self.worker.finished.connect(self.thread.quit)
-        self.thread.finished.connect(self.worker.deleteLater)
-        self.thread.finished.connect(self.thread.deleteLater)
-        self.thread.finished.connect(self.clear_thread)
-        self.thread.start()
-
-    def next_queued_index(self):
-        """Return the index of the next queued item."""
-        for index, queue_item in enumerate(self.queue_items):
-            if queue_item["status"] == "queued":
-                return index
-        return None
+        self.set_processing(False)
+        self.status_label.setText(self.queue_summary())
 
     def update_progress(self, queue_index, current, total, message):
-        """Update conversion progress."""
+        """Show conversion progress for the active document."""
         self.progress.setRange(0, total)
         self.progress.setValue(current)
-        self.status_label.setText(message)
-        queue_item = self.queue_items[queue_index]
-        queue_item["list_item"].setText(
-            f"Running: {queue_item['source_file'].name} - {message}"
-        )
+        self.status_label.setText(f"{self.project.jobs[queue_index].source.name} — {message}")
 
     def conversion_finished(self, queue_index, output_file):
-        """Record item completion and enable playback for the latest MP3."""
-        queue_item = self.queue_items[queue_index]
-        queue_item["status"] = "done"
-        queue_item["output_file"] = Path(output_file)
-        queue_item["list_item"].setText(
-            f"Done: {queue_item['source_file'].name} -> {Path(output_file).name}"
-        )
-        self.output_file = output_file
-        self.output_file_edit.setText(output_file)
-        self.player.setSource(QUrl.fromLocalFile(output_file))
+        """Record completion and make the selected output available for playback."""
+        job = self.project.jobs[queue_index]
+        job.status, job.error = "done", ""
+        self.update_row(queue_index)
+        self.project_changed()
+        if self.selected_job() is job:
+            self.update_playback_target()
         self.status_label.setText(f"Saved {output_file}")
         self.progress.setValue(self.progress.maximum())
-        self.play_button.setEnabled(True)
-        self.stop_button.setEnabled(True)
 
     def conversion_failed(self, queue_index, message):
-        """Record item failure and continue with later queue entries."""
-        queue_item = self.queue_items[queue_index]
-        queue_item["status"] = "failed"
-        queue_item["list_item"].setText(
-            f"Failed: {queue_item['source_file'].name} - {message}"
-        )
-        self.status_label.setText(f"Conversion failed for {queue_item['source_file'].name}.")
+        """Record the failure and retain the entry for a later retry."""
+        job = self.project.jobs[queue_index]
+        job.status, job.error = "failed", message
+        self.update_row(queue_index)
+        self.project_changed()
+        self.status_label.setText(f"Conversion failed for {job.source.name}.")
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
 
     def clear_thread(self):
-        """Clear finished worker references."""
+        """Release the completed worker and advance the queue."""
         self.thread = None
         self.worker = None
         self.process_next_queue_item()
 
-    def queue_selection_changed(self):
-        """Use a completed selected queue item as the playback target."""
-        selected_items = self.queue_list.selectedItems()
-        if not selected_items:
-            return
-
-        selected_item = selected_items[0]
-        for queue_item in self.queue_items:
-            if queue_item["list_item"] is selected_item and queue_item["status"] == "done":
-                output_file = str(queue_item["output_file"])
-                self.output_file = output_file
-                self.output_file_edit.setText(output_file)
-                self.player.setSource(QUrl.fromLocalFile(output_file))
-                self.update_playback_buttons(self.player.playbackState())
-                return
-
     def queue_summary(self):
         """Return a compact summary of completed queue work."""
-        done_count = sum(1 for item in self.queue_items if item["status"] == "done")
-        failed_count = sum(1 for item in self.queue_items if item["status"] == "failed")
-        if failed_count:
-            return f"Queue complete: {done_count} done, {failed_count} failed."
-        return f"Queue complete: {done_count} done."
+        done = sum(job.status == "done" for job in self.project.jobs)
+        failed = sum(job.status == "failed" for job in self.project.jobs)
+        return f"Queue complete. {done} done, {failed} failed."
 
     def play(self):
         """Play the generated MP3."""
         output_file = self.output_file_edit.text().strip()
-        if output_file and Path(output_file).is_file():
+        if self.playable() and output_file:
             self.player.setSource(QUrl.fromLocalFile(output_file))
             self.player.play()
 
@@ -724,26 +922,36 @@ class TextToSpeechWindow(QMainWindow):
 
     def update_playback_buttons(self, state):
         """Enable playback controls based on player state."""
-        has_file = bool(self.output_file_edit.text().strip())
+        has_file = self.playable()
         self.play_button.setEnabled(has_file and state != QMediaPlayer.PlayingState)
         self.pause_button.setEnabled(has_file and state == QMediaPlayer.PlayingState)
         self.stop_button.setEnabled(has_file and state != QMediaPlayer.StoppedState)
 
     def set_processing(self, processing):
-        """Update controls while the background queue is processing."""
-        self.convert_button.setEnabled(True)
-        self.browse_button.setEnabled(True)
-        self.output_button.setEnabled(True)
-        self.model_combo.setEnabled(True)
-        self.voice_combo.setEnabled(True)
-        if processing:
-            self.pause_button.setEnabled(False)
+        """Lock queue mutations while the worker holds a row index."""
+        for action in self.project_actions:
+            action.setEnabled(not processing)
+        for control in (self.browse_button, self.directory_button, self.output_button,
+                        self.model_combo, self.voice_combo):
+            control.setEnabled(not processing)
+        self.refresh_button.setEnabled(not processing and self.refresh_button.text() != "Loading…")
+        job = self.selected_job()
+        self.review_html_check.setEnabled(
+            not processing and (job is None or job.source.suffix.lower() in {".html", ".htm"})
+        )
+        self.remove_button.setEnabled(not processing and job is not None)
+        self.convert_button.setEnabled(
+            not processing and any(job.status != "done" for job in self.project.jobs)
+        )
 
     def closeEvent(self, event):
         """Keep the application open while its conversion queue is processing."""
         if self.thread is not None:
             QMessageBox.warning(self, "Conversion in progress",
                                 "Wait for the audio conversion to finish before quitting.")
+            event.ignore()
+            return
+        if not self.confirm_project_change():
             event.ignore()
             return
         self.player.stop()

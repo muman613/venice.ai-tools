@@ -142,7 +142,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Suno Music Project | [suno-ai-music-project.py](../suno-ai-music-project.py) | `suno_mcp`, `suno_music_project`, `venice_songwriting`, `tts`, `qt_theme`. |
 | Audio Post-Processing | [venice-ai-audio-post-processing.py](../venice-ai-audio-post-processing.py) | `audio_post_processing`, `audio_timeline`, `audio_timeline_gui`, `audio_post_processing_gui`, `music_video`, `qt_theme`. |
 | Classic Video Generator | [venice-ai-video-classic.py](../venice-ai-video-classic.py) | Contains its fixed-length video workflow and worker in the script. |
-| Text to Speech | [venice-ai-tts.py](../venice-ai-tts.py) | `tts` and `html_text_extractor`. |
+| Text to Speech | [venice-ai-tts.py](../venice-ai-tts.py) | `tts`, `tts_project` and `html_text_extractor`. |
 | Model Listing Helper | [list-models.py](../list-models.py) | Queries Venice models and prints metadata matching Wan 2.7. |
 
 The diagram shows the principal module relationships.
@@ -501,6 +501,8 @@ The TTS module provides reusable Venice API-key lookup and text-to-MP3 conversio
 
 Each `SpeechModel` contains a display `label`, a tuple of case-sensitive `voices`, a `response_format` and an `uncensored` status. The status is `True` for an explicit uncensored flag or trait, `False` for an explicit false flag and `None` when the catalog is silent. Privacy metadata describes data handling.
 
+`SpeechModel(label, voices, response_format="mp3", uncensored=None, supports_custom_voice_id=False, voice_cloning=False)` stores the model's voice capabilities. `accepts_voice(voice)` checks the supplied ID against the catalog, custom voice support or a `vv_` handle for a cloning model. The TTS window also resolves saved Kokoro aliases.
+
 Pass the model ID, a matching voice and the model’s `response_format` to a conversion function. The default is `"mp3"`. With `"wav"`, FFmpeg converts each response to MP3 locally before joining chunks.
 
 The optional progress callback receives `(current_chunk, total_chunks, message)`, with 1-based chunk numbers. The functions run synchronously and log request status and timing through Python logging. They assemble an output MP3 incrementally and delete temporary chunk files. An interrupted conversion can leave a partial destination. Choose a fresh temporary destination when the completed file must replace an existing recording only after success.
@@ -541,6 +543,22 @@ text_file_to_mp3(
     progress_callback=progress,
 )
 ```
+
+### Narration projects
+
+[modules/tts_project.py](../modules/tts_project.py) manages the standalone app's queue without making service calls. The manifest is a version 1 JSON object with `project_type` set to `venice-tts`. It stores `output_dir` and an ordered `files` list. Each entry records `source`, the MP3 filename in `output`, `model`, `voice`, `response_format`, `review_html`, `status` and `error`. Paths beneath the project folder are relative to the manifest. External paths are absolute.
+
+| API | Behavior |
+| --- | --- |
+| `scan_directory(directory)` | Return supported files in sorted path order, including subfolders. Skip symbolic links. |
+| `TtsProject(output_dir=None, jobs=[])` | Hold a destination directory and ordered `SpeechJob` entries. Each instance gets its own empty list by default. |
+| `TtsProject.create(parent, name)` | Create the named directory, `audio/` and `project.venice-tts-project.json`. Return the project and manifest path. |
+| `project.add_files(files, *, model, voice, response_format, review_html)` | Add distinct supported files with the given settings and reserve unique MP3 names. Return the number added. |
+| `project.save(filename)` | Atomically write the project JSON. |
+| `TtsProject.load(filename)` | Validate the JSON and return a project. Retain missing sources. Restore interrupted jobs and completed jobs with missing output as queued. |
+| `SpeechJob(source, output, model, voice, response_format, review_html, status="queued", error="")` | Store the source and output as `Path` objects with per-file settings and state. |
+
+The window saves queue changes automatically for open projects. `TtsWorker(queue_index, job)` stages each conversion in a temporary folder under the output directory and publishes the MP3 after success. Loading a project never starts the worker.
 
 ## 7. HTML text extraction
 
