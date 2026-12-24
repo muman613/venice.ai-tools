@@ -3,13 +3,15 @@
 from functools import partial
 import sys
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtWidgets import (
-    QApplication, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
+    QApplication, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
     QVBoxLayout, QWidget,
 )
 
 from modules.image_edit_gui import RequestWorker
+from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 from modules.venice_credentials import (
     COLLECTION_LABEL, CredentialError, credential_source, delete_keyring_api_key,
@@ -18,13 +20,17 @@ from modules.venice_credentials import (
 )
 
 
-class KeyringWindow(QWidget):
+class KeyringWindow(QMainWindow):
     """Save, migrate, replace and manage a Venice key without displaying its stored value."""
 
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Venice AI API Keyring")
-        self.resize(620, 230)
+        self.resize(620, 260)
+        add_quit_action(self)
+        add_full_screen_menu(self)
+        add_about_menu(self, self.windowTitle(), "Store, unlock and lock the shared Venice API key.")
+        add_theme_menu(self, QSettings("VeniceAI", "Keyring"))
         self.worker = None
         self.source = QLabel()
         self.lock_state = QLabel()
@@ -42,7 +48,9 @@ class KeyringWindow(QWidget):
         self.environment_button = QPushButton("Use Environment")
         self.refresh_button = QPushButton("Refresh Status")
 
-        layout = QVBoxLayout(self)
+        content = QWidget(self)
+        self.setCentralWidget(content)
+        layout = QVBoxLayout(content)
         details = QFormLayout()
         details.addRow("Collection", QLabel(COLLECTION_LABEL))
         details.addRow("Credential source", self.source)

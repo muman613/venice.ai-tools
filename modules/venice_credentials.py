@@ -34,7 +34,7 @@ def credential_source():
             source = credential_source_path().read_text(encoding="utf-8").strip()
         except FileNotFoundError:
             source = "environment"
-        except OSError as exc:
+        except (OSError, UnicodeError) as exc:
             raise CredentialError("Cannot read the Venice credential source preference.") from exc
     if source not in ("keyring", "environment"):
         raise CredentialError(f"Choose keyring or environment for {SOURCE_VARIABLE}.")

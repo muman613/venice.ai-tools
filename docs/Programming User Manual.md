@@ -46,6 +46,35 @@ pip install -r requirements.txt
 
 Install FFmpeg and FFprobe for video, subtitles, and audio duration probing. FFmpeg must include the libass subtitles filter for caption rendering. Demucs and faster-whisper support local stem separation and transcription, and their first use may download model weights. PySide6 provides the desktop interfaces. Requests, Pillow, Beautiful Soup and Markdown handle Venice API calls, image data and text extraction. Suno connectivity uses the MCP client, httpx2 and Pydantic.
 
+### Linux installation and packaging
+
+`install.py` provides the per-user installation and upgrade workflow.
+`default_destination()` returns a `Path` under the absolute `XDG_DATA_HOME`
+directory, or under `~/.local/share` when that variable is unset or relative.
+`main()` parses `--destination` and `--gui` and returns a process status.
+`install_gui.run_gui(destination)` starts the Tkinter interface with the given
+directory pre-filled and returns a process status when the window closes.
+Its `InstallerWindow(root, destination)` runs `install.py --destination` in
+a background subprocess, forwarding its combined output through a queue to
+the Tk event loop. Tkinter is provided by the OS `python3-tk` package on
+Ubuntu and Debian.
+
+The `build-deb.py` script stages the application sources, resources, desktop
+entries and maintainer scripts and invokes `dpkg-deb` to create the
+architecture-independent `venice-ai-tools` package. Use `--version` and
+`--output-dir` to control the archive name and destination. APT owns the
+application files under `/usr/share/venice-ai-tools` and commands in `/usr/bin`.
+The package's `postinst` calls `configure_runtime(destination)` in
+`packaging/debian/configure_runtime.py` to install `requirements.txt` in a
+versioned private environment under `/var/lib/venice-ai-tools`. The runtime
+helper shares the environment creation and atomic release publication logic
+with `install.py`. It reuses a compatible environment when the Python ABI and
+requirements remain the same and only publishes a new environment after
+dependency installation and `pip check` succeed. The system launcher holds a
+shared release lock while an application is running. The package's `postrm`
+removes the package-managed runtime when the package is uninstalled.
+See the [Linux installer user manual](linux-installer-user-manual.md).
+
 Run Python from the repository root so that `modules` is importable. Use the normal Python import statements in this manual, including when developing a separate command-line script.
 
 ### Credentials and network operations
@@ -65,6 +94,18 @@ python -m modules.suno_mcp
 Model discovery and Suno tool discovery are read-only service calls. Image generation, image descriptions, speech, songwriting and song-generation requests can consume service credits. Examples that invoke generation are identified in the text. Local media examples require the referenced input files. Keep credential files outside source control and generated project documents.
 
 ### Common conventions
+
+All desktop windows use [modules.qt_menus](../modules/qt_menus.py) for
+standard menu actions. `add_quit_action(window, file_menu=None)` returns a
+`QAction` that invokes the window's existing `close()` handler and creates a
+File menu when none is supplied. It assigns Qt's `QKeySequence.StandardKey.Quit`
+so the shortcut follows the host platform. `add_full_screen_menu(window)`
+returns an `F11` action in a View menu that switches the window between normal
+and full-screen modes. `add_about_menu(window, name, purpose)`
+returns the About action in a Help menu, displays the application's name and
+purpose, and credits Michael Uman. Project actions use their native create,
+open and save handlers, including their existing validation and unsaved-work
+checks.
 
 - Paths are usually strings or `pathlib.Path` values. Functions that use path methods directly require a `Path` object as documented.
 - Resource paths stored in modern project documents are relative to the project root when the asset is owned by the project. Global and project-local character references are resolved through their respective libraries. Legacy paths may be absolute or relative to the project document.
@@ -94,7 +135,8 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `tts` for narration. Venice chat and prompt management are implemented in the script. |
 | Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library). |
 | Image Editor | [venice-ai-image-edit.py](../venice-ai-image-edit.py) | `image_edit`, `image_edit_gui`. The executable dispatches to the CLI when arguments are supplied. |
-| Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_edit` for image decoding. Arguments select CLI mode. |
+| Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_catalog`, `image_catalog_gui`, `image_edit` for image decoding. Arguments select CLI mode. |
+| Image Browser | [venice-ai-image-browser.py](../venice-ai-image-browser.py) | `image_catalog`, `image_catalog_browser_gui`, `image_edit_gui`, `qt_theme`, `qt_window`. An optional argument opens a catalog file or directory. |
 | Character Editor | [venice-ai-character-editor.py](../venice-ai-character-editor.py) | `character_editor`, `character_editor_gui`, `video_project`, `slideshow_project`, `image_edit`, `image_edit_gui`, `qt_theme`. |
 | Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution. The script contains the video-model, quote, generation and stitching worker used by the Project Builder. |
 | Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `music_video`, `project_wizard`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
@@ -115,6 +157,9 @@ The diagram shows the principal module relationships.
 flowchart TD
     Editor["Image Editor GUI / CLI"] --> Edit["image_edit"]
     ImageText["Image to Text GUI / CLI"] --> Vision["image_to_text"]
+    ImageText --> Catalog["image_catalog"]
+    Browser["Image Browser"] --> Catalog
+    Catalog --> Vision
     Vision --> Edit
     Character["Character Editor"] --> Edit
     Character --> Slide
@@ -322,12 +367,13 @@ The Qt layer presents the reusable image session with two previews, model contro
 | Method | Behavior |
 | --- | --- |
 | `set_image(image)` | Loads an `EditImage` or clears the preview when passed `None`. Uses Qt auto-transformation for image orientation. |
+| `set_pixmap(pixmap)` | Display a decoded `QPixmap` on the GUI thread. An empty pixmap restores the placeholder. |
 | `update_preview()` | Rescales the stored source pixmap to the available widget area. |
 | `resizeEvent(event)` | Repeats the fit when the widget dimensions change. |
 
 ### ImageEditorWindow (QMainWindow)
 
-`ImageEditorWindow()` creates the model selector, API key field, preview widgets and active revision controls. Its principal state is `session` (an `EditSession` or `None`), `source_path`, `saved_revisions`, and the active `worker`. Its Qt settings namespace is `VeniceAI/ImageEditor`.
+`ImageEditorWindow(*, theme_settings=None, on_theme_change=None)` creates the model selector, API key field, preview widgets and active revision controls. Its principal state is `session` (an `EditSession` or `None`), `source_path`, `saved_revisions`, and the active `worker`. Its Qt settings namespace is `VeniceAI/ImageEditor`. An embedded editor can supply its parent application's `QSettings` and a theme-change callback to share the appearance preference.
 
 | Method | Behavior |
 | --- | --- |
@@ -373,6 +419,27 @@ app.exec()
 
 To use the full editor in an existing PySide6 application, create an `ImageEditorWindow()` after creating the `QApplication`, call `load_image(path)` if appropriate, and show the window. Retain a reference to the window for its lifetime.
 
+### Image Generator model selection
+
+In [venice-ai-image.py](../venice-ai-image.py), `extract_image_models(data, model_type="image")`
+returns a list of `ImageModelOption` objects for the requested model type.
+The `uncensored` field defaults to `False` and is true only when Venice sends
+`model_spec.uncensored` as JSON `true`. The picker prefixes those display labels
+with **[Uncensored]** and lists them first within each model type. The
+`inpaint` options also carry **[Image-to-image]** and their edit constraints.
+`selected_model()` returns the model ID for requests and saved settings.
+The **Safe mode** checkbox controls the separate `safe_mode` request field.
+
+`ImageGenerationWorker.run()` checks each returned image before saving it.
+It skips undecodable, entirely black, and fully transparent images. It reports
+partial responses, the `x-venice-is-content-violation` header when true, and
+any positive `content_policy_violation_count` in the generation response.
+The `finished` signal supplies `(paths, enhanced_prompt, warning)`, with an
+empty warning string for a complete result. If no variants are usable, the
+worker emits `failed(str)`. `ImageGenerationWindow.generation_finished(paths,
+enhanced_prompt, warning="")` shows the saved files and displays any warning.
+The completed generation log includes the warning when present.
+
 ## 5. Venice image pricing
 
 Source file [modules/venice_pricing.py](../modules/venice_pricing.py).
@@ -410,13 +477,13 @@ if price is not None:
 
 Source file [modules/tts.py](../modules/tts.py).
 
-The TTS module provides text-to-MP3 conversion and re-exports the shared Venice API-key lookup from `venice_credentials`. It uses Requests and Python's filesystem utilities. It is shared by the Story Writer and standalone Text-to-Speech application.
+The TTS module provides text-to-MP3 conversion and re-exports the shared Venice API-key lookup from `venice_credentials`. It uses Requests and Python's filesystem utilities and FFmpeg for WAV conversion. It is shared by the Story Writer and standalone Text-to-Speech application.
 
 ### Configuration
 
 - `API_BASE_URL` is the Venice v1 endpoint.
 - `DEFAULT_MODEL` is `tts-kokoro`. `ELEVENLABS_TURBO_MODEL` is `tts-elevenlabs-turbo-v2-5`.
-- `TTS_MODELS`, `TTS_MODEL_LABELS`, `VALID_VOICES`, `ELEVENLABS_TURBO_VOICES`, `VOICES_BY_MODEL` and `DEFAULT_VOICE_BY_MODEL` expose the supported model choices and known voices.
+- `TTS_MODELS`, `TTS_MODEL_LABELS`, `VALID_VOICES`, `ELEVENLABS_TURBO_VOICES`, `VOICES_BY_MODEL` and `DEFAULT_VOICE_BY_MODEL` provide the built-in choices and voices used by Story Writer and the standalone app before discovery.
 - `VENICE_VOICE_ALIASES` maps familiar Kokoro voice labels to Venice voice identifiers.
 - `DEFAULT_CHUNK_SIZE` is 1,800 characters unless overridden by `VENICE_TTS_CHUNK_SIZE`.
 - `DEFAULT_TIMEOUT_SECONDS` is 180 seconds unless overridden by `VENICE_TTS_TIMEOUT`.
@@ -428,17 +495,22 @@ The TTS module provides text-to-MP3 conversion and re-exports the shared Venice 
 | Signature | Behavior |
 | --- | --- |
 | `env_int(name, default)` | Reads a positive integer environment setting, or uses the supplied default. |
+| `parse_speech_models(payload)` | Reads the decoded `GET /models?type=tts` response. Returns a dictionary keyed by model ID for online models with voices and MP3 or WAV output. Raises `TextToSpeechError` for an unusable catalog. |
 | `get_venice_api_key(api_key=None, *, unlock=True)` | Re-export of `venice_credentials.get_venice_api_key()`. Resolves the selected source, prompting for keyring unlock if permitted. Returns `None` for missing environment credentials and raises `CredentialError` if keyring access fails. |
 | `env_file_candidates()` | Returns paths for `.env` and `venice.env` in the current directory and repository root. |
 | `read_env_file_value(env_file, key)` | Reads a shell-style key assignment, including an optional leading `export` and quotes. Expects a `Path` and returns the string value or `None`. |
 | `chunk_text(text, chunk_size=DEFAULT_CHUNK_SIZE)` | Returns a list of text chunks, preferring available paragraph, sentence or word breaks near the character limit. |
-| `synthesize_text_to_mp3(text, output_path, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, api_base_url=API_BASE_URL, timeout=DEFAULT_TIMEOUT_SECONDS)` | Sends one chunk to `POST /audio/speech` and writes the returned MP3 bytes. Returns the output `Path`. |
-| `text_file_to_mp3(text_file_path, output_path=None, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, chunk_size=DEFAULT_CHUNK_SIZE, delay_seconds=DEFAULT_DELAY_SECONDS, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None)` | Reads UTF-8 text, converts and joins chunks in order, and returns the resulting `Path`. Defaults to the source filename with an MP3 extension. |
-| `text_to_mp3(text, output_path, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, chunk_size=DEFAULT_CHUNK_SIZE, delay_seconds=DEFAULT_DELAY_SECONDS, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None, source_description="text")` | Converts in-memory text using the same chunked workflow and returns the output `Path`. |
+| `synthesize_text_to_mp3(text, output_path, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, response_format="mp3", api_base_url=API_BASE_URL, timeout=DEFAULT_TIMEOUT_SECONDS)` | Sends one chunk to `POST /audio/speech` and saves an MP3. Returns the output `Path`. |
+| `text_file_to_mp3(text_file_path, output_path=None, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, response_format="mp3", chunk_size=DEFAULT_CHUNK_SIZE, delay_seconds=DEFAULT_DELAY_SECONDS, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None)` | Reads UTF-8 text, converts and joins chunks in order, and returns the resulting `Path`. Defaults to the source filename with an MP3 extension. |
+| `text_to_mp3(text, output_path, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, response_format="mp3", chunk_size=DEFAULT_CHUNK_SIZE, delay_seconds=DEFAULT_DELAY_SECONDS, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None, source_description="text")` | Converts in-memory text using the same chunked workflow and returns the output `Path`. |
 | `model_label(model)` | Returns the display label for a known model, or the supplied model ID. |
 | `voices_for_model(model)` | Returns the tuple of known voice choices for that model. |
 | `default_voice_for_model(model)` | Returns the preferred default voice or `"default"`. |
-| `normalize_voice(voice_id, model=DEFAULT_MODEL)` | Resolves Kokoro aliases, canonical IDs and `vv` identifiers. Preserves ElevenLabs voice names. Raises `TextToSpeechError` for an unsupported Kokoro voice. |
+| `normalize_voice(voice_id, model=DEFAULT_MODEL)` | Resolves Kokoro aliases, canonical IDs and `vv` identifiers. Preserves case for other models. Raises `TextToSpeechError` for an unsupported Kokoro voice. |
+
+Each `SpeechModel` contains a display `label`, a tuple of case-sensitive `voices`, a `response_format` and an `uncensored` status. The status is `True` for an explicit uncensored flag or trait, `False` for an explicit false flag and `None` when the catalog is silent. Privacy metadata describes data handling.
+
+Pass the model ID, a matching voice and the model’s `response_format` to a conversion function. The default is `"mp3"`. With `"wav"`, FFmpeg converts each response to MP3 locally before joining chunks.
 
 The optional progress callback receives `(current_chunk, total_chunks, message)`, with 1-based chunk numbers. The functions run synchronously and log request status and timing through Python logging. They assemble an output MP3 incrementally and delete temporary chunk files. An interrupted conversion can leave a partial destination. Choose a fresh temporary destination when the completed file must replace an existing recording only after success.
 
@@ -1457,7 +1529,17 @@ print(draft["style"])
 
 Source file [modules/qt_theme.py](../modules/qt_theme.py).
 
-`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. It is shared by the Suno Music Project and Music Slideshow interfaces.
+`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 15 graphical applications use the shared palette.
+
+After creating the File menu with `modules.qt_menus.add_quit_action`, call
+`add_theme_menu(window, settings, default="dark", on_change=None)` to insert
+the Light and Dark choices before Quit and restore the saved theme from the
+app's `QSettings` object. The returned callable accepts a theme name, applies
+the palette and updates the menu's selected action and stored preference.
+The optional `on_change(theme)` callback runs after the palette changes so
+custom-styled windows, rich-text documents and plot widgets can refresh
+their colors. `theme_stylesheet(stylesheet, theme)` converts the existing dark
+stylesheet colors to their light equivalents without changing layout rules.
 
 ### Example — use the shared palette
 
@@ -1473,7 +1555,11 @@ app.setPalette(palette)
 assert palette.color(QPalette.ColorRole.Window).name() == "#202124"
 ```
 
-A desktop application can keep the theme name in `QSettings` and apply the corresponding palette during startup or when its preferences change.
+The theme preference is stored under `appearance/theme` in each app's own
+settings. The integrated character view editor shares the Character Editor's
+theme settings and updates both menus together. Audio timeline color changes
+preserve waveform data, zoom, selection and playhead position, while the NLVE
+timeline repaints with the selected palette.
 
 ### Keeping Qt windows on the active display
 
@@ -1791,7 +1877,7 @@ stem extraction, waveform workers, mixer controls, the graphic equalizer tab,
 timeline edits and `AudioPreviewPlayer`. Graphic EQ controls select the same
 mixer track, update its immutable `TrackSettings` through the normal mixer
 change handler and pass new band gains to the playing preview.
-The Project menu actions share the window's existing new, open and save handlers
+The File menu actions share the window's existing new, open and save handlers
 and their enabled states. Quit uses the window's normal close event. The Help
 menu opens the About dialog with the author credit.
 `AudioTimelineWidget(parent=None)` in
@@ -2014,8 +2100,141 @@ Import the synchronous service functions from
 [modules.image_to_text](../modules/image_to_text.py). They are usable without
 Qt. For a desktop interface, use
 `modules.image_to_text_gui.ImageToTextWindow()` with a running `QApplication`.
-`open_image(path)` loads and previews the source and resets the previous
-description. Invalid images raise an error without replacing the open image.
+`open_image(path, *, remember_source=True)` loads and previews the source, resets the previous
+description, and persists the directory in `QSettings("VeniceAI", "ImageToText")`
+under `paths/input` when `remember_source` is true. Invalid images raise an error without replacing the open
+image or its saved directory. Successful text exports persist `paths/output`
+in the same settings when working outside a project. Each value is an independent absolute directory path.
+The main preview accepts a single local PNG, JPEG, or WebP file from Qt drag and
+drop while a project is open and idle. The drop handler uses `open_image(path)`
+and a copy drop action. Project archival and source removal occur after a
+successful description.
+The desktop prompt library stores each custom prompt under `prompts/custom/`
+in the same settings, using the hexadecimal encoding of the case-folded
+UTF-8 name as its key. Each value is a map containing the display `name` and
+the full multiline `text`. Prompt names are unique regardless of case.
+The description display font is stored under `appearance/description_font`
+as a `QFont.toString()` value. The GUI restores it to the main, history, and
+directory catalog description widgets and updates them through Settings → Description Font.
+
+The optional [modules.image_to_text_project](../modules/image_to_text_project.py)
+project API uses a version 1 `project.venice-image-to-text-project.json` manifest
+in a named directory created beneath the selected parent directory. The name
+entered in the New Project dialog becomes the project name, and
+`images/` and `descriptions/` contain numbered project-named assets. New images
+use the filename `<project>-<image number>-r01.<extension>` and story exports
+use `<project>-<description number>.txt`. Existing image paths without the
+revision suffix remain valid. The manifest
+stores image numbers, original filenames, SHA-256 digests and relative paths,
+plus description numbers, image references, prompts, model IDs, token limits,
+`ImageDescription` values and exported text paths (which may be empty in older projects). The entire directory
+can be relocated without changing its links. Project writes use a lock and an
+atomic JSON update. The original image is removed only after its exact bytes,
+numbered UTF-8 story file, and description record have been saved successfully.
+
+The optional `settings` object in the version 1 manifest contains the current
+`ProjectSettings(model, max_tokens, prompt, model_name="")`. The GUI initializes
+these settings when creating a project, saves them explicitly through Save Project,
+and records the request settings after a successful description. For older
+manifests without `settings`, the last generated description supplies the values
+when available.
+
+| Project API | Behavior |
+| --- | --- |
+| `ImageToTextProject.create(directory, name=None, *, settings=None)` | Create the named project folder beneath an existing parent, immediately including the manifest and resource directories. With `name=None`, initialize the supplied existing directory. Existing projects are protected from replacement. |
+| `ImageToTextProject.load(directory)` | Load and validate the manifest and internal file references. |
+| `project.save(settings=None)` | Atomically save the `ProjectSettings` and existing history and restore missing description files. |
+| `project.restore_missing_descriptions()` | Restore missing or previously unexported story files from recorded descriptions, preserve existing text files, and return the number of files restored. The GUI invokes this on project open. |
+| `project.save_as(directory, name, *, settings=None)` | Create an independent named copy of a project with recorded images, descriptions, and text exports. Keep the record numbers and rename assets and relative links for the copy. Return the new `ImageToTextProject`. |
+| `project.record_description(source, image, result, *, prompt, model, max_tokens, model_name="")` | Archive an `EditImage` snapshot, automatically create a numbered story TXT file, record an `ImageDescription`, and update the project settings. Return `(ProjectImage, ProjectDescription, warning)` where the warning describes any retained or changed original. |
+| `project.image_path(image)` | Resolve a `ProjectImage` within the project image directory. |
+| `project.story_name(description)` | Return the numbered story name for its generated or exported description. |
+| `project.export_description(number)` | Save a generated record to a numbered UTF-8 TXT file in `descriptions/`, returning its path and preserving existing unrelated files. |
+
+`paths/project` remembers the parent directory used by the project's directory chooser.
+The GUI persists the selected model ID, display name, and completion token
+limit in `generation/model`, `generation/model_name`, and `generation/max_tokens`.
+Opening a project restores its saved instructions, model ID and token limit.
+Model refresh replaces the temporary saved-model
+entry with current catalog pricing and falls back to the default model if the
+saved model is unavailable.
+
+The [modules.image_catalog](../modules/image_catalog.py) module manages folder
+cataloging independently of project manifests. `CatalogSuggestion` is an
+immutable dataclass containing `source` (`Path`), `filename` and `description`
+(strings), `sha256` (the digest of the submitted image), and `model` (model ID).
+Constants `CATALOG_PROMPT` and `DATABASE_NAME` define the structured vision
+instruction and the default SQLite filename, respectively. `CATALOG_PROMPT`
+uses `image_to_text.DEFAULT_PROMPT` for the JSON `description` field, combining
+the standard plain-text image description instructions with the catalog's
+filename and JSON format requirements.
+
+| Directory catalog API | Behavior |
+| --- | --- |
+| `scan_directory(directory)` | Return absolute PNG, JPEG, and WebP paths from the directory and its descendants, sorted by relative path. Skip symlinks and nested Image to Text projects. Reject a scan root inside a project. |
+| `catalog_image_file(directory, image_path)` | Resolve a catalog-relative image path to a regular file. Reject absolute paths, traversal, unsupported extensions, and symlinks in the path with `ValueError`. Missing images raise `FileNotFoundError`. |
+| `read_catalog(database)` | Open an existing SQLite file or the default database in a supplied directory in read-only mode. Return `(Path, tuple[CatalogRecord, ...])` with the resolved database path and records ordered by relative path. Missing linked files retain their records. Invalid databases raise `sqlite3.Error`, invalid record fields raise `ValueError`, and missing database paths raise `OSError`. |
+| `CatalogRecord.image_file(directory)` | Resolve the record's existing image in the catalog tree with `catalog_image_file`. |
+| `suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS, additional_instructions="")` | Load one supported image and send `CATALOG_PROMPT` through `describe_image`. Append `additional_instructions` after the built-in prompt when it contains text. Parse the JSON filename and description, sanitize the proposed name, preserve its extension, and return a `CatalogSuggestion`. Reject incomplete or invalid responses with `ImageToTextError`. |
+| `unique_suggestion(suggestion, occupied)` | Return a new `CatalogSuggestion` with a numbered filename suffix if its proposed name conflicts with the iterable of occupied filenames. |
+| `apply_catalog(directory, suggestions)` | Validate approved suggestions, check the submitted image digests and filename collisions, rename files exclusively, and commit the SQLite records. Return the database `Path`. Roll back changes on errors. |
+
+The catalog database is `image-descriptions.sqlite3` with the table
+`image_descriptions(image_path TEXT PRIMARY KEY, original_name TEXT,
+description TEXT, model TEXT, sha256 TEXT, updated_at TEXT)`. `image_path` is
+the current path relative to the database directory, using forward slashes
+for subfolders. Existing single-filename records work as before. Renames and
+filename collision checks operate within each image's own folder. Applying a new
+suggestion to a cataloged file replaces its old path and description record.
+SQLite writers use an immediate transaction. Exclusive renames use Linux
+`renameat2` with `RENAME_NOREPLACE`, Windows `os.rename`, or exclusive hard-link
+creation followed by removal of the old filename where needed.
+The `ImageCatalogWidget` in `modules.image_catalog_gui` starts directory
+discovery recursively in a worker with `scan(directory)` and populates the resulting
+sorted queue in batches on the GUI thread. Its `busy` property remains true
+until discovery and queue population both complete. Before running sequential
+vision requests in a Qt worker, the widget snapshots the model, key, token
+limit, **Additional instructions**, and included unfinished images. Queued signals update
+the current analysis status and each completed row on the GUI thread. A GUI timer
+updates elapsed time and the ready and failed counts while a request is pending.
+The table remains selectable during generation, and inclusion and suggestion editing
+become available once the worker finishes or stops. The review panel displays
+the submitted image's SHA-256 digest as a read-only, copyable fingerprint that
+persists across edits and renames.
+The row context menu opens the current on-disk path using `QDesktopServices.openUrl`.
+When idle, it can also move a selected image into the system Trash using
+`QFile.moveToTrash` in a worker. The widget removes the queue row only after a
+successful move and emits `trashed(Path)` with the original on-disk path. The
+main window marks a matching open image as being in the Trash. Saved catalog
+descriptions are preserved for potential file restoration.
+It remembers its scan directory in `paths/catalog` and holds
+unapplied review rows in memory.
+
+`CatalogRecord` is an immutable dataclass with the six string fields
+`image_path`, `original_name`, `description`, `model`, `sha256`, and `updated_at`.
+The [Image Browser](venice-ai-image-browser-user-manual.md) uses these records
+without changing the database or sending requests to Venice.
+
+```python
+from modules.image_catalog import read_catalog
+
+database, records = read_catalog("photos")
+for record in records:
+    print(record.image_path, record.description)
+```
+
+`modules.image_catalog_browser_gui.ImageCatalogBrowserWindow()` creates the
+standalone window. `open_catalog(path)` starts a background read of a database
+file or folder and preserves the previous catalog on failure. The window
+stores the current `database` and `records`, and remembers the chooser directory
+in `VeniceAI/ImageCatalogBrowser` under `paths/catalog_directory`. Its initial
+chooser location falls back to `VeniceAI/ImageToText` under `paths/catalog`.
+A Qt proxy model filters the current paths, original filenames and descriptions.
+A separate worker decodes the selected image with EXIF orientation and a maximum preview
+dimension of 1920 pixels. Rapid selection changes retain only the latest
+pending preview. `closeEvent(event)` defers closing until active reads finish.
+`main(argv=None)` accepts an optional catalog path, starts the Qt application,
+and returns its exit status.
 
 | API | Behavior |
 | --- | --- |

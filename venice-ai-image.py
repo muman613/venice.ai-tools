@@ -2,6 +2,7 @@
 """PySide6 GUI for Venice AI image generation models."""
 
 import base64
+from io import BytesIO
 import json
 import subprocess
 import struct
@@ -11,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from PIL import Image
 import requests
 from PySide6.QtCore import QIODevice, QObject, QSaveFile, QSettings, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QImageReader, QPixmap
@@ -45,6 +47,8 @@ from modules.tts import get_venice_api_key
 from modules.qt_credentials import api_key_field
 from modules.venice_credentials import has_venice_credentials, require_venice_api_key
 from modules.qt_window import fit_window_to_available_screen
+from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_pricing import image_unit_price, model_pricing
 from modules.video_project import Character, load_characters
 
@@ -92,6 +96,7 @@ class ImageModelOption:
     label: str
     pricing: object = None
     edit_constraints: dict | None = None
+    uncensored: bool = False
 
     @property
     def max_input_images(self):
@@ -175,7 +180,7 @@ def model_display_name(model):
 
 
 def extract_image_models(data, model_type="image"):
-    """Extract image model options, including constraints for edit models."""
+    """Label models explicitly marked uncensored by Venice and retain edit constraints."""
     options = []
     for model in normalize_model_list(data):
         if not isinstance(model, dict):
@@ -189,14 +194,19 @@ def extract_image_models(data, model_type="image"):
 
         display_name = model_display_name(model)
         label = model_id if not display_name else f"{display_name} ({model_id})"
+        spec = model.get("model_spec")
+        if not isinstance(spec, dict):
+            spec = {}
+        uncensored = spec.get("uncensored") is True
+        if uncensored:
+            label = f"[Uncensored] {label}"
         constraints = None
         if model_type == "inpaint":
-            spec = model.get("model_spec") or {}
             constraints = spec.get("constraints") or {}
             label = f"{label} [Image-to-image]"
-        options.append(ImageModelOption(model_id, label, model_pricing(model), constraints))
+        options.append(ImageModelOption(model_id, label, model_pricing(model), constraints, uncensored))
 
-    options.sort(key=lambda option: option.label.lower())
+    options.sort(key=lambda option: (not option.uncensored, option.label.casefold()))
     return options
 
 
@@ -220,6 +230,19 @@ def decode_image_data(value):
             raise ValueError("Image response contained an invalid data URL.")
 
     return base64.b64decode(image_data, validate=True)
+
+
+def _validate_image(image_bytes):
+    # A successful HTTP response can contain a valid PNG of a black rectangle.
+    # Check the actual pixels, including transparency, before writing a file.
+    with Image.open(BytesIO(image_bytes)) as image:
+        if image.format.lower() not in FORMAT_EXTENSIONS:
+            raise ValueError("unsupported image format")
+        red, green, blue, alpha = image.convert("RGBA").getextrema()
+    if alpha[1] == 0:
+        raise ValueError("fully transparent image")
+    if max(red[1], green[1], blue[1]) == 0:
+        raise ValueError("entirely black image")
 
 
 def png_chunk(chunk_type, payload):
@@ -422,6 +445,8 @@ def append_generation_log(output_dir, entry):
 
     if entry.get("enhanced_prompt"):
         lines.append(f"Enhanced prompt: {entry['enhanced_prompt']}")
+    if entry.get("warning"):
+        lines.append(f"Warning: {entry['warning']}")
 
     lines.extend(
         (
@@ -503,7 +528,7 @@ class MetadataWorker(QObject):
 class ImageGenerationWorker(QObject):
     """Generate images without blocking the GUI."""
 
-    finished = Signal(object, str)
+    finished = Signal(object, str, str)
     failed = Signal(str)
 
     def __init__(
@@ -520,8 +545,46 @@ class ImageGenerationWorker(QObject):
         self.reference_paths = reference_paths
         self.endpoint = endpoint
 
+    def _response_images(self, response):
+        warnings = []
+        violation = response.headers.get("x-venice-is-content-violation", "").strip().lower()
+        if violation in {"true", "1"}:
+            warnings.append("Venice flagged a content policy violation in this response.")
+        if self.reference_paths:
+            content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            if content_type != f"image/{self.output_format}":
+                raise RuntimeError(f"Unexpected image edit response type: {content_type or 'missing'}")
+            images = [response.content]
+            requested = 1
+        else:
+            result = response.json()
+            if not isinstance(result, dict):
+                raise ValueError("Venice returned an invalid image generation response.")
+            images = result.get("images", [])
+            if not isinstance(images, list):
+                raise ValueError("Venice returned an invalid image list.")
+            requested = self.payload.get("variants", 1)
+            omitted = result.get("content_policy_violation_count")
+            if type(omitted) is int and omitted > 0:
+                warnings.append(f"The model provider rejected {omitted} variant(s) under its content policy.")
+            if len(images) < requested:
+                warnings.append(f"Venice returned {len(images)} of {requested} requested images.")
+
+        usable = []
+        for index, value in enumerate(images, start=1):
+            try:
+                data = value if self.reference_paths else decode_image_data(value)
+                _validate_image(data)
+            except (OSError, ValueError, Image.DecompressionBombError) as exc:
+                warnings.append(f"Variant {index} skipped: {exc}.")
+                continue
+            usable.append((index, data))
+        if not usable:
+            raise RuntimeError("No usable images returned. " + " ".join(warnings))
+        return usable, " ".join(warnings)
+
     def run(self):
-        """Call Venice image generation and save returned image variants."""
+        """Save usable variants and signal their paths, enhanced prompt, and any warnings."""
         try:
             payload = dict(self.payload)
             if self.reference_paths:
@@ -553,23 +616,13 @@ class ImageGenerationWorker(QObject):
                     response_diagnostic(response),
                 )
 
-            if self.reference_paths:
-                content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
-                if content_type != f"image/{self.output_format}" or not response.content:
-                    raise RuntimeError(f"Unexpected image edit response type: {content_type or 'missing'}")
-                images = [response.content]
-            else:
-                images = response.json().get("images")
-                if not isinstance(images, list) or not images:
-                    raise RuntimeError("The image generation response did not include any images.")
-                images = [decode_image_data(image) for image in images]
-
+            images, warning = self._response_images(response)
             self.output_dir.mkdir(parents=True, exist_ok=True)
             extension = FORMAT_EXTENSIONS.get(self.output_format, self.output_format)
             paths = []
             timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-            for index, image_bytes in enumerate(images, start=1):
-                suffix = f"-{index}" if len(images) > 1 else ""
+            for index, image_bytes in images:
+                suffix = f"-{index}" if self.payload.get("variants", 1) > 1 or len(images) > 1 or index > 1 else ""
                 output_path = self.output_dir / f"{self.filename_prefix}-{timestamp}{suffix}.{extension}"
                 if extension == "png" and self.description:
                     image_bytes = add_png_description(image_bytes, self.description)
@@ -577,7 +630,7 @@ class ImageGenerationWorker(QObject):
                 paths.append(str(output_path))
 
             enhanced_prompt = response.headers.get("x-venice-enhanced-prompt", "")
-            self.finished.emit(paths, enhanced_prompt)
+            self.finished.emit(paths, enhanced_prompt, warning)
         except (OSError, requests.RequestException, RuntimeError, ValueError) as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
@@ -608,7 +661,6 @@ class ImageGenerationWindow(QMainWindow):
         self.model_combo.addItem(DEFAULT_MODEL, ImageModelOption(DEFAULT_MODEL, DEFAULT_MODEL))
         self.model_combo.currentIndexChanged.connect(self.update_cost_estimate)
         self.model_combo.editTextChanged.connect(self.update_cost_estimate)
-        self.model_combo.currentTextChanged.connect(self.model_combo.setToolTip)
 
         self.refresh_button = QPushButton("Refresh")
         self.refresh_button.clicked.connect(self.refresh_metadata)
@@ -686,6 +738,8 @@ class ImageGenerationWindow(QMainWindow):
         self.seed_spin.setValue(0)
 
         self.safe_mode_check = QCheckBox("Safe mode")
+        self.safe_mode_check.setToolTip("Request blurring of images classified as adult content. "
+                                        "The model's uncensored designation comes from Venice's model list.")
         self.safe_mode_check.setChecked(False)
         self.hide_watermark_check = QCheckBox("Hide watermark")
         self.enhance_prompt_check = QCheckBox("Enhance prompt")
@@ -756,7 +810,7 @@ class ImageGenerationWindow(QMainWindow):
         self.output_list.itemDoubleClicked.connect(self.open_output_item)
 
         self.build_layout()
-        self.apply_style()
+        add_theme_menu(self, self.settings, on_change=self.apply_style)
         self.restore_settings()
         fit_window_to_available_screen(
             self,
@@ -774,16 +828,23 @@ class ImageGenerationWindow(QMainWindow):
 
     def build_menu(self):
         """Create project and prompt file actions."""
-        project_menu = self.menuBar().addMenu("Project")
-        for label, callback in (
-            ("Open Project…", self.open_project),
-            ("Save Project", self.save_project),
-            ("Save Project As…", self.save_project_as),
-            ("Close Project", self.close_project),
+        project_menu = self.menuBar().addMenu("&File")
+        self.project_actions = []
+        for label, callback, shortcut in (
+            ("New Project…", self.new_project, "Ctrl+N"),
+            ("Open Project…", self.open_project, "Ctrl+O"),
+            ("Save Project", self.save_project, "Ctrl+S"),
+            ("Save Project As…", self.save_project_as, "Ctrl+Shift+S"),
+            ("Close Project", self.close_project, None),
         ):
             action = QAction(label, self)
             action.triggered.connect(callback)
+            if shortcut:
+                action.setShortcut(shortcut)
             project_menu.addAction(action)
+            self.project_actions.append(action)
+        add_quit_action(self, project_menu)
+        add_full_screen_menu(self)
 
         prompt_menu = self.menuBar().addMenu("Prompt")
 
@@ -798,6 +859,8 @@ class ImageGenerationWindow(QMainWindow):
         load_action = QAction("Load Prompt...", self)
         load_action.triggered.connect(self.load_prompt)
         prompt_menu.addAction(load_action)
+        add_about_menu(self, "Venice AI Image Generator",
+                       "Generate images with Venice models and organize outputs into image projects.")
 
     def build_layout(self):
         """Assemble the form and preview area."""
@@ -973,9 +1036,9 @@ class ImageGenerationWindow(QMainWindow):
         widget.setLayout(layout)
         return widget
 
-    def apply_style(self):
-        """Apply dark GUI styling."""
-        self.setStyleSheet(
+    def apply_style(self, theme="dark"):
+        """Apply the selected GUI style."""
+        self.setStyleSheet(theme_stylesheet(
             """
             QMainWindow,
             QWidget {
@@ -994,7 +1057,7 @@ class ImageGenerationWindow(QMainWindow):
                 border-radius: 4px;
                 color: #f1f3f4;
                 padding: 6px;
-                selection-background-color: #2f80ed;
+                selection-background-color: #2f80ed; selection-color: palette(highlighted-text);
             }
 
             QLineEdit:read-only {
@@ -1020,6 +1083,7 @@ class ImageGenerationWindow(QMainWindow):
 
             QMenu::item:selected {
                 background: #2f80ed;
+                color: palette(highlighted-text);
             }
 
             QPushButton {
@@ -1080,8 +1144,8 @@ class ImageGenerationWindow(QMainWindow):
             QScrollArea {
                 border: none;
             }
-            """
-        )
+            """, theme
+        ))
 
     def refresh_metadata(self):
         """Load current image models and style presets."""
@@ -1200,6 +1264,18 @@ class ImageGenerationWindow(QMainWindow):
             return
         self.activate_project(path, output)
 
+    def new_project(self):
+        """Create a new image project using the current output directory and prefix."""
+        filename, _ = QFileDialog.getSaveFileName(
+            self, "New image project", "image-project.json", "Image projects (*.json)",
+        )
+        if not filename or not self.confirm_project_change():
+            return False
+        path = Path(filename)
+        path = path if path.suffix else path.with_suffix(".json")
+        directory, prefix = self.project_output()
+        return self.write_project(path, output=(directory or str(path.parent.resolve()), prefix))
+
     def activate_project(self, path, output):
         """Apply project output settings and remember the standalone defaults."""
         if self.project_path is None:
@@ -1228,9 +1304,9 @@ class ImageGenerationWindow(QMainWindow):
         path = Path(filename)
         return self.write_project(path if path.suffix else path.with_suffix(".json"))
 
-    def write_project(self, path):
+    def write_project(self, path, *, output=None):
         """Atomically write project settings and activate the saved file."""
-        directory, prefix = self.project_output()
+        directory, prefix = self.project_output() if output is None else output
         if not directory or "/" in prefix or chr(92) in prefix:
             QMessageBox.warning(self, "Invalid project settings", "Choose a directory and enter a filename prefix without path separators.")
             return False
@@ -1465,6 +1541,9 @@ class ImageGenerationWindow(QMainWindow):
             return
 
         option = self.selected_model_option()
+        support = ("Venice marks this model as uncensored." if option.uncensored
+                   else "Venice has not marked this model as uncensored.")
+        self.model_combo.setToolTip(f"{option.label}\n{support}")
         editing = option.edit_constraints is not None
         self.reference_group.setVisible(editing)
         self.reference_hint.setText(f"Up to {option.max_input_images} images. The first image is the base image.")
@@ -1627,8 +1706,8 @@ class ImageGenerationWindow(QMainWindow):
         self.generation_thread.finished.connect(self.clear_generation_worker)
         self.generation_thread.start()
 
-    def generation_finished(self, paths, enhanced_prompt):
-        """Handle successful image generation."""
+    def generation_finished(self, paths, enhanced_prompt, warning=""):
+        """Display saved images and report any incomplete or flagged response."""
         new_paths = list(paths)
         self.generated_paths.extend(new_paths)
 
@@ -1647,6 +1726,7 @@ class ImageGenerationWindow(QMainWindow):
             try:
                 entry = dict(self.active_generation_log)
                 entry["enhanced_prompt"] = enhanced_prompt
+                entry["warning"] = warning
                 entry["generated_files"] = new_paths
                 log_path = append_generation_log(entry["output_dir"], entry)
             except OSError as exc:
@@ -1657,7 +1737,7 @@ class ImageGenerationWindow(QMainWindow):
         self.open_output_button.setEnabled(bool(self.output_list.currentItem()))
         self.set_generating(False)
 
-        message = f"Saved {len(new_paths)} image file(s)."
+        message = f"Saved {len(new_paths)} image file(s)" + (" with warnings." if warning else ".")
         if log_path:
             message += f" Log: {log_path}"
         if enhanced_prompt:
@@ -1665,6 +1745,8 @@ class ImageGenerationWindow(QMainWindow):
         if log_error:
             message += " Log write failed."
         self.status_label.setText(message)
+        if warning:
+            QMessageBox.warning(self, "Image generation warning", f"Saved {len(new_paths)} image(s).\n\n{warning}")
         if log_error:
             QMessageBox.warning(self, "Log write failed", log_error)
 
@@ -1843,6 +1925,8 @@ class ImageGenerationWindow(QMainWindow):
 
     def set_generating(self, generating):
         """Enable or disable controls while generation is running."""
+        for action in self.project_actions:
+            action.setEnabled(not generating)
         self.generate_button.setEnabled(not generating)
         self.refresh_button.setEnabled(not generating and self.metadata_thread is None)
         self.open_output_button.setEnabled(False if generating else bool(self.output_list.currentItem()))

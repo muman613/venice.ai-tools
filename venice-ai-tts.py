@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Qt GUI for queueing text files for Venice AI speech MP3 conversion."""
 
+import json
 import logging
 import os
 import shlex
@@ -9,7 +10,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSettings, QThread, QUrl, Signal
+from PySide6.QtCore import QObject, QSettings, QThread, QTimer, QUrl, Signal
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QApplication,
@@ -34,9 +36,15 @@ from markdown import markdown
 
 from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules.qt_window import fit_window_to_available_screen
+from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_credentials import CredentialError
 from modules.tts import (
+    API_BASE_URL,
     TTS_MODELS,
+    SpeechModel,
+    normalize_voice,
+    parse_speech_models,
     TextToSpeechError,
     default_voice_for_model,
     model_label,
@@ -51,8 +59,22 @@ SOURCE_DIR_SETTING = "paths/source_dir"
 OUTPUT_DIR_SETTING = "paths/output_dir"
 REVIEW_HTML_SETTING = "html/review_extracted_text"
 TTS_MODEL_SETTING = "tts/model"
-LOG_FILE = Path(__file__).with_name("venice-ai-tts.log")
+TTS_VOICE_SETTING_PREFIX = "tts/voice"
 LOGGER = logging.getLogger(__name__)
+
+
+def _log_file():
+    """Use the existing local log or a private state directory for system installations."""
+    local = Path(__file__).with_name("venice-ai-tts.log")
+    if os.access(local if local.exists() else local.parent, os.W_OK):
+        return local
+    state = Path(os.environ.get("XDG_STATE_HOME", ""))
+    if not state.is_absolute():
+        state = Path.home() / ".local/state"
+    return state / "venice-ai-tools" / local.name
+
+
+LOG_FILE = _log_file()
 
 
 class TtsWorker(QObject):
@@ -62,7 +84,7 @@ class TtsWorker(QObject):
     failed = Signal(int, str)
     finished = Signal(int, str)
 
-    def __init__(self, queue_index, source_file, output_dir, model, voice_id, review_html):
+    def __init__(self, queue_index, source_file, output_dir, model, voice_id, review_html, response_format):
         super().__init__()
         self.queue_index = queue_index
         self.source_file = Path(source_file)
@@ -70,6 +92,7 @@ class TtsWorker(QObject):
         self.model = model
         self.voice_id = voice_id
         self.review_html = review_html
+        self.response_format = response_format
 
     def run(self):
         """Convert the selected file and report completion."""
@@ -87,6 +110,7 @@ class TtsWorker(QObject):
                 output_file,
                 self.voice_id,
                 model=self.model,
+                response_format=self.response_format,
                 progress_callback=self.emit_progress,
             )
         except (OSError, TextToSpeechError, CredentialError) as exc:
@@ -186,7 +210,13 @@ class TextToSpeechWindow(QMainWindow):
 
         self.setWindowTitle("Text to Speech")
         self.resize(820, 440)
-        self.apply_style()
+        file_menu = self.menuBar().addMenu("&File")
+        file_menu.addAction("Choose Input Files…", self.choose_source_files, "Ctrl+O")
+        add_quit_action(self, file_menu)
+        add_full_screen_menu(self)
+        add_about_menu(self, "Venice AI Text to Speech",
+                       "Convert text and HTML documents to narrated MP3 audio with Venice speech models.")
+        add_theme_menu(self, self.settings, on_change=self.apply_style)
 
         self.source_file_edit = QLineEdit()
         self.source_file_edit.setReadOnly(True)
@@ -196,12 +226,25 @@ class TextToSpeechWindow(QMainWindow):
         self.output_file_edit.setReadOnly(True)
 
         self.model_combo = QComboBox()
-        for model in TTS_MODELS:
-            self.model_combo.addItem(model_label(model), model)
+        self.model_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.model_combo.setMinimumContentsLength(22)
+        self.models = {
+            model: SpeechModel(model_label(model), voices_for_model(model))
+            for model in TTS_MODELS
+        }
+        for model, info in self.models.items():
+            self.model_combo.addItem(info.label, model)
+        self.network = QNetworkAccessManager(self)
+        self.refresh_button = QPushButton("Refresh Models")
+        self.refresh_button.clicked.connect(self.refresh_models)
+        self.moderation_label = QLabel()
+        self.moderation_label.setMinimumWidth(145)
+        self.moderation_label.setToolTip("Venice must explicitly report uncensored status for this model.")
         self.model_combo.currentIndexChanged.connect(self.model_selection_changed)
 
         self.voice_combo = QComboBox()
         self.voice_combo.setEditable(True)
+        self.voice_combo.currentTextChanged.connect(self.remember_voice)
 
         self.review_html_check = QCheckBox("Review extracted HTML text")
         self.review_html_check.setChecked(
@@ -247,7 +290,7 @@ class TextToSpeechWindow(QMainWindow):
         form.addRow("Input files", self.row(self.source_file_edit, self.browse_button))
         form.addRow("Output directory", self.row(self.output_dir_edit, self.output_button))
         form.addRow("Output MP3", self.output_file_edit)
-        form.addRow("Model", self.model_combo)
+        form.addRow("Model", self.row(self.model_combo, self.moderation_label, self.refresh_button))
         form.addRow("Voice", self.voice_combo)
         form.addRow("", self.review_html_check)
 
@@ -270,11 +313,12 @@ class TextToSpeechWindow(QMainWindow):
         self.setCentralWidget(central)
         self.restore_saved_paths()
         self.restore_saved_model()
+        QTimer.singleShot(0, self, self.refresh_models)
         fit_window_to_available_screen(self, center=True)
 
-    def apply_style(self):
-        """Apply dark GUI styling."""
-        self.setStyleSheet(
+    def apply_style(self, theme="dark"):
+        """Apply the selected GUI style."""
+        self.setStyleSheet(theme_stylesheet(
             """
             QMainWindow,
             QWidget {
@@ -291,7 +335,7 @@ class TextToSpeechWindow(QMainWindow):
                 border-radius: 4px;
                 color: #f1f3f4;
                 padding: 7px;
-                selection-background-color: #2f80ed;
+                selection-background-color: #2f80ed; selection-color: palette(highlighted-text);
             }
 
             QListWidget {
@@ -341,8 +385,8 @@ class TextToSpeechWindow(QMainWindow):
                 background: #2f80ed;
                 border-radius: 3px;
             }
-            """
-        )
+            """, theme
+        ))
 
     @staticmethod
     def row(*widgets):
@@ -427,6 +471,41 @@ class TextToSpeechWindow(QMainWindow):
         """Remember whether extracted HTML should be reviewed before conversion."""
         self.settings.setValue(REVIEW_HTML_SETTING, self.review_html_check.isChecked())
 
+    def refresh_models(self):
+        """Fetch the public speech catalog without blocking the queue or the UI."""
+        self.refresh_button.setEnabled(False)
+        self.refresh_button.setText("Loading…")
+        request = QNetworkRequest(QUrl(f"{API_BASE_URL}/models?type=tts"))
+        request.setTransferTimeout(10000)
+        reply = self.network.get(request)
+        reply.finished.connect(self.models_loaded)
+
+    def models_loaded(self):
+        """Apply a valid catalog and retain the previous choices when discovery fails."""
+        reply = self.sender()
+        self.refresh_button.setText("Refresh Models")
+        self.refresh_button.setEnabled(True)
+        try:
+            if reply.error() != QNetworkReply.NetworkError.NoError:
+                raise TextToSpeechError(reply.errorString())
+            models = parse_speech_models(json.loads(bytes(reply.readAll())))
+        except (ValueError, TextToSpeechError) as exc:
+            LOGGER.warning("Speech model discovery failed: %s", exc)
+            self.refresh_button.setText("Retry Models")
+            self.refresh_button.setToolTip("Catalog unavailable. Using the previous model list.")
+            return
+        finally:
+            reply.deleteLater()
+
+        self.refresh_button.setToolTip("")
+        self.models = models
+        self.model_combo.blockSignals(True)
+        self.model_combo.clear()
+        for model, info in models.items():
+            self.model_combo.addItem(info.label, model)
+        self.restore_saved_model()
+        self.model_combo.blockSignals(False)
+
     def current_model(self):
         """Return the selected Venice TTS model ID."""
         return self.model_combo.currentData() or self.model_combo.currentText()
@@ -444,18 +523,26 @@ class TextToSpeechWindow(QMainWindow):
         self.settings.setValue(TTS_MODEL_SETTING, self.current_model())
         self.update_voice_options()
 
+    def remember_voice(self, voice):
+        """Save the selected voice or custom voice ID for this model."""
+        if voice.strip():
+            self.settings.setValue(f"{TTS_VOICE_SETTING_PREFIX}/{self.current_model()}", voice.strip())
+
     def update_voice_options(self):
         """Refresh the voice choices for the selected model."""
         model = self.current_model()
-        current_voice = self.voice_combo.currentText().strip()
+        info = self.models[model]
+        status = {True: "Yes", False: "No", None: "Unknown"}[info.uncensored]
+        self.moderation_label.setText(f"Uncensored: {status}")
+        saved = self.settings.value(f"{TTS_VOICE_SETTING_PREFIX}/{model}", "", str)
         self.voice_combo.blockSignals(True)
         self.voice_combo.clear()
-        self.voice_combo.addItems(voices_for_model(model))
-        voice_index = self.voice_combo.findText(current_voice)
-        if voice_index >= 0:
-            self.voice_combo.setCurrentIndex(voice_index)
-        else:
-            self.voice_combo.setCurrentText(default_voice_for_model(model))
+        self.voice_combo.addItems(info.voices)
+        default = normalize_voice(default_voice_for_model(model), model)
+        if saved:
+            self.voice_combo.setCurrentText(saved)
+        elif default in info.voices:
+            self.voice_combo.setCurrentText(default)
         self.voice_combo.blockSignals(False)
 
     def add_selected_to_queue(self):
@@ -490,6 +577,7 @@ class TextToSpeechWindow(QMainWindow):
                     "source_file": source_file,
                     "output_dir": Path(output_dir),
                     "model": model,
+                    "response_format": self.models[model].response_format,
                     "voice_id": voice_id,
                     "review_html": review_html,
                     "output_file": output_file,
@@ -532,6 +620,7 @@ class TextToSpeechWindow(QMainWindow):
             queue_item["model"],
             queue_item["voice_id"],
             queue_item["review_html"],
+            queue_item["response_format"],
         )
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
@@ -651,9 +740,20 @@ class TextToSpeechWindow(QMainWindow):
         if processing:
             self.pause_button.setEnabled(False)
 
+    def closeEvent(self, event):
+        """Keep the application open while its conversion queue is processing."""
+        if self.thread is not None:
+            QMessageBox.warning(self, "Conversion in progress",
+                                "Wait for the audio conversion to finish before quitting.")
+            event.ignore()
+            return
+        self.player.stop()
+        super().closeEvent(event)
+
 
 def configure_logging():
     """Write TTS diagnostics to a local log file and stderr."""
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
