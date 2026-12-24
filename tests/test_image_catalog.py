@@ -82,6 +82,8 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(suggestion.sha256, hashlib.sha256(self.first.read_bytes()).hexdigest())
         self.assertEqual(describe.call_args.args[0].data, self.first.read_bytes())
         self.assertEqual(describe.call_args.args[1], image_catalog.CATALOG_PROMPT)
+        self.assertIn(f'For the "description" field, use the following instructions: {image_to_text.DEFAULT_PROMPT}',
+                      describe.call_args.args[1])
         self.assertEqual(describe.call_args.kwargs, {"model": "vision", "api_key": "offline", "max_tokens": 512})
         self.assertFalse(self.database.exists())
         self.assertTrue(self.first.exists())

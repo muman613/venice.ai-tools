@@ -13,7 +13,7 @@ import sys
 
 from modules.image_edit import IMAGE_FORMATS, MAX_IMAGE_BYTES
 from modules.image_to_text import (
-    DEFAULT_MAX_TOKENS, DEFAULT_MODEL, ImageToTextError, describe_image, load_image,
+    DEFAULT_MAX_TOKENS, DEFAULT_MODEL, DEFAULT_PROMPT, ImageToTextError, describe_image, load_image,
 )
 from modules.image_to_text_project import PROJECT_FILE
 
@@ -22,9 +22,9 @@ DATABASE_NAME = "image-descriptions.sqlite3"
 CATALOG_PROMPT = (
     'Describe the visible contents of this image and suggest a short, descriptive filename. '
     'Return only a JSON object with two string fields: "filename" (a lowercase, '
-    'hyphen-separated filename stem without a directory or extension) and "description" '
-    '(a factual description of the subjects, setting, composition, lighting and readable text). '
-    'Use only what is visible. Do not include Markdown or additional keys.'
+    'hyphen-separated filename stem without a directory or extension) and "description". '
+    f'For the "description" field, use the following instructions: {DEFAULT_PROMPT} '
+    'Return only the JSON object. Do not include Markdown or additional keys.'
 )
 
 

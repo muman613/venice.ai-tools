@@ -159,7 +159,9 @@ the estimate is unavailable. Requests can still run with the selected model.
    a status update as images are added.
 2. Select a **Vision model** and **Max tokens** above the tabs. Check the images
    to include and click **Generate Suggestions**. The app sends a separate
-   Venice request for each included unfinished image. The queue displays the
+   Venice request for each included unfinished image. The description follows
+   the default image prompt, covering the main subjects, setting, composition,
+   lighting, and clearly readable text using visible details. The queue displays the
    original filename, generated filename, description, and request status. The
    **Analyzing…** status identifies the current image. Results and progress
    appear as each background request finishes. The status below the queue shows

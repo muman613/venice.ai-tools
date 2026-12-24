@@ -2124,7 +2124,10 @@ cataloging independently of project manifests. `CatalogSuggestion` is an
 immutable dataclass containing `source` (`Path`), `filename` and `description`
 (strings), `sha256` (the digest of the submitted image), and `model` (model ID).
 Constants `CATALOG_PROMPT` and `DATABASE_NAME` define the structured vision
-instruction and the default SQLite filename, respectively.
+instruction and the default SQLite filename, respectively. `CATALOG_PROMPT`
+uses `image_to_text.DEFAULT_PROMPT` for the JSON `description` field, combining
+the standard plain-text image description instructions with the catalog's
+filename and JSON format requirements.
 
 | Directory catalog API | Behavior |
 | --- | --- |
