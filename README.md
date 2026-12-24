@@ -32,6 +32,7 @@ Third-party materials retain their respective licenses and rights.
 | Image Generator | `venice-ai-image` | Generate image variants with model-aware dimensions, styles, and parameters. |
 | Image Editor | `venice-ai-image-edit` | Compare an original image with successive prompt-driven edits and export revisions. |
 | Image to Text | `venice-ai-image-to-text` | Describe images with Venice vision models, organize stories in projects, and review batch filenames and descriptions for a SQLite image catalog. |
+| Image Browser | `venice-ai-image-browser` | Browse local Directory Catalog images and search their saved descriptions and filenames offline. |
 | Character Editor | `venice-ai-character-editor` | Manage global and project-local characters, generate matching front, side and back views from text or reference images, and refine each image. |
 | Video Generator | `venice-ai-video` | Build variable-length image-to-video or text-to-video projects from sequential clips. |
 | Video Project Builder | `venice-ai-video-project` | Build music videos with reusable scenes, vocal isolation, lyric SRT timing, title cards, previews, and captioned renders. |
@@ -166,7 +167,7 @@ Character Editor opens an existing project's library and creates new characters.
 For production-managed NLVE timelines, create or select timelines in the
 Production Project window.
 
-[View the File and Help menus of all 14 desktop applications](images/suite-menus.png).
+[View the File and Help menus of all 15 desktop applications](images/suite-menus.png).
 
 [Compare the Light and Dark themes across the suite](images/suite-themes.png).
 
@@ -187,7 +188,7 @@ Export the API key before starting a tool:
 export VENICE_API_KEY="your-api-key"
 ```
 
-This method works with every Venice entry point and the Suno Music Project's songwriting feature. The Story Writer, Image Generator, Image Editor, Image to Text, Character Editor, Text-to-Speech tool, and Suno Music Project can also read `VENICE_API_KEY` from a local `.env` or `venice.env` file:
+This method works with every Venice API tool and the Suno Music Project's songwriting feature. Image Browser works offline without credentials. The Story Writer, Image Generator, Image Editor, Image to Text, Character Editor, Text-to-Speech tool, and Suno Music Project can also read `VENICE_API_KEY` from a local `.env` or `venice.env` file:
 
 ```dotenv
 VENICE_API_KEY="your-api-key"
@@ -347,6 +348,21 @@ venice-ai-image-to-text
 See the [Image to Text user manual](docs/venice-ai-image-to-text-user-manual.md)
 for the desktop workflow, model listing, and CLI estimates without uploading
 an image.
+
+## Image Browser
+
+Open **Venice AI Image Browser** from the applications menu or run
+`venice-ai-image-browser`. Choose **Open Catalog…** and select the
+`image-descriptions.sqlite3` file created by **Approve & Apply…** in Image to
+Text. You can also pass the folder containing the catalog at launch.
+
+```bash
+venice-ai-image-browser ~/Pictures/Photos
+```
+
+Search filenames and saved descriptions, select an image to preview it, and
+use **Reload** after applying new suggestions. The browser reads the database
+and linked files locally. See the [Image Browser user manual](docs/venice-ai-image-browser-user-manual.md).
 
 ## Character Editor
 

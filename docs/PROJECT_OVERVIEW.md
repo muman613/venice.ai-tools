@@ -254,6 +254,16 @@ After analysis finishes or stops, users can edit suggestions and rename the
 approved files in place. A SQLite catalog in the scanned directory
 stores the descriptions, SHA-256 fingerprints, and directory-relative links to the renamed images.
 
+### Browse a saved image catalog
+
+The standalone **Image Browser** opens the SQLite catalog created by Image to
+Text. Search by current filename, original filename, or description, then
+select an image to view its preview, saved text, model, timestamp, and
+fingerprint. The browser reads the catalog and previews in background threads.
+If an image has moved, its saved description is still available. The browser
+works locally and requires no service credentials.
+See the [Image Browser user manual](venice-ai-image-browser-user-manual.md).
+
 ### Give images motion
 
 The standalone **Video Generator** turns a single overall creative prompt into
@@ -357,4 +367,5 @@ project.
 [Video Project Builder manual](venice-ai-video-project-user-manual.md) ·
 [Image Editor manual](venice-ai-image-edit-user-manual.md) ·
 [Image to Text manual](venice-ai-image-to-text-user-manual.md) ·
+[Image Browser manual](venice-ai-image-browser-user-manual.md) ·
 [Character Editor manual](venice-ai-character-editor-user-manual.md)

@@ -214,8 +214,10 @@ The SQLite database contains an `image_descriptions` table with `image_path`
 hexadecimal SHA-256 fingerprint of the image file's bytes), and
 `updated_at`. Keep the database alongside its images when moving the directory
 to preserve the links. Scanning and applying an already cataloged image updates
-its record to the new filename and description. Open the database in a SQLite
-viewer or query it with the SQLite command-line utility, if installed:
+its record to the new filename and description. Use the standalone
+[Image Browser](venice-ai-image-browser-user-manual.md) to search the saved
+descriptions and preview the images. You can also query the database with the
+SQLite command-line utility, if installed.
 
 ```bash
 sqlite3 image-descriptions.sqlite3 'SELECT image_path, sha256, description FROM image_descriptions;'

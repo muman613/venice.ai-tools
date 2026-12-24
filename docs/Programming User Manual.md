@@ -129,6 +129,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library). |
 | Image Editor | [venice-ai-image-edit.py](../venice-ai-image-edit.py) | `image_edit`, `image_edit_gui`. The executable dispatches to the CLI when arguments are supplied. |
 | Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_catalog`, `image_catalog_gui`, `image_edit` for image decoding. Arguments select CLI mode. |
+| Image Browser | [venice-ai-image-browser.py](../venice-ai-image-browser.py) | `image_catalog`, `image_catalog_browser_gui`, `image_edit_gui`, `qt_theme`, `qt_window`. An optional argument opens a catalog file or directory. |
 | Character Editor | [venice-ai-character-editor.py](../venice-ai-character-editor.py) | `character_editor`, `character_editor_gui`, `video_project`, `slideshow_project`, `image_edit`, `image_edit_gui`, `qt_theme`. |
 | Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution. The script contains the video-model, quote, generation and stitching worker used by the Project Builder. |
 | Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `music_video`, `project_wizard`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
@@ -149,6 +150,7 @@ flowchart TD
     Editor["Image Editor GUI / CLI"] --> Edit["image_edit"]
     ImageText["Image to Text GUI / CLI"] --> Vision["image_to_text"]
     ImageText --> Catalog["image_catalog"]
+    Browser["Image Browser"] --> Catalog
     Catalog --> Vision
     Vision --> Edit
     Character["Character Editor"] --> Edit
@@ -354,6 +356,7 @@ The Qt layer presents the reusable image session with two previews, model contro
 | Method | Behavior |
 | --- | --- |
 | `set_image(image)` | Loads an `EditImage` or clears the preview when passed `None`. Uses Qt auto-transformation for image orientation. |
+| `set_pixmap(pixmap)` | Display a decoded `QPixmap` on the GUI thread. An empty pixmap restores the placeholder. |
 | `update_preview()` | Rescales the stored source pixmap to the available widget area. |
 | `resizeEvent(event)` | Repeats the fit when the widget dimensions change. |
 
@@ -1489,7 +1492,7 @@ print(draft["style"])
 
 Source file [modules/qt_theme.py](../modules/qt_theme.py).
 
-`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 14 graphical applications use the shared palette.
+`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 15 graphical applications use the shared palette.
 
 After creating the File menu with `modules.qt_menus.add_quit_action`, call
 `add_theme_menu(window, settings, default="dark", on_change=None)` to insert
@@ -2132,6 +2135,8 @@ filename and JSON format requirements.
 | Directory catalog API | Behavior |
 | --- | --- |
 | `scan_directory(directory)` | Return a sorted tuple of absolute image paths directly inside the directory. Accept PNG, JPEG, and WebP paths; skip symlinks and subdirectories; reject directories inside Image to Text projects. |
+| `read_catalog(database)` | Open an existing SQLite file or the default database in a supplied directory in read-only mode. Return `(Path, tuple[CatalogRecord, ...])` with the resolved database path and records ordered by current filename. Missing linked files retain their records. Invalid databases raise `sqlite3.Error`, invalid record fields raise `ValueError`, and missing database paths raise `OSError`. |
+| `CatalogRecord.image_file(directory)` | Resolve the record's existing image in the supplied catalog directory. Reject invalid filenames and symbolic links with `ValueError` and missing files with `FileNotFoundError`. |
 | `suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS, additional_instructions="")` | Load one supported image and send `CATALOG_PROMPT` through `describe_image`. Append `additional_instructions` after the built-in prompt when it contains text. Parse the JSON filename and description, sanitize the proposed name, preserve its extension, and return a `CatalogSuggestion`. Reject incomplete or invalid responses with `ImageToTextError`. |
 | `unique_suggestion(suggestion, occupied)` | Return a new `CatalogSuggestion` with a numbered filename suffix if its proposed name conflicts with the iterable of occupied filenames. |
 | `apply_catalog(directory, suggestions)` | Validate approved suggestions, check the submitted image digests and filename collisions, rename files exclusively, and commit the SQLite records. Return the database `Path`. Roll back changes on errors. |
@@ -2164,6 +2169,32 @@ main window marks a matching open image as being in the Trash. Saved catalog
 descriptions are preserved for potential file restoration.
 It remembers its scan directory in `paths/catalog` and holds
 unapplied review rows in memory.
+
+`CatalogRecord` is an immutable dataclass with the six string fields
+`image_path`, `original_name`, `description`, `model`, `sha256`, and `updated_at`.
+The [Image Browser](venice-ai-image-browser-user-manual.md) uses these records
+without changing the database or sending requests to Venice.
+
+```python
+from modules.image_catalog import read_catalog
+
+database, records = read_catalog("photos")
+for record in records:
+    print(record.image_path, record.description)
+```
+
+`modules.image_catalog_browser_gui.ImageCatalogBrowserWindow()` creates the
+standalone window. `open_catalog(path)` starts a background read of a database
+file or folder and preserves the previous catalog on failure. The window
+stores the current `database` and `records`, and remembers the chooser directory
+in `VeniceAI/ImageCatalogBrowser` under `paths/catalog_directory`. Its initial
+chooser location falls back to `VeniceAI/ImageToText` under `paths/catalog`.
+A Qt proxy model filters the current and original filenames and descriptions.
+A separate worker decodes the selected image with EXIF orientation and a maximum preview
+dimension of 1920 pixels. Rapid selection changes retain only the latest
+pending preview. `closeEvent(event)` defers closing until active reads finish.
+`main(argv=None)` accepts an optional catalog path, starts the Qt application,
+and returns its exit status.
 
 | API | Behavior |
 | --- | --- |

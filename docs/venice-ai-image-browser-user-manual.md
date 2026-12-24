@@ -1,0 +1,48 @@
+# Venice AI Image Browser
+
+Browse the images and descriptions saved by **Image to Text → Directory Catalog**.
+The browser reads the catalog locally and works without a Venice API key.
+
+## Open a catalog
+
+1. In [Image to Text](venice-ai-image-to-text-user-manual.md#catalog-a-directory-of-images),
+   use **Approve & Apply…** to save the reviewed descriptions. The app writes
+   `image-descriptions.sqlite3` in the same folder as the images.
+2. Launch **Venice AI Image Browser** from the applications menu, or run
+   `venice-ai-image-browser` in a terminal. From a source checkout, activate
+   the [suite's Python environment](../README.md#run-from-a-source-checkout)
+   and run `python venice-ai-image-browser.py`.
+3. Choose **Open Catalog…** or **File → Open Catalog…** and select the
+   database. The chooser remembers the folder of the last successful open.
+   On first use, it starts in the last folder scanned by Image to Text when
+   available. You can also supply the database file or its folder at launch.
+
+   ```bash
+   venice-ai-image-browser ~/Pictures/Photos/image-descriptions.sqlite3
+   venice-ai-image-browser ~/Pictures/Photos
+   ```
+
+The database stores descriptions and relative filenames. Keep the database
+beside the image files when copying or moving the folder. Browsing is read-only.
+
+## Find and view images
+
+![Image Browser showing a catalog, a selected image, and its saved description and metadata](../images/image-browser.png)
+
+- Select a filename in the list or use **Previous** and **Next** to step
+  through the visible results. Use the arrow keys when the list has focus.
+- Type in **Filter filenames and descriptions** to search the current filename,
+  original filename, and saved description. Matching ignores case. Clear the
+  field to show the full catalog again.
+- Read or copy the description below the preview. The details include the
+  original filename, vision model, last update in UTC, and saved SHA-256
+  fingerprint. Drag either splitter to resize the panes.
+- Choose **Open in Image Viewer** to open the selected file in the system's
+  default viewer. If the file is missing or unreadable, the preview shows
+  the problem and the saved description stays available.
+- Choose **Reload** or press **F5** after saving more descriptions in Image to
+  Text or restoring an image. Reload keeps your filter and selected filename
+  when that filename is still visible.
+
+Use **File → Theme** to switch between **Light** and **Dark**. The browser
+remembers your choice. Select **File → Quit** to exit.

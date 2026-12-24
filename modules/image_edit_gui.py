@@ -25,7 +25,7 @@ SAVE_FILTER = "PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp)"
 
 
 class RequestWorker(QThread):
-    """Run a synchronous Venice request in a background thread."""
+    """Run a synchronous operation in a background thread."""
 
     result_ready = Signal(object)
     failed = Signal(str)
@@ -35,7 +35,7 @@ class RequestWorker(QThread):
         self.operation = operation
 
     def run(self):
-        """Execute the request and communicate its result on the GUI thread."""
+        """Execute the operation and signal the result or error to the GUI."""
         try:
             self.result_ready.emit(self.operation())
         except Exception as exc:
@@ -56,14 +56,19 @@ class ImagePreview(QLabel):
 
     def set_image(self, image):
         """Load a revision, honoring EXIF orientation for the on-screen preview."""
-        self.source = QPixmap()
+        pixmap = QPixmap()
         if image is not None:
             buffer = QBuffer()
             buffer.setData(QByteArray(image.data))
             buffer.open(QIODevice.OpenModeFlag.ReadOnly)
             reader = QImageReader(buffer)
             reader.setAutoTransform(True)
-            self.source = QPixmap.fromImage(reader.read())
+            pixmap = QPixmap.fromImage(reader.read())
+        self.set_pixmap(pixmap)
+
+    def set_pixmap(self, pixmap):
+        """Display a decoded pixmap or restore the placeholder for an empty pixmap."""
+        self.source = pixmap
         self.update_preview()
 
     def update_preview(self):
