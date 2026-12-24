@@ -6,13 +6,14 @@ import json
 from pathlib import Path
 import sqlite3
 import tempfile
+from threading import Event, get_ident
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox
 
 from modules import image_catalog, image_catalog_gui, image_to_text, image_to_text_gui
 
@@ -39,6 +40,34 @@ class CatalogTests(unittest.TestCase):
     def _records(self):
         with sqlite3.connect(self.database) as connection:
             return connection.execute("SELECT image_path, original_name, description FROM image_descriptions ORDER BY image_path").fetchall()
+
+    def _choose_row_action(self, app, panel, index, label, *, trash_enabled=True):
+        observed = []
+
+        def select():
+            menu = app.activePopupWidget()
+            if isinstance(menu, QMenu):
+                observed.extend((action.text(), action.isEnabled()) for action in menu.actions())
+                action = next((action for action in menu.actions() if action.text() == label), None)
+                if action and action.isEnabled():
+                    QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(action).center())
+                else:
+                    menu.close()
+
+        def dismiss():
+            menu = app.activePopupWidget()
+            if isinstance(menu, QMenu):
+                menu.close()
+
+        position = panel.table.visualItemRect(panel.table.item(index, 1)).center()
+        watchdog = QTimer()
+        watchdog.setSingleShot(True)
+        watchdog.timeout.connect(dismiss)
+        watchdog.start(1000)
+        QTimer.singleShot(0, select)
+        panel.table.customContextMenuRequested.emit(position)
+        watchdog.stop()
+        self.assertEqual(observed, [("Open in Image Viewer", True), ("Move to Trash…", trash_enabled)])
 
     def test_scan_and_structured_suggestion(self):
         """Queue supported local files and treat model output as plain data."""
@@ -156,13 +185,6 @@ class CatalogTests(unittest.TestCase):
         self.addCleanup(window.close)
         window.key_edit.setText("offline-key")
         panel = window.catalog
-        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.root)):
-            window.scan_directory_action.trigger()
-        self.assertIs(window.tabs.currentWidget(), panel)
-        self.assertEqual(panel.table.rowCount(), 2)
-        self.assertTrue(panel.generate_button.isEnabled())
-        self.assertFalse(panel.apply_button.isEnabled())
-        suggestions = [self._suggestion(self.first, "blue.PNG"), self._suggestion(self.second, "orange.jpg")]
 
         def wait_for_worker():
             for _ in range(100):
@@ -171,6 +193,16 @@ class CatalogTests(unittest.TestCase):
                     return
                 QTest.qWait(10)
             self.fail("Catalog worker did not finish")
+
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.root)):
+            window.scan_directory_action.trigger()
+            wait_for_worker()
+        self.assertIs(window.tabs.currentWidget(), panel)
+        self.assertEqual(panel.table.rowCount(), 2)
+        self.assertTrue(panel.generate_button.isEnabled())
+        self.assertFalse(panel.apply_button.isEnabled())
+
+        suggestions = [self._suggestion(self.first, "blue.PNG"), self._suggestion(self.second, "orange.jpg")]
 
         with patch.object(image_catalog_gui, "suggest_image", side_effect=[suggestions[0], ValueError("Offline failure")]):
             panel.generate_button.click()
@@ -209,3 +241,209 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(self._records()[0], ("blue-square.PNG", "a.PNG", "Edited blue description."))
         self.assertEqual(panel.fingerprint_edit.text(), suggestions[0].sha256)
         self.assertFalse(panel.apply_button.isEnabled())
+
+    def test_row_context_menu_opens_and_trashes_current_files(self):
+        """Use the selected row's original or approved path and update the queue only after trash succeeds."""
+        app = QApplication.instance() or QApplication([])
+        with (patch.object(image_to_text_gui, "get_venice_api_key", return_value=""),
+              patch.object(image_to_text_gui, "QSettings", return_value=QSettings(
+                  str(self.root / "settings.ini"), QSettings.IniFormat))):
+            window = image_to_text_gui.ImageToTextWindow()
+        panel = window.catalog
+        window.tabs.setCurrentWidget(panel)
+        window.key_edit.setText("offline-key")
+        window.show()
+
+        def wait_for_worker():
+            for _ in range(200):
+                app.processEvents()
+                if not panel.busy:
+                    return
+                QTest.qWait(10)
+            self.fail("Catalog worker did not finish")
+
+        def cleanup():
+            panel.stop_button.click()
+            wait_for_worker()
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+                window.close()
+
+        self.addCleanup(cleanup)
+        panel.scan(self.root)
+        wait_for_worker()
+
+        with patch.object(image_catalog_gui, "QDesktopServices") as desktop:
+            self._choose_row_action(app, panel, 1, "Open in Image Viewer")
+        self.assertEqual(desktop.openUrl.call_args.args[0].toLocalFile(), str(self.second))
+        self.assertEqual(panel.table.currentRow(), 1)
+        with (patch.object(QMessageBox, "question", return_value=QMessageBox.No),
+              patch.object(image_catalog_gui, "QFile") as file_type):
+            self._choose_row_action(app, panel, 1, "Move to Trash…")
+        file_type.assert_not_called()
+        self.assertTrue(self.second.exists())
+        self.assertEqual(panel.table.rowCount(), 2)
+
+        suggestions = [self._suggestion(self.first, "proposed.PNG"), self._suggestion(self.second, "orange.jpg")]
+        with patch.object(image_catalog_gui, "suggest_image", side_effect=suggestions):
+            panel.generate_button.click()
+            wait_for_worker()
+        with patch.object(image_catalog_gui, "QDesktopServices") as desktop:
+            self._choose_row_action(app, panel, 0, "Open in Image Viewer")
+        self.assertEqual(desktop.openUrl.call_args.args[0].toLocalFile(), str(self.first))
+
+        with (patch.object(QMessageBox, "question", return_value=QMessageBox.Yes),
+              patch.object(image_catalog_gui, "QFile") as file_type):
+            file_type.return_value.moveToTrash.return_value = False
+            file_type.return_value.errorString.return_value = "Offline trash failure"
+            self._choose_row_action(app, panel, 0, "Move to Trash…")
+            wait_for_worker()
+        self.assertTrue(self.first.exists())
+        self.assertEqual(panel.table.rowCount(), 2)
+        self.assertIn("Could not move image to Trash", panel.status.text())
+
+        trash = self.root / "mock-trash"
+        trash.mkdir()
+        gui_thread = get_ident()
+
+        def trash_file(filename):
+            self.assertNotEqual(get_ident(), gui_thread)
+            path = Path(filename)
+            file = Mock()
+
+            def move():
+                path.rename(trash / path.name)
+                return True
+
+            file.moveToTrash.side_effect = move
+            return file
+
+        window.open_image(self.first)
+        with (patch.object(QMessageBox, "question", return_value=QMessageBox.Yes),
+              patch.object(image_catalog_gui, "QFile", side_effect=trash_file)):
+            self._choose_row_action(app, panel, 0, "Move to Trash…")
+            wait_for_worker()
+        self.assertFalse(self.first.exists())
+        self.assertTrue((trash / self.first.name).is_file())
+        self.assertTrue(self.second.exists())
+        self.assertEqual(panel.table.rowCount(), 1)
+        self.assertEqual(panel.table.currentRow(), 0)
+        self.assertEqual(panel.table.item(0, 1).text(), self.second.name)
+        self.assertTrue(panel.apply_button.isEnabled())
+        self.assertIn("in Trash", window.image_label.text())
+
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            panel.apply_button.click()
+            wait_for_worker()
+        approved = self.root / "orange.jpg"
+        original_records = self._records()
+        with patch.object(image_catalog_gui, "QDesktopServices") as desktop:
+            self._choose_row_action(app, panel, 0, "Open in Image Viewer")
+        self.assertEqual(desktop.openUrl.call_args.args[0].toLocalFile(), str(approved))
+        with (patch.object(QMessageBox, "question", return_value=QMessageBox.Yes),
+              patch.object(image_catalog_gui, "QFile", side_effect=trash_file)):
+            self._choose_row_action(app, panel, 0, "Move to Trash…")
+            wait_for_worker()
+        self.assertFalse(approved.exists())
+        self.assertTrue((trash / approved.name).is_file())
+        self.assertEqual(panel.table.rowCount(), 0)
+        self.assertTrue(panel.preview.source.isNull())
+        self.assertFalse(panel.apply_button.isEnabled())
+        self.assertEqual(self._records(), original_records)
+
+    def test_background_scan_and_live_review_during_generation(self):
+        """Keep the GUI responsive during discovery and permit review before generation ends."""
+        app = QApplication.instance() or QApplication([])
+        with (patch.object(image_to_text_gui, "get_venice_api_key", return_value=""),
+              patch.object(image_to_text_gui, "QSettings", return_value=QSettings(
+                  str(self.root / "settings.ini"), QSettings.IniFormat))):
+            window = image_to_text_gui.ImageToTextWindow()
+        panel = window.catalog
+        window.tabs.setCurrentWidget(panel)
+        window.key_edit.setText("offline-key")
+        window.show()
+        third = self.root / "c.png"
+        Image.new("RGB", (32, 32), "green").save(third)
+        gui_thread = get_ident()
+        scan_started, scan_release = Event(), Event()
+        request_started, request_release = Event(), Event()
+
+        def wait_until(predicate):
+            for _ in range(300):
+                app.processEvents()
+                if predicate():
+                    return
+                QTest.qWait(10)
+            self.fail("Catalog did not reach the expected state")
+
+        def cleanup():
+            panel.stop_button.click()
+            scan_release.set()
+            request_release.set()
+            wait_until(lambda: not panel.busy)
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+                window.close()
+
+        self.addCleanup(cleanup)
+
+        def delayed_scan(directory):
+            self.assertNotEqual(get_ident(), gui_thread)
+            scan_started.set()
+            if not scan_release.wait(5):
+                raise RuntimeError("Timed out waiting for scan release")
+            return image_catalog.scan_directory(directory)
+
+        with patch.object(image_catalog_gui, "scan_directory", side_effect=delayed_scan):
+            panel.scan(self.root)
+            wait_until(scan_started.is_set)
+            self.assertTrue(panel.busy)
+            self.assertIn("Scanning directory", panel.status.text())
+            self.assertFalse(panel.scan_button.isEnabled())
+            scan_release.set()
+            wait_until(lambda: not panel.busy)
+        self.assertEqual(panel.table.rowCount(), 3)
+
+        def delayed_suggestion(source, **_settings):
+            self.assertNotEqual(get_ident(), gui_thread)
+            if source == self.second:
+                request_started.set()
+                if not request_release.wait(5):
+                    raise RuntimeError("Timed out waiting for request release")
+            return self._suggestion(source, "reviewed-" + source.name)
+
+        with patch.object(image_catalog_gui, "suggest_image", side_effect=delayed_suggestion) as suggest:
+            panel.generate_button.click()
+            wait_until(lambda: request_started.is_set() and panel.table.item(1, 4).text() == "Analyzing…")
+            self.assertTrue(panel.busy)
+            self.assertEqual(panel.table.item(0, 4).text(), "Ready")
+            self.assertIn("Analyzing 2 of 3", panel.status.text())
+            self.assertIn("1 ready · 0 failed · 3 total", panel.status.text())
+            wait_until(lambda: "elapsed" in panel.status.text() and "0s elapsed" not in panel.status.text())
+            self.assertTrue(panel.busy)
+            self.assertIn("Analyzing 2 of 3", panel.status.text())
+            self.assertTrue(panel.table.isEnabled())
+            self.assertFalse(panel.table.item(0, 0).flags() & Qt.ItemFlag.ItemIsUserCheckable)
+            self.assertFalse(panel.apply_button.isEnabled())
+            panel.table.setCurrentCell(1, 1)
+            panel.table.setCurrentCell(0, 1)
+            self.assertEqual(panel.filename_edit.text(), "reviewed-a.PNG")
+            self.assertTrue(panel.description_edit.isReadOnly())
+            with patch.object(image_catalog_gui, "QDesktopServices") as desktop:
+                self._choose_row_action(app, panel, 0, "Open in Image Viewer", trash_enabled=False)
+            self.assertEqual(desktop.openUrl.call_args.args[0].toLocalFile(), str(self.first))
+            panel.stop_button.click()
+            request_release.set()
+            wait_until(lambda: not panel.busy)
+        self.assertEqual(suggest.call_count, 2)
+        self.assertEqual(panel.table.item(1, 4).text(), "Ready")
+        self.assertEqual(panel.table.item(2, 4).text(), "Queued")
+        self.assertIn("2 ready for review · 0 failed · 1 queued", panel.status.text())
+        self.assertTrue(panel.table.item(0, 0).flags() & Qt.ItemFlag.ItemIsUserCheckable)
+        self.assertFalse(panel.description_edit.isReadOnly())
+        self.assertTrue(panel.generate_button.isEnabled())
+
+        with patch.object(image_catalog_gui, "scan_directory", side_effect=OSError("Offline scan failure")):
+            panel.scan(self.root)
+            wait_until(lambda: not panel.busy)
+        self.assertEqual(panel.table.rowCount(), 3)
+        self.assertEqual(panel.table.item(0, 4).text(), "Ready")
+        self.assertIn("Offline scan failure", panel.status.text())

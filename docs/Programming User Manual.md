@@ -2141,10 +2141,24 @@ suggestion to a cataloged file replaces its old path and description record.
 SQLite writers use an immediate transaction. Exclusive renames use Linux
 `renameat2` with `RENAME_NOREPLACE`, Windows `os.rename`, or exclusive hard-link
 creation followed by removal of the old filename where needed.
-The `ImageCatalogWidget` in `modules.image_catalog_gui` runs vision requests
-sequentially in a Qt worker and shares the main window's current model, key,
-and token limit. The review panel displays the submitted image's SHA-256 digest
-as a read-only, copyable fingerprint that persists across edits and renames.
+The `ImageCatalogWidget` in `modules.image_catalog_gui` starts directory
+discovery asynchronously with `scan(directory)` and populates the resulting
+sorted queue in batches on the GUI thread. Its `busy` property remains true
+until discovery and queue population both complete. The widget snapshots the
+main window's current model, key, token limit, and included unfinished images
+before running sequential vision requests in a Qt worker. Queued signals update
+the current analysis status and each completed row on the GUI thread. A GUI timer
+updates elapsed time and the ready and failed counts while a request is pending.
+The table remains selectable during generation, and inclusion and suggestion editing
+become available once the worker finishes or stops. The review panel displays
+the submitted image's SHA-256 digest as a read-only, copyable fingerprint that
+persists across edits and renames.
+The row context menu opens the current on-disk path using `QDesktopServices.openUrl`.
+When idle, it can also move a selected image into the system Trash using
+`QFile.moveToTrash` in a worker. The widget removes the queue row only after a
+successful move and emits `trashed(Path)` with the original on-disk path. The
+main window marks a matching open image as being in the Trash. Saved catalog
+descriptions are preserved for potential file restoration.
 It remembers its scan directory in `paths/catalog` and holds
 unapplied review rows in memory.
 

@@ -219,6 +219,7 @@ class ImageToTextWindow(QMainWindow):
         self.catalog = ImageCatalogWidget(self.settings, self._catalog_generation_settings, self)
         self.catalog.busy_changed.connect(self._update_controls)
         self.catalog.applied.connect(self._catalog_applied)
+        self.catalog.trashed.connect(self._catalog_trashed)
         self.tabs.addTab(self.catalog, "Directory Catalog")
         self.tabs.currentChanged.connect(self._tab_changed)
         layout.addWidget(self.status)
@@ -242,6 +243,12 @@ class ImageToTextWindow(QMainWindow):
             self.image_label.setToolTip(str(self.image_path))
         if self._source_picker_path in renames:
             self._source_picker_path = renames[self._source_picker_path]
+
+    def _catalog_trashed(self, path):
+        if self._source_picker_path == path:
+            self._source_picker_path = None
+        if self.image_path == path:
+            self.image_label.setText(f"{path.name} ({self.image.width:,} × {self.image.height:,}) — in Trash")
 
     def _build_history_tab(self):
         tab = QWidget()

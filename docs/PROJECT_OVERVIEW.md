@@ -242,9 +242,14 @@ An open project also enables drag and drop onto the image preview.
 Each successful description is automatically saved as a numbered TXT file. Revisit images,
 instructions, and results in **Project History**.
 The Settings menu provides a persistent description font and size preference.
-The **Directory Catalog** tab queues local images for sequential vision requests,
-shows editable filename and description suggestions with image previews, and
-renames the approved files in place. A SQLite catalog in the scanned directory
+The **Directory Catalog** tab scans folders and runs sequential vision requests
+in background threads. Queue rows and progress update as results arrive, and
+the status shows elapsed time for the active request and ready and failed
+counts. Users can browse image previews and completed suggestions during analysis.
+The row context menu opens the image in the system viewer and moves unwanted
+files to the system Trash when the queue is idle.
+After analysis finishes or stops, users can edit suggestions and rename the
+approved files in place. A SQLite catalog in the scanned directory
 stores the descriptions, SHA-256 fingerprints, and directory-relative links to the renamed images.
 
 ### Give images motion

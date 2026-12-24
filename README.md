@@ -329,10 +329,15 @@ preselects the loaded image when you reopen the file picker.
 Choose the description display font and size from **Settings → Description Font…**.
 
 Use **Directory Catalog** or **File → Scan Directory…** to queue images in a
-folder and generate a proposed filename and description for each. Preview the
-images and edit the suggestions, then choose **Approve & Apply…** to rename the
-included images in place and store their descriptions, SHA-256 fingerprints, and relative image paths
-in `image-descriptions.sqlite3` in the scanned directory.
+folder and generate a proposed filename and description for each. Directory
+scanning and analysis run in background threads, with live queue, progress,
+and current-request elapsed time updates. Preview images and completed suggestions
+during analysis. Right-click a row to open the file in your default image viewer
+or move it to the system Trash when the queue is idle. After generation finishes
+or stops, edit the suggestions and choose **Approve & Apply…** to rename the
+included images in place and store their
+descriptions, SHA-256 fingerprints, and relative image paths in
+`image-descriptions.sqlite3` in the scanned directory.
 
 ```bash
 venice-ai-image-to-text
