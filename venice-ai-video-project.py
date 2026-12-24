@@ -89,6 +89,8 @@ from modules.project_wizard import (
 )
 from modules.slideshow_project import DEFAULT_TEXT_MODEL, fetch_text_image_models, text_image_payload
 from modules.qt_window import fit_window_to_available_screen
+from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_credentials import (
     CredentialError, VeniceRequestAuth, get_environment_api_key, keyring_enabled,
     has_venice_credentials, require_venice_api_key,
@@ -1328,7 +1330,7 @@ class ProjectWindow(QMainWindow):
         self.build_menu()
         self.build_layout()
         self.build_status_bar()
-        self.apply_style()
+        add_theme_menu(self, self.settings, on_change=self.apply_style)
         self.reload_characters()
         self._reset_project()
         fit_window_to_available_screen(self, center=True)
@@ -1373,6 +1375,8 @@ class ProjectWindow(QMainWindow):
         self.save_action.triggered.connect(self.save_project_dialog)
         self.organize_action.triggered.connect(self.organize_current_project)
         file_menu.addActions([self.new_action, self.open_action, self.save_action, self.organize_action])
+        add_quit_action(self, file_menu)
+        add_full_screen_menu(self)
         tools_menu = self.menuBar().addMenu("&Tools")
         self.refresh_models_action = QAction("&Refresh Models", self)
         self.refresh_models_action.triggered.connect(lambda: self.load_models())
@@ -1380,6 +1384,8 @@ class ProjectWindow(QMainWindow):
         refresh_balance = QAction("Refresh &Balance", self)
         refresh_balance.triggered.connect(self.request_balance)
         tools_menu.addAction(refresh_balance)
+        add_about_menu(self, "Venice AI Video Project Builder",
+                       "Create scene-based music videos with reusable characters, rendered clips, titles and timed subtitles.")
 
     def build_controls(self):
         """Create the project editor widgets and connect their controls."""
@@ -1813,9 +1819,9 @@ class ProjectWindow(QMainWindow):
         self.balance_thread = None
         self.finish_status_close()
 
-    def apply_style(self):
-        """Apply the editor's dark palette to its controls and menus."""
-        self.setStyleSheet(
+    def apply_style(self, theme="dark"):
+        """Apply the selected style to the editor controls and menus."""
+        self.setStyleSheet(theme_stylesheet(
             """
             QMainWindow, QWidget { background: #202124; color: #f1f3f4; font-size: 14px; }
             QMenu { border: 1px solid #4b4f58; }
@@ -1823,15 +1829,15 @@ class ProjectWindow(QMainWindow):
             QMenu::item:disabled { color: #8b9098; }
             QLineEdit, QComboBox, QPlainTextEdit, QTextEdit, QTextBrowser, QListWidget {
                 background: #2f3136; border: 1px solid #4b4f58; border-radius: 4px;
-                color: #f1f3f4; padding: 6px; selection-background-color: #2f80ed;
+                color: #f1f3f4; padding: 6px; selection-background-color: #2f80ed; selection-color: palette(highlighted-text);
             }
             QPushButton { background: #3c4043; border: 1px solid #5f6368; border-radius: 4px; padding: 7px 12px; }
             QPushButton:hover { background: #4b4f58; }
             QPushButton:disabled { color: #8b9098; }
             QProgressBar { background: #2f3136; border: 1px solid #4b4f58; text-align: center; min-height: 21px; }
             QProgressBar::chunk { background: #2f80ed; }
-            """
-        )
+            """, theme
+        ))
 
     def ensure_api_key(self, parent=None):
         """Get the Venice API key, prompting in the active editor or wizard."""

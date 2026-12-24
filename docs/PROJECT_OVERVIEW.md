@@ -20,12 +20,19 @@ point for other tools in the collection. A song can become a music video, a
 story can become a narrated production, and a single image can become the
 opening frame of a cinematic sequence.
 
+Each graphical tool provides a File menu with Quit and a Help menu with an
+About dialog describing the tool and crediting its author, Michael Uman. The
+View menu toggles full-screen mode with `F11`. The
+File menu also provides Light and Dark themes, with the selected appearance
+remembered for each application. The project editors use the File menu to
+create and open their native projects.
+
 The tools can share one Venice API credential through a dedicated,
 password-protected native credential store. The **Venice AI API Keyring** manager
 handles storing, migration, replacement, locking and unlocking through GNOME
 Keyring on Linux, encrypted credentials in Windows Credential Manager, and a
 dedicated macOS Keychain. Applications can request unlock when they need Venice access.
-Local production workflows can continue with the collection locked. See the
+Local production workflows can continue with the credential store locked. See the
 [Keyring user manual](venice-ai-keyring-user-manual.md) for setup and automation.
 
 ## Turn a song idea into a complete music video
@@ -101,7 +108,7 @@ playback spectrum while adjusting the graphic EQ. Preview the selected track,
 compare a rendered mix against the original, and export a peak-protected WAV
 or individual enhanced stems for further production. The application keeps the
 original and extracted audio in the project, with edit history and mixer
-settings stored separately. The Project menu provides the new, open, save and
+settings stored separately. The File menu provides the new, open, save and
 quit commands. Processing requires FFmpeg and the shared Python environment, and
 Demucs may download weights at first use.
 
@@ -198,6 +205,10 @@ for creators who want to work in both written and spoken formats.
 
 The **Image Generator** makes it easy to explore creative directions through
 multiple image variations, different models, aspect ratios, styles, and seeds.
+The model picker marks models that Venice lists as **[Uncensored]** and
+identifies reference-image editors with **[Image-to-image]**.
+The generator checks returned images for blank or unreadable results and
+reports incomplete batches and any content policy flags from Venice.
 Save complete prompt configurations and generation logs to capture the settings
 behind successful results. Use the images for character references, storyboards,
 cover art, backgrounds, title cards, or opening frames.
@@ -232,7 +243,39 @@ together. Screenshot from an offline demonstration.*
 caption, alt text, or transcription. Choose from available Venice vision
 models, edit the instructions, and compare estimated costs before sending the
 image. The tool starts with Venice Uncensored 1.2 and supports both desktop
-and command-line use.
+and command-line use. The desktop app remembers image and text export
+directories across sessions, preselects the current image in the file picker,
+and lets you save and reuse named custom prompts. An optional project archives
+successfully described images under numbered project filenames starting at
+revision `r01` and records every generated description. New projects create a
+named folder in the selected parent directory. The desktop app remembers the
+vision model and completion token limit. Save the project's current instructions
+and generation settings, or copy the project with **Save Project As…**.
+An open project also enables drag and drop onto the image preview.
+Each successful description is automatically saved as a numbered TXT file. Revisit images,
+instructions, and results in **Project History**.
+The Settings menu provides a persistent description font and size preference.
+The **Directory Catalog** tab scans a folder and its subfolders and runs sequential vision requests
+in background threads. Optional additional instructions guide filenames and
+descriptions within the catalog's JSON format. Queue rows and progress update
+as results arrive, and the status shows elapsed time for the active request and
+ready and failed counts. Users can browse image previews and completed suggestions
+during analysis.
+The row context menu opens the image in the system viewer and moves unwanted
+files to the system Trash when the queue is idle.
+After analysis finishes or stops, users can edit suggestions and rename the
+approved files in place. A SQLite catalog in the scanned directory
+stores the descriptions, SHA-256 fingerprints, and directory-relative links to the renamed images.
+
+### Browse a saved image catalog
+
+The standalone **Image Browser** opens the SQLite catalog created by Image to
+Text. Search by current relative path, original filename, or description, then
+select an image to view its preview, saved text, model, timestamp, and
+fingerprint. The browser reads the catalog and previews in background threads.
+If an image has moved, its saved description is still available. The browser
+works locally and requires no service credentials.
+See the [Image Browser user manual](venice-ai-image-browser-user-manual.md).
 
 ### Give images motion
 
@@ -249,8 +292,10 @@ dedicated, fixed one-minute image-to-video workflow using four Wan 2.7 clips.
 ### Give written content a voice
 
 The **Text-to-Speech** application turns plain text, Markdown, and HTML documents
-into spoken audio. Choose from supported voice models, queue multiple files,
-review text extracted from HTML, and play completed MP3s in the application.
+into spoken audio. It loads Venice’s current speech models and their voices,
+shows the reported uncensored status, and converts WAV responses to MP3 with
+FFmpeg. Queue multiple files, review text extracted from HTML, and play
+completed MP3s in the application.
 Long documents are automatically divided into manageable requests and
 reassembled into one audio file per document.
 
@@ -307,8 +352,12 @@ between the first prompt and the final export.
 
 Venice.ai Tools is available on GitHub. The repository includes the Python
 applications, shared dependencies, illustrated user manuals, and a Linux
-installer. Choose an installation directory and open the tools from your
-applications menu, Desktop shortcuts, or Bash. Run the tools on a computer with
+installer with a Tkinter front end and a terminal interface. The Debian
+package installs all of the applications, system dependencies, Python packages,
+and applications-menu launchers for every user in a single APT installation.
+The independent source installer supports a custom per-user installation
+directory. Open the tools from your applications menu or Bash, or use Desktop
+shortcuts created by the per-user installer. Run the tools on a computer with
 a supported graphical desktop, Python 3.10 or newer, and the required
 dependencies. Video rendering also uses FFmpeg.
 Online generation requires the appropriate Venice API access or Suno
@@ -326,10 +375,12 @@ project.
 **[Explore Venice.ai Tools on GitHub](https://github.com/muman613/venice.ai-tools)**
 
 [Installation and tool guide](../README.md#installation) ·
+[Linux installer manual](linux-installer-user-manual.md) ·
 [Suno Music Project manual](suno-ai-music-project-user-manual.md) ·
 [Suno Library CLI manual](suno-library-user-manual.md) ·
 [Audio Post-Processing manual](venice-ai-audio-post-processing-user-manual.md) ·
 [Video Project Builder manual](venice-ai-video-project-user-manual.md) ·
 [Image Editor manual](venice-ai-image-edit-user-manual.md) ·
 [Image to Text manual](venice-ai-image-to-text-user-manual.md) ·
+[Image Browser manual](venice-ai-image-browser-user-manual.md) ·
 [Character Editor manual](venice-ai-character-editor-user-manual.md)

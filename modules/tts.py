@@ -2,7 +2,10 @@
 
 import os
 import logging
+import re
+import subprocess
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 import requests
@@ -83,6 +86,51 @@ class TextToSpeechError(RuntimeError):
     """Raised when text-to-speech conversion fails."""
 
 
+@dataclass(frozen=True)
+class SpeechModel:
+    """A Venice speech model with its case-sensitive voices and request format."""
+
+    label: str
+    voices: tuple
+    response_format: str = "mp3"
+    uncensored: bool | None = None
+
+
+def parse_speech_models(payload):
+    """Return online TTS models keyed by ID, using only explicit moderation metadata."""
+    entries = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        raise TextToSpeechError("Invalid Venice speech catalog.")
+    models = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("type") != "tts":
+            continue
+        model = entry.get("id")
+        spec = entry.get("model_spec")
+        if not isinstance(model, str) or not model or not isinstance(spec, dict) or spec.get("offline"):
+            continue
+        voices = spec.get("voices")
+        formats = spec.get("supported_formats")
+        if not isinstance(voices, list) or not isinstance(formats, list):
+            continue
+        voices = tuple(voice for voice in voices if isinstance(voice, str) and voice)
+        # Prefer native MP3 and use WAV for models that require local conversion.
+        response_format = next((fmt for fmt in ("mp3", "wav") if fmt in formats), None)
+        if not voices or not response_format:
+            continue
+        uncensored = spec.get("uncensored")
+        if not isinstance(uncensored, bool):
+            traits = spec.get("traits")
+            uncensored = True if isinstance(traits, list) and "uncensored" in traits else None
+        label = spec.get("name")
+        if not isinstance(label, str) or not label:
+            label = model
+        models[model] = SpeechModel(label, voices, response_format, uncensored)
+    if not models:
+        raise TextToSpeechError("No compatible speech models returned by Venice.")
+    return models
+
+
 def chunk_text(text, chunk_size=DEFAULT_CHUNK_SIZE):
     """Split text into chunks, preferring paragraph and whitespace boundaries."""
     text = text.strip()
@@ -121,10 +169,13 @@ def synthesize_text_to_mp3(
     *,
     api_key=None,
     model=DEFAULT_MODEL,
+    response_format="mp3",
     api_base_url=API_BASE_URL,
     timeout=DEFAULT_TIMEOUT_SECONDS,
 ):
-    """Send one text chunk to Venice TTS and save the returned MP3 bytes."""
+    """Request MP3 or WAV speech and save an MP3 file."""
+    if response_format not in ("mp3", "wav"):
+        raise TextToSpeechError("Expected an MP3 or WAV speech response.")
     voice_id = normalize_voice(voice_id, model)
     api_key = get_venice_api_key(api_key)
     if not api_key:
@@ -155,7 +206,7 @@ def synthesize_text_to_mp3(
                 "model": model,
                 "input": text,
                 "voice": voice_id,
-                "response_format": "mp3",
+                "response_format": response_format,
                 "speed": 1,
                 "streaming": False,
             },
@@ -204,7 +255,20 @@ def synthesize_text_to_mp3(
             f"Venice TTS request failed with HTTP {response.status_code}: {response.text}"
         )
 
-    output_path.write_bytes(response.content)
+    audio = response.content
+    if response_format == "wav":
+        try:
+            # Keep each chunk free of file headers so MP3 frames can be joined.
+            result = subprocess.run(
+                ["ffmpeg", "-v", "error", "-f", "wav", "-i", "pipe:0",
+                 "-c:a", "libmp3lame", "-id3v2_version", "0", "-write_xing", "0",
+                 "-f", "mp3", "pipe:1"],
+                input=audio, capture_output=True, check=True,
+            )
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise TextToSpeechError(f"FFmpeg could not convert WAV speech to MP3: {exc}") from exc
+        audio = result.stdout
+    output_path.write_bytes(audio)
     return output_path
 
 
@@ -215,6 +279,7 @@ def text_file_to_mp3(
     *,
     api_key=None,
     model=DEFAULT_MODEL,
+    response_format="mp3",
     chunk_size=DEFAULT_CHUNK_SIZE,
     delay_seconds=DEFAULT_DELAY_SECONDS,
     timeout=DEFAULT_TIMEOUT_SECONDS,
@@ -240,6 +305,7 @@ def text_file_to_mp3(
         voice_id,
         api_key=api_key,
         model=model,
+        response_format=response_format,
         chunk_size=chunk_size,
         delay_seconds=delay_seconds,
         timeout=timeout,
@@ -255,6 +321,7 @@ def text_to_mp3(
     *,
     api_key=None,
     model=DEFAULT_MODEL,
+    response_format="mp3",
     chunk_size=DEFAULT_CHUNK_SIZE,
     delay_seconds=DEFAULT_DELAY_SECONDS,
     timeout=DEFAULT_TIMEOUT_SECONDS,
@@ -309,6 +376,7 @@ def text_to_mp3(
                     voice_id,
                     api_key=api_key,
                     model=model,
+                    response_format=response_format,
                     timeout=timeout,
                 )
                 output_file.write(chunk_path.read_bytes())
@@ -342,15 +410,14 @@ def default_voice_for_model(model):
 def normalize_voice(voice_id, model=DEFAULT_MODEL):
     """Return a supported Venice voice name."""
     voice_id = (voice_id or "").strip() or default_voice_for_model(model)
-    if model == ELEVENLABS_TURBO_MODEL:
+    if model != DEFAULT_MODEL:
         return voice_id
 
     voice_id = voice_id.lower()
     if voice_id in VENICE_VOICE_ALIASES:
         return VENICE_VOICE_ALIASES[voice_id]
-    if voice_id in VENICE_VOICE_ALIASES.values():
-        return voice_id
-    if voice_id.startswith("vv"):
+    # Kokoro uses a language letter and a gender letter before the voice name.
+    if voice_id.startswith("vv") or re.fullmatch(r"[abefhijpz][fm]_[a-z0-9_]+", voice_id):
         return voice_id
     if voice_id not in VALID_VOICES:
         raise TextToSpeechError(

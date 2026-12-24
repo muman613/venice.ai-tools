@@ -108,6 +108,14 @@ class CredentialTests(unittest.TestCase):
         self.item.get_secret.assert_not_called()
         self.connection.close.assert_called_once_with()
 
+    def test_invalid_preference_fails_closed(self):
+        """Reject a damaged source preference even when an environment key exists."""
+        credentials.set_credential_source("keyring")
+        credentials.credential_source_path().write_bytes(b"\xff")
+        with self.assertRaisesRegex(credentials.CredentialError, "source preference"):
+            credentials.get_venice_api_key()
+        self.connect.assert_not_called()
+
     def test_background_check_never_prompts(self):
         """Automatic account and price refreshes can defer until the collection is open."""
         credentials.set_credential_source("keyring")

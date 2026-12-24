@@ -73,11 +73,14 @@ class SlideshowProjectTests(unittest.TestCase):
         response = Mock(ok=True, headers={"content-type": "application/json"})
         response.json.return_value = {"images": [base64.b64encode(self.source.read_bytes()).decode()]}
         models = [TextImageModel("test-model", "Test", {"aspectRatios": ["16:9"]})]
-        with patch("modules.slideshow_project.requests.post", return_value=response) as post:
-            path = generate_still(project, plan, "test-key", models, [], self.cancel)
+        with (patch("modules.venice_credentials.keyring_enabled", return_value=True),
+              patch("modules.venice_credentials.read_keyring_api_key", return_value="test-key") as read_key,
+              patch("modules.slideshow_project.requests.post", return_value=response) as post):
+            path = generate_still(project, plan, None, models, [], self.cancel)
             again = generate_still(project, plan, None, models, [], self.cancel)
         self.assertEqual(path, again)
         self.assertEqual(path.read_bytes(), self.source.read_bytes())
+        read_key.assert_called_once_with(unlock=True)
         post.assert_called_once()
         args, kwargs = post.call_args
         self.assertTrue(args[0].endswith("/image/generate"))

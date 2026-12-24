@@ -31,7 +31,8 @@ Third-party materials retain their respective licenses and rights.
 | Story Writer | `venice-ai-story-writer` | Write and revise long-form Markdown with Venice chat models. |
 | Image Generator | `venice-ai-image` | Generate image variants with model-aware dimensions, styles, and parameters. |
 | Image Editor | `venice-ai-image-edit` | Compare an original image with successive prompt-driven edits and export revisions. |
-| Image to Text | `venice-ai-image-to-text` | Describe local images with a selectable Venice vision model and a cost estimate. |
+| Image to Text | `venice-ai-image-to-text` | Describe images with Venice vision models, organize stories in projects, and review batch filenames and descriptions for a SQLite image catalog. |
+| Image Browser | `venice-ai-image-browser` | Browse local Directory Catalog images and search their saved descriptions and filenames offline. |
 | Character Editor | `venice-ai-character-editor` | Manage global and project-local characters, generate matching front, side and back views from text or reference images, and refine each image. |
 | Video Generator | `venice-ai-video` | Build variable-length image-to-video or text-to-video projects from sequential clips. |
 | Video Project Builder | `venice-ai-video-project` | Build music videos with reusable scenes, vocal isolation, lyric SRT timing, title cards, previews, and captioned renders. |
@@ -57,24 +58,51 @@ For Python integration, reusable module APIs and example code, see the
 - A desktop environment capable of running PySide6 applications
 - A supported native credential provider in an interactive desktop session for password-protected API key storage (GNOME Keyring on Linux, Windows Credential Manager, or macOS Keychain)
 
-Install FFmpeg and Python's virtual environment support on Ubuntu or Debian:
+Install FFmpeg and Python's virtual environment support on Ubuntu or Debian.
+Install Tkinter (`python3-tk`) if you plan to use the graphical installer.
 
 ```bash
-sudo apt install ffmpeg python3-venv
+sudo apt install ffmpeg python3-venv python3-tk
 ```
 
 ## Installation
+
+### Install from a Debian package
+
+On Ubuntu or Debian, install the `venice-ai-tools` package with APT.
+To build the package from this repository, run the following commands.
+
+```bash
+python3 build-deb.py
+sudo apt install ./dist/venice-ai-tools_0.1.0_all.deb
+```
+
+APT installs all applications, their system dependencies and the Python
+packages in `requirements.txt` automatically. The Python packages are installed
+into a private system-wide environment under `/var/lib/venice-ai-tools` during
+package configuration. Allow an internet connection and several gigabytes of
+disk space for downloading and installing the dependencies. When APT finishes,
+all graphical tools are available from the applications menu and all commands
+are available in `/usr/bin`. Every Linux user can launch the tools immediately.
+
+See the [Linux installer user manual](docs/linux-installer-user-manual.md) for
+package building, installation and upgrade instructions.
 
 ### Install for the current Linux user
 
 ```bash
 git clone https://github.com/muman613/venice.ai-tools.git
 cd venice.ai-tools
-python3 install.py
+python3 install.py --gui
 ```
 
-Enter an installation directory or press Enter to use
-`~/.local/share/venice-ai-tools` (under `$XDG_DATA_HOME` when set). The installer
+![Graphical Linux installer](images/installer/installation.png)
+
+Choose an installation directory and select **Install / Update**. The installer
+shows live progress and logs in the Tkinter window. You can also run
+`python3 install.py` to enter a directory in the terminal or press Enter to
+accept the default. Both modes default to `~/.local/share/venice-ai-tools`
+(under `$XDG_DATA_HOME` when set). The installer
 copies the applications and shared modules and installs `requirements.txt`
 in a private Python environment. The license texts and copyright notice are
 included in the installed `current/app` directory. Allow time and disk space
@@ -83,18 +111,25 @@ for the PyTorch and Qt downloads. The installer runs with your regular user acco
 Open a new Bash terminal to use the commands listed above. For example, run
 `venice-ai-video-project` or `suno-library --help` from any directory. To use the
 commands in your existing terminal, run the shell command printed by the installer.
+In the graphical installer this command appears in the installation log.
 
 Find the graphical tools by name in your applications menu. Each entry has
 a Venice or Suno icon. If your desktop has a configured Desktop folder, the
-installer also places shortcuts there. Some desktops require you to
-right-click a shortcut and select **Allow Launching** before its first use.
+installer also places executable shortcuts there and marks them trusted when
+the desktop supports GIO metadata, including Ubuntu's GNOME desktop. The
+installer refreshes the application menu database when the utility is available.
+If your desktop still requests approval, right-click a shortcut and select
+**Allow Launching** before its first use.
 Configure your Venice key or Suno authorization using the instructions below
 or in the application.
 
 To supply the destination directly, run
 `python3 install.py --destination "$HOME/Applications/Venice AI Tools"`.
-To update, close the applications, update your checkout, and rerun the installer
-with the same destination.
+Add `--gui` to open the graphical installer with that directory pre-filled.
+To update, update your checkout and rerun the installer with the same
+destination. Open applications keep their existing Python environment during
+the upgrade, and new launches use the updated release. The installer reclaims
+unused older releases on a subsequent installation or upgrade.
 
 ### Run from a source checkout
 
@@ -128,7 +163,25 @@ After installing the dependencies in your virtual environment, run the same test
 QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
 ```
 
-## Desktop window sizing
+## Desktop menus and window sizing
+
+Every graphical suite application has a **File → Quit** command with the native
+platform shortcut (`Ctrl+Q` on Linux and Windows, `Cmd+Q` on macOS) and a
+**Help → About…** dialog with an application description and author credit for
+Michael Uman. Use **View → Toggle Full Screen** (`F11`) to enter or leave
+full-screen mode. Choose **File → Theme → Light** or **Dark** to switch the
+appearance immediately. Each application remembers its selected theme for
+future launches. Project editors include **New Project** and **Open Project**
+commands in the File menu (or their production-specific equivalents). The
+Character Editor opens an existing project's library and creates new characters.
+For production-managed NLVE timelines, create or select timelines in the
+Production Project window.
+
+[See the File, View and Help menus of the desktop suite](images/suite-menus.png).
+
+[Compare the Light and Dark themes across the suite](images/suite-themes.png).
+
+![About dialog with the application description and Michael Uman author credit](images/suite-about.png)
 
 Every desktop application bounds and centers its initial window within the
 current display's available work area. If a saved window position came from a
@@ -155,7 +208,7 @@ allows the suite to share one authenticated session and supports explicit lockin
 Reopen the Venice applications. The next Venice operation can prompt to unlock
 the collection, and the tools share the stored credential while it is unlocked.
 Use **Lock** in the manager to require unlock again. Canceling the system prompt
-prevents the API operation. The manager also provides command-line commands for
+prevents the API operation. The manager also provides terminal commands for
 setup and locking. See the [Keyring user manual](docs/venice-ai-keyring-user-manual.md)
 for installation, migration and non-interactive operation.
 
@@ -174,7 +227,7 @@ On Windows PowerShell:
 $env:VENICE_API_KEY = 'your-api-key'
 ```
 
-This method works with every Venice entry point and the Suno Music Project's songwriting feature. The tools can also read `VENICE_API_KEY` from a local `.env` or `venice.env` file:
+This method works with every Venice API tool and the Suno Music Project's songwriting feature. Image Browser works offline without credentials. The Venice API tools can also read `VENICE_API_KEY` from a local `.env` or `venice.env` file:
 
 ```dotenv
 VENICE_API_KEY="your-api-key"
@@ -189,7 +242,7 @@ control and never commit an API key.
 ## Production Project
 
 Start the production manager with `venice-ai-production`. Choose
-**Project → New Production…** and **Import Suno Take…** to copy a downloaded
+**File → New Production…** and **Import Suno Take…** to copy a downloaded
 Suno take and its generation lyrics into a portable folder. Open Audio
 Post-Processing, save your edits, and select **Publish Saved Mix** in the
 production window. Choose a published mix with **Open NLVE Timeline** to add
@@ -233,7 +286,7 @@ Story audio uses the same chunked Venice text-to-speech implementation as the st
 ## Image Generator
 
 <p align="center">
-  <img src="images/image-generator.png" alt="Venice AI Image Generator" width="75%">
+  <img src="images/image-generator.png" alt="Venice AI Image Generator with an uncensored model selected" width="75%">
 </p>
 
 Start the application:
@@ -245,6 +298,10 @@ venice-ai-image
 The application loads current image models and Venice style presets when an environment-mode API key is available. In keyring mode, use the model refresh control to unlock when needed and load the catalog. To generate an image:
 
 1. Select a model or enter a model ID. Use **Refresh** to reload models, pricing, and style presets.
+   Look for **[Uncensored]** at the start of the model name. The picker lists
+   models with this Venice flag first within each group. **[Image-to-image]**
+   identifies models that use a reference image. An unmarked model has no
+   positive uncensored flag in the current listing.
 2. Choose an output directory and filename prefix.
 3. Enter the main prompt and, if needed, a negative prompt.
 4. Select the sizing mode required by the model:
@@ -252,16 +309,25 @@ The application loads current image models and Venice style presets when an envi
    - **Aspect ratio** sends an aspect ratio such as `16:9` or `9:16`.
    - **Res + aspect** sends a resolution tier (`1K`, `2K`, or `4K`) and an aspect ratio.
 5. Configure the output format, quality, number of variants, inference steps, CFG scale, and seed.
-6. Optionally enable safe mode, watermark hiding, prompt enhancement, EXIF metadata, or a PNG description.
+6. Optionally enable watermark hiding, prompt enhancement, EXIF metadata, or a PNG description.
+   **Safe mode** requests blurring of images classified as adult content.
+   [Venice image generation settings](https://docs.venice.ai/api-reference/endpoint/image/generate)
 7. Select **Generate Image**.
 
 The generated-file list can contain up to four variants. Select a file to preview it and inspect embedded metadata, or double-click it to open it with the system image viewer.
+
+The generator checks each returned image before saving it. It skips unreadable,
+entirely black, and fully transparent results. A partial response saves the
+usable variants and shows a warning. If every variant fails, the app reports
+the failure. When Venice flags a content policy violation or reports rejected
+variants, the message includes that information. A blank image alone does not
+identify the cause. [Venice response fields](https://docs.venice.ai/api-reference/endpoint/image/generate)
 
 When pricing metadata is available, the tool estimates the total request cost for the selected model, size, quality, and variant count. Each completed request is appended to `venice-image-gen.log` in the output directory with its parameters, estimated cost, generated paths, and any enhanced prompt returned by Venice.
 
 Use the **Prompt** menu to save a complete prompt configuration as JSON, save the prompt text as TXT, or load either format. Window layout, generation controls, and recently used directories are persisted between runs.
 
-Use **Project → Save Project As…** to store the current destination directory and filename prefix in a project JSON file. **Open Project…** applies those settings, and **Close Project** restores the standalone output settings.
+Use **File → New Project…** to create an image project JSON file with the current destination directory and filename prefix. If no output directory is selected, the new project's folder is used. **Save Project As…** saves a copy, **Open Project…** applies saved settings, and **Close Project** restores the standalone output settings.
 
 To edit an image, select a model labeled **Image-to-image**. Use **Add Images…** to attach local files and **Add Character…** to pick from the global character library. Character descriptions are included in the edit prompt, and characters with an image contribute a reference. The request needs at least one image. Drag entries to reorder them so the first image is the base image. The model determines how many images the request can include.
 
@@ -306,7 +372,30 @@ Repeating `--prompt` applies each instruction to the previous result. The output
 Open an image, choose a Venice vision model, and review the estimated USD cost
 before sending it. The default model is **Venice Uncensored 1.2**. Edit the
 instructions to request a caption, alt text, or a transcription of visible
-text, then copy the response or save it as TXT.
+text, then copy the response or save it as TXT. Save frequently used
+instructions as named custom prompts in the desktop app. Create a project by
+choosing a parent directory and entering a project name. Move successfully
+described images into its `images/` folder with numbered project filenames
+starting at revision `r01`, automatically save numbered stories in
+`descriptions/`, and browse prior images and results in
+**Project History**. Drag and drop images onto the preview while a project is
+open. Save project-specific model, prompt and token settings, or
+use **Save Project As…** to create an independently named copy. The desktop app also remembers
+your last model, token limit, image source and text export directories across restarts, and
+preselects the loaded image when you reopen the file picker.
+Choose the description display font and size from **Settings → Description Font…**.
+
+Use **Directory Catalog** or **File → Scan Directory…** to queue images in a
+folder and all its subfolders. Generate a filename and description for each. Enter optional
+**Additional instructions** to customize the suggestions within the catalog's
+JSON format. Directory scanning and analysis run in background threads, with
+live queue, progress, and current-request elapsed time updates. Preview images and completed suggestions
+during analysis. Right-click a row to open the file in your default image viewer
+or move it to the system Trash when the queue is idle. After generation finishes
+or stops, edit the suggestions and choose **Approve & Apply…** to rename the
+included images in their own folders and store their descriptions,
+SHA-256 fingerprints, and relative image paths in
+`image-descriptions.sqlite3` in the scanned directory.
 
 ```bash
 venice-ai-image-to-text
@@ -315,6 +404,21 @@ venice-ai-image-to-text
 See the [Image to Text user manual](docs/venice-ai-image-to-text-user-manual.md)
 for the desktop workflow, model listing, and CLI estimates without uploading
 an image.
+
+## Image Browser
+
+Open **Venice AI Image Browser** from the applications menu or run
+`venice-ai-image-browser`. Choose **Open Catalog…** and select the
+`image-descriptions.sqlite3` file created by **Approve & Apply…** in Image to
+Text. You can also pass the folder containing the catalog at launch.
+
+```bash
+venice-ai-image-browser ~/Pictures/Photos
+```
+
+Search filenames and saved descriptions, select an image to preview it, and
+use **Reload** after applying new suggestions. The browser reads the database
+and linked files locally. See the [Image Browser user manual](docs/venice-ai-image-browser-user-manual.md).
 
 ## Character Editor
 
@@ -333,7 +437,7 @@ You can also pass an existing video, slideshow or Suno music project JSON file o
 
 ![Character Editor showing three character views](images/character-editor/01-turnaround.png)
 
-Choose **Settings → Theme → Light** or **Dark** to change the appearance. The selected theme is remembered and also applies to the integrated view editor.
+Choose **File → Theme → Light** or **Dark** to change the appearance. The selected theme is remembered and also applies to the integrated view editor.
 
 See the [Character Editor user manual](docs/venice-ai-character-editor-user-manual.md) for the illustrated workflow, scoped storage and compatibility with older characters.
 
@@ -427,7 +531,7 @@ To reopen a saved project directly, pass its JSON file:
 venice-ai-slideshow-project "/path/to/song.venice-slideshow-project.json"
 ```
 
-Choose **Settings → Theme → Light** or **Dark** to change the appearance. The application remembers your choice.
+Choose **File → Theme → Light** or **Dark** to change the appearance. The application remembers your choice.
 
 1. Create a project, choose the WAV or MP3 soundtrack, and set your preferred seconds per slide. The editor builds a slide plan covering the song. Choose the aspect ratio, overall visual style, and Venice text-to-image and reference image models. **Refresh Venice Models** retrieves the currently available selections.
 2. On **Slides**, enter each scene's prompt, adjust its duration, and select recurring characters from the global or project-local library. Use **Character Editor…** to create or refine them, then **Reload Character Library** to refresh the selections. Automatic mode uses the selected characters' reference images when available. You can also specify text-to-image, reference-to-image, or import a local still.
@@ -465,7 +569,7 @@ venice-ai-nlve path/to/film.nlve.json
 3. Drag clips on the timeline to reposition them. Double-click a clip to edit its trim, effect, or audio gain. Click the ruler to set the playhead, then select **Split at playhead** to split the selected clip.
 4. Add lanes with **Add track…**, create a **Color screen…**, **Title card…**, or **Subtitle…**, or import an SRT from the **Clips** menu. Use **Ripple cut…** to remove time across all tracks while maintaining synchronization.
 5. Double-click an audio or video clip with sound to set **Audio gain**, **Fade in**, **Fade out**, **Reverb mix** and **Reverb decay**. Select **Build preview** to prepare the edited tracks silently. During playback, use **Audio Mixer** to adjust each video or audio track’s volume and stereo balance, or click a lane’s **On/Off** or **Solo** button. Mixer and enable settings are saved and affect export. Solo is a temporary playback audition.
-6. Save the editable project as `.nlve.json`. Choose **Render MP4…** to export an H.264 video with AAC stereo sound. Set the frame dimensions in **Project → Output size…**.
+6. Save the editable project as `.nlve.json`. Choose **Render MP4…** to export an H.264 video with AAC stereo sound. Set the frame dimensions in **File → Output size…**.
 
 Local editing and rendering require FFmpeg, FFprobe and the shared Python
 environment, including PyAV for interactive preview. No Venice API key is needed. See the
@@ -544,14 +648,14 @@ Start the application:
 venice-ai-audio-post-processing
 ```
 
-1. Select **Project → New Project…** or **New from audio…**, choose one or more recordings, and select a destination parent folder for a portable audio project. Use **Import audio tracks…** to add more files.
+1. Select **File → New Project…** or **New from audio…**, choose one or more recordings, and select a destination parent folder for a portable audio project. Use **Import audio tracks…** to add more files.
 2. Choose a recording, use **Position…** or **Move to playhead** to arrange it, then choose a four- or six-stem Demucs model and **Extract stems** to separate that recording if desired.
 3. In **Timeline**, click to seek or drag to select a time range on the synchronized left and right waveforms. Choose the playback target and **Play selection**, with optional looping.
 4. Select an edit scope and use **Split**, **Silence**, **Ripple cut**, **Trim**, or fades. Undo and redo timeline edits, and export just the selected audio if desired.
 5. In **Mixer**, adjust gain, balance, mute and solo for each track, and apply noise reduction, bass/presence/treble EQ, frequency filters, and compression.
 6. Open **Graphic Equalizer** and choose a track to adjust ten frequency bands from 31.5 Hz to 16 kHz. Choose a built-in **Preset** for vocals, drums, bass, guitar, piano, spoken voice or the full mix, and use **Save preset…** to keep a custom curve for other projects. Use **Bypass graphic EQ** for comparison and **Reset to flat** to zero the band gains.
 7. Select **Render & play mix** or **Preview selected track**. Watch the live playback spectrum and adjust graphic EQ while listening. Use **Play recording source** to hear and analyze the selected source reference.
-8. Use **Project → Save Project**, **Export mix WAV…** and **Export processed stems…** to retain the editable project and resulting audio. The Project menu also provides **Open Project…** and **Quit**.
+8. Use **File → Save Project**, **Export mix WAV…** and **Export processed stems…** to retain the editable project and resulting audio. The File menu also provides **Open Project…** and **Quit**.
 
 Select **Help → About Audio Post-Processing…** for the application information and author credit.
 
@@ -628,15 +732,21 @@ Convert one or more `.txt`, `.md`, `.html`, or `.htm` files to MP3. The app extr
 
 1. Select **Choose Input Files** and pick one or more documents.
 2. Choose an output directory.
-3. Select either **Kokoro** or **ElevenLabs Turbo v2.5**.
-4. Choose a voice. The ElevenLabs voice field is editable, so it also accepts a raw ElevenLabs voice ID.
+3. Select a **Model**. The app fetches Venice’s speech catalog on startup. Use **Refresh Models** to check again. If the request fails, the app keeps the last list and offers **Retry Models**. The initial list includes Kokoro and ElevenLabs Turbo v2.5.
+4. Choose a **Voice** for that model. You can also enter a supported custom voice ID. Keep the original capitalization.
 5. Leave **Review extracted HTML text** enabled if you want to inspect and edit the visible text extracted from HTML before conversion.
 6. Select **Add to Queue**.
 
+**Uncensored** shows the status Venice explicitly reports for the selected speech model. **Unknown** means the catalog provides no answer. The model’s privacy tier describes data handling.
+
+The app lists online models with voices and MP3 or WAV output. It requests MP3 when available and uses FFmpeg to convert WAV speech locally. Each queued file keeps its selected model, voice and format.
+
 Files are processed in order on a background thread. Long documents are split into request-sized chunks, converted, and combined into one MP3 per input file. The queue reports pending, running, completed, and failed items. Select a completed item and use **Play**, **Pause**, or **Stop** for local playback.
 
-Diagnostics are written to `venice-ai-tts.log` in the installation directory
-(the repository root when running from source). The selected model, voice,
+For a Debian package installation, diagnostics are written to
+`~/.local/state/venice-ai-tools/venice-ai-tts.log` (under `$XDG_STATE_HOME` when
+set). For a writable source checkout or per-user installation the log remains
+in its installation directory. The selected model, voice,
 input location, and output directory are remembered between runs.
 
 ## Model listing helper

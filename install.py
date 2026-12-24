@@ -19,6 +19,7 @@ APPLICATIONS = {
     "venice-ai-image": ("Venice AI Image Generator", "Graphics;"),
     "venice-ai-image-edit": ("Venice AI Image Editor", "Graphics;"),
     "venice-ai-image-to-text": ("Venice AI Image to Text", "Graphics;"),
+    "venice-ai-image-browser": ("Venice AI Image Browser", "Graphics;Viewer;"),
     "venice-ai-character-editor": ("Venice AI Character Editor", "Graphics;"),
     "venice-ai-video": ("Venice AI Video Generator", "AudioVideo;Video;"),
     "venice-ai-video-project": ("Venice AI Video Project Builder", "AudioVideo;Video;"),
@@ -42,6 +43,11 @@ MARKER = ".venice-ai-tools-install"
 def _xdg_directory(variable, default):
     configured = Path(os.environ.get(variable, ""))
     return configured if configured.is_absolute() else Path.home() / default
+
+
+def default_destination():
+    """Return the default per-user installation directory as a Path."""
+    return _xdg_directory("XDG_DATA_HOME", ".local/share") / "venice-ai-tools"
 
 
 @contextmanager
@@ -88,6 +94,65 @@ def _prepare_destination(destination):
     raise ValueError(f"Unexpected launcher link in {destination}. Choose a different destination.")
 
 
+def _running_releases(destination):
+    """Find releases used by this user's processes, including older launchers without locks."""
+    prefix = os.fsencode(str(destination) + os.sep)
+    active = set()
+    for process in Path("/proc").iterdir():
+        if not process.name.isdecimal():
+            continue
+        try:
+            if os.getuid() != 0 and process.stat().st_uid != os.getuid():
+                continue
+            arguments = (process / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        for argument in arguments:
+            if argument.startswith(prefix):
+                name = os.fsdecode(argument[len(prefix):].split(b"/", 1)[0])
+                if name.startswith("release-"):
+                    active.add((destination / name).resolve())
+    return active
+
+
+def _remove_unused_releases(destination, current):
+    """Reclaim obsolete managed releases only when no installed process needs them."""
+    import fcntl
+
+    for release in destination.glob("release-*"):
+        marker = release / MARKER
+        if release == current or release.is_symlink() or not marker.is_file():
+            continue
+        try:
+            with marker.open("rb") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    print(f"Keeping an installation that is in use: {release}")
+                    continue
+                if release in _running_releases(destination):
+                    print(f"Keeping an installation that is in use: {release}")
+                    continue
+                shutil.rmtree(release)
+        except OSError as exc:
+            print(f"Could not remove the previous installation at {release}: {exc}", file=sys.stderr)
+
+
+def _create_environment(venv, requirements, *, pip_options=()):
+    """Create a private virtual environment and install the supplied requirements."""
+    python = venv / "bin" / "python"
+    print("Creating the Python environment and installing dependencies…", flush=True)
+    subprocess.run([sys.executable, "-Im", "venv", str(venv)], check=True)
+    subprocess.run([str(python), "-Im", "pip", "install", *pip_options, "-r", str(requirements)], check=True)
+
+
+def _publish_release(release, destination):
+    """Switch the stable link to a fully prepared release atomically."""
+    pending_link = release / "publish"
+    pending_link.symlink_to(release.name, target_is_directory=True)
+    pending_link.replace(destination / "current")
+
+
 def _build_release(release, destination):
     app = release / "app"
     bin_dir = release / "bin"
@@ -108,13 +173,34 @@ def _build_release(release, destination):
     (app / "venice-ai-tts.log").symlink_to(destination / "venice-ai-tts.log")
     venv = release / "venv"
     python = venv / "bin" / "python"
-    print("Creating the Python environment and installing dependencies…", flush=True)
-    subprocess.run([sys.executable, "-Im", "venv", str(venv)], check=True)
-    subprocess.run([str(python), "-Im", "pip", "install", "-r", str(app / "requirements.txt")], check=True)
+    _create_environment(venv, app / "requirements.txt")
 
+    flock = shutil.which("flock")
     for command in COMMANDS:
         entry = shlex.join((str(python), "-Es", str(app / f"{command}.py")))
-        (bin_dir / command).write_text(f'#!/bin/sh\nexec {entry} "$@"\n', encoding="utf-8")
+        launcher = f'#!/bin/sh\nexec {entry} "$@"\n'
+        if flock:
+            marker = shlex.quote(str(release / MARKER))
+            current = shlex.quote(str(destination / "current"))
+            stable = shlex.quote(str(destination / "current" / "bin" / command))
+            launcher = (
+                "#!/bin/sh\n"
+                "# Hold a shared release lock while the application is running.\n"
+                "launch() {\n"
+                f"    if {shlex.quote(flock)} -s -n 9 && [ -x {shlex.quote(str(python))} ]; then\n"
+                f'        exec {entry} "$@"\n'
+                "    fi\n"
+                "    return 1\n"
+                "}\n"
+                f'launch "$@" 9<{marker}\n'
+                "# A concurrent upgrade may have retired this release before it could launch.\n"
+                f'if [ "$(readlink {current})" != {shlex.quote(release.name)} ]; then\n'
+                f'    exec {stable} "$@"\n'
+                "fi\n"
+                'printf "%s\\n" "The installed release is unavailable." >&2\n'
+                "exit 1\n"
+            )
+        (bin_dir / command).write_text(launcher, encoding="utf-8")
         (bin_dir / command).chmod(0o755)
     (release / MARKER).touch()
 
@@ -142,9 +228,20 @@ def _desktop_exec(path):
     return f"/bin/sh {_desktop_string(quoted)}"
 
 
+def _run_desktop_utility(executable, *args):
+    """Run an optional desktop utility without failing the installation."""
+    try:
+        result = subprocess.run([executable, *args], capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
 def _install_desktop_entries(current, data_dir, desktop):
     menu = data_dir / "applications"
     menu.mkdir(parents=True, exist_ok=True)
+    gio = shutil.which("gio") if desktop else None
+    trust_failed = False
     for command, (name, categories) in APPLICATIONS.items():
         icon = "suno.png" if command.startswith("suno-") else "venice.png"
         filename = f"io.github.muman613.{command}.desktop"
@@ -156,7 +253,19 @@ def _install_desktop_entries(current, data_dir, desktop):
         )
         _write_file(menu / filename, content)
         if desktop:
-            _write_file(desktop / filename, content, mode=0o755)
+            shortcut = desktop / filename
+            _write_file(shortcut, content, mode=0o755)
+            # GNOME Desktop Icons also requires trusted metadata on executable launchers.
+            if not gio or not _run_desktop_utility(gio, "set", "-t", "string", str(shortcut),
+                                                   "metadata::trusted", "true"):
+                trust_failed = True
+
+    if trust_failed:
+        print("Could not mark all desktop shortcuts trusted automatically. If prompted, "
+              "right-click a shortcut and select Allow Launching.", file=sys.stderr)
+    refresh_menu = shutil.which("update-desktop-database")
+    if refresh_menu and not _run_desktop_utility(refresh_menu, str(menu)):
+        print(f"Could not refresh the application menu database at {menu}.", file=sys.stderr)
 
 
 def _configure_path(config, bin_dir):
@@ -191,23 +300,18 @@ def _install(destination, data_dir, config):
 
     with _install_lock(config):
         previous = _prepare_destination(destination)
+        _remove_unused_releases(destination, previous)
         desktop = _desktop_directory()
         current = destination / "current"
         release = Path(tempfile.mkdtemp(dir=destination, prefix="release-"))
         try:
             _build_release(release, destination)
             # Keep the virtual environment at its original path and switch the stable symlink.
-            pending_link = release / "publish"
-            pending_link.symlink_to(release.name, target_is_directory=True)
-            pending_link.replace(current)
+            _publish_release(release, destination)
         finally:
             if not current.is_symlink() or current.readlink() != Path(release.name):
                 shutil.rmtree(release)
-        if previous:
-            try:
-                shutil.rmtree(previous)
-            except OSError as exc:
-                print(f"Could not remove the previous installation at {previous}: {exc}", file=sys.stderr)
+        _remove_unused_releases(destination, release)
         _install_desktop_entries(current, data_dir, desktop)
         path_script = _configure_path(config, current / "bin")
 
@@ -219,16 +323,26 @@ def _install(destination, data_dir, config):
 
 
 def main():
-    """Prompt for an install location and install the suite, returning a shell status."""
+    """Start the CLI or graphical installer and return a shell status."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--destination", help="Install to this directory without prompting.")
+    parser.add_argument("--destination", help="Installation directory (skip the text prompt or pre-fill the GUI).")
+    parser.add_argument("--gui", action="store_true", help="Open the graphical installer (requires Tkinter).")
     args = parser.parse_args()
     if sys.platform != "linux" or sys.version_info < (3, 10):
         parser.error("This installer requires Linux and Python 3.10 or newer.")
 
     data_dir = _xdg_directory("XDG_DATA_HOME", ".local/share")
     config = _xdg_directory("XDG_CONFIG_HOME", ".config") / "venice-ai-tools"
-    default = data_dir / "venice-ai-tools"
+    default = default_destination()
+    if args.gui:
+        try:
+            from install_gui import run_gui
+        except ImportError as exc:
+            print(f"Could not load the graphical installer: {exc}. "
+                  "On Ubuntu/Debian, install python3-tk.", file=sys.stderr)
+            return 1
+        return run_gui(args.destination or str(default))
+
     try:
         selected = args.destination
         if selected is None:

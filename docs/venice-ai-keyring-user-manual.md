@@ -104,6 +104,9 @@ managing its password or access controls.
 
 *The manager displaying mocked macOS provider information; the password and access-control prompts are supplied by macOS.*
 
+Use **File → Theme** to choose Light or Dark, **View → Toggle Full Screen**
+(`F11`) to change the window size, and **File → Quit** to close the manager.
+
 ## Use the keyring in the tools
 
 Applications that have a masked API-key field display the platform's storage
