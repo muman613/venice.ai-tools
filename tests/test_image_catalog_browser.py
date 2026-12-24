@@ -137,13 +137,28 @@ class ImageCatalogBrowserTests(unittest.TestCase):
         self.assertIn("Image file is missing", window.preview.text())
         self.assertFalse(window.viewer_button.isEnabled())
 
+        nested = self.root / "Trips" / "Lake"
+        nested.mkdir(parents=True)
+        source = nested / self.first.name
+        source.write_bytes(self.first.read_bytes())
+        image_catalog.apply_catalog(self.root, [image_catalog.CatalogSuggestion(
+            source, source.name, "A second lake.", hashlib.sha256(source.read_bytes()).hexdigest(), "vision-model",
+        )])
+        window.reload_action.trigger()
+        self._wait_for_preview(window)
+        window.search_edit.setText("trips/lake")
+        self._wait_for_preview(window)
+        self.assertEqual(window.filename_label.text(), "Trips/Lake/blue-lake.png")
+        self.assertFalse(window.preview.source.isNull())
+        self.assertEqual(window.description_edit.toPlainText(), "A second lake.")
+
         invalid = self.root / "invalid.sqlite3"
         invalid.write_text("This is not a SQLite database.")
         window.open_catalog(invalid)
         self._wait_for_preview(window)
         self.assertIn("Could not open image catalog", window.statusBar().currentMessage())
         self.assertEqual(window.database, self.database)
-        self.assertEqual(window.filename_label.text(), self.second.name)
+        self.assertEqual(window.filename_label.text(), "Trips/Lake/blue-lake.png")
 
     def test_rapid_navigation_discards_the_previous_preview(self):
         """Select a second image while the first preview worker is still reading."""

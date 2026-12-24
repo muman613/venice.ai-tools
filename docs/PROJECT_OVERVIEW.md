@@ -247,7 +247,7 @@ An open project also enables drag and drop onto the image preview.
 Each successful description is automatically saved as a numbered TXT file. Revisit images,
 instructions, and results in **Project History**.
 The Settings menu provides a persistent description font and size preference.
-The **Directory Catalog** tab scans folders and runs sequential vision requests
+The **Directory Catalog** tab scans a folder and its subfolders and runs sequential vision requests
 in background threads. Optional additional instructions guide filenames and
 descriptions within the catalog's JSON format. Queue rows and progress update
 as results arrive, and the status shows elapsed time for the active request and
@@ -262,7 +262,7 @@ stores the descriptions, SHA-256 fingerprints, and directory-relative links to t
 ### Browse a saved image catalog
 
 The standalone **Image Browser** opens the SQLite catalog created by Image to
-Text. Search by current filename, original filename, or description, then
+Text. Search by current relative path, original filename, or description, then
 select an image to view its preview, saved text, model, timestamp, and
 fingerprint. The browser reads the catalog and previews in background threads.
 If an image has moved, its saved description is still available. The browser

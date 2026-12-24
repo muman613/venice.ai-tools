@@ -7,7 +7,7 @@ The browser reads the catalog locally and works without a Venice API key.
 
 1. In [Image to Text](venice-ai-image-to-text-user-manual.md#catalog-a-directory-of-images),
    use **Approve & Apply…** to save the reviewed descriptions. The app writes
-   `image-descriptions.sqlite3` in the same folder as the images.
+   `image-descriptions.sqlite3` in the folder selected for the scan.
 2. Launch **Venice AI Image Browser** from the applications menu, or run
    `venice-ai-image-browser` in a terminal. From a source checkout, activate
    the [suite's Python environment](../README.md#run-from-a-source-checkout)
@@ -22,16 +22,17 @@ The browser reads the catalog locally and works without a Venice API key.
    venice-ai-image-browser ~/Pictures/Photos
    ```
 
-The database stores descriptions and relative filenames. Keep the database
-beside the image files when copying or moving the folder. Browsing is read-only.
+The database stores descriptions and relative paths such as `Trips/photo.jpg`.
+Keep the subfolders with the database when copying or moving the folder.
+Browsing is read-only.
 
 ## Find and view images
 
 ![Image Browser showing a catalog, a selected image, and its saved description and metadata](../images/image-browser.png)
 
-- Select a filename in the list or use **Previous** and **Next** to step
+- Select a path in the list or use **Previous** and **Next** to step
   through the visible results. Use the arrow keys when the list has focus.
-- Type in **Filter filenames and descriptions** to search the current filename,
+- Type in **Filter filenames and descriptions** to search the current relative path,
   original filename, and saved description. Matching ignores case. Clear the
   field to show the full catalog again.
 - Read or copy the description below the preview. The details include the

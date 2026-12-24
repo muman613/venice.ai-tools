@@ -101,6 +101,36 @@ class CatalogTests(unittest.TestCase):
                 with self.assertRaises(image_to_text.ImageToTextError):
                     image_catalog.suggest_image(self.first)
 
+    def test_recursive_scan_and_apply(self):
+        """Keep identical filenames separate across folders and skip protected trees."""
+        nested = self.root / "Trips" / "Lake"
+        nested.mkdir(parents=True)
+        copy = nested / self.first.name
+        copy.write_bytes(self.first.read_bytes())
+        (self.root / "alias").symlink_to(nested, target_is_directory=True)
+        (nested / "loop").symlink_to(self.root, target_is_directory=True)
+        project = self.root / "Project"
+        project.mkdir()
+        (project / image_catalog.PROJECT_FILE).touch()
+        (project / "archived.png").write_bytes(self.first.read_bytes())
+        self.assertEqual(image_catalog.scan_directory(self.root), (self.first, self.second, copy))
+        with self.assertRaises(ValueError):
+            image_catalog.scan_directory(project)
+        with self.assertRaisesRegex(ValueError, "symbolic link"):
+            image_catalog.catalog_image_file(self.root, "alias/a.PNG")
+        with self.assertRaises(ValueError):
+            image_catalog.apply_catalog(self.root, [self._suggestion(project / "archived.png", "other.png")])
+
+        suggestions = [self._suggestion(path, "lake.PNG") for path in (self.first, copy)]
+        image_catalog.apply_catalog(self.root, suggestions)
+        _, records = image_catalog.read_catalog(self.database)
+        self.assertEqual([record.image_path for record in records], ["lake.PNG", "Trips/Lake/lake.PNG"])
+        self.assertEqual([record.image_file(self.root) for record in records],
+                         [self.root / "lake.PNG", nested / "lake.PNG"])
+        image_catalog.apply_catalog(self.root, [self._suggestion(nested / "lake.PNG", "shore.PNG")])
+        self.assertEqual([record[0] for record in self._records()], ["Trips/Lake/shore.PNG", "lake.PNG"])
+        self.assertTrue((self.root / "lake.PNG").is_file())
+
     def test_apply_preserves_bytes_and_updates_catalog_links(self):
         """Keep relative links valid after applying and then renaming an image again."""
         first_bytes, second_bytes = self.first.read_bytes(), self.second.read_bytes()
@@ -194,6 +224,9 @@ class CatalogTests(unittest.TestCase):
         self.addCleanup(window.close)
         window.key_edit.setText("offline-key")
         panel = window.catalog
+        nested = self.root / "Trips"
+        nested.mkdir()
+        self.second = self.second.rename(nested / self.second.name)
 
         def wait_for_worker():
             for _ in range(100):
@@ -208,6 +241,7 @@ class CatalogTests(unittest.TestCase):
             wait_for_worker()
         self.assertIs(window.tabs.currentWidget(), panel)
         self.assertEqual(panel.table.rowCount(), 2)
+        self.assertEqual(panel.table.item(1, 1).text(), "Trips/b.jpg")
         self.assertTrue(panel.generate_button.isEnabled())
         self.assertFalse(panel.apply_button.isEnabled())
 
@@ -252,12 +286,16 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(panel.table.item(0, 4).text(), "Saved")
         self.assertEqual(panel.table.item(1, 4).text(), "Saved")
         self.assertEqual(window.image_path, self.root / "blue-square.PNG")
-        self.assertEqual(self._records()[0], ("blue-square.PNG", "a.PNG", "Edited blue description."))
+        self.assertIn(("blue-square.PNG", "a.PNG", "Edited blue description."), self._records())
+        self.assertTrue((nested / "orange.jpg").is_file())
         self.assertEqual(panel.fingerprint_edit.text(), suggestions[0].sha256)
         self.assertFalse(panel.apply_button.isEnabled())
 
     def test_row_context_menu_opens_and_trashes_current_files(self):
         """Use the selected row's original or approved path and update the queue only after trash succeeds."""
+        nested = self.root / "Trips"
+        nested.mkdir()
+        self.second = self.second.rename(nested / self.second.name)
         app = QApplication.instance() or QApplication([])
         with (patch.object(image_to_text_gui, "get_venice_api_key", return_value=""),
               patch.object(image_to_text_gui, "QSettings", return_value=QSettings(
@@ -341,14 +379,14 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(self.second.exists())
         self.assertEqual(panel.table.rowCount(), 1)
         self.assertEqual(panel.table.currentRow(), 0)
-        self.assertEqual(panel.table.item(0, 1).text(), self.second.name)
+        self.assertEqual(panel.table.item(0, 1).text(), "Trips/b.jpg")
         self.assertTrue(panel.apply_button.isEnabled())
         self.assertIn("in Trash", window.image_label.text())
 
         with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
             panel.apply_button.click()
             wait_for_worker()
-        approved = self.root / "orange.jpg"
+        approved = nested / "orange.jpg"
         original_records = self._records()
         with patch.object(image_catalog_gui, "QDesktopServices") as desktop:
             self._choose_row_action(app, panel, 0, "Open in Image Viewer")
