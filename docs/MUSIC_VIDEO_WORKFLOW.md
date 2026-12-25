@@ -59,7 +59,7 @@ pip install -r requirements.txt
 
 `ffmpeg -filters | grep subtitles` should include a `subtitles` filter built with **libass**. Verify `ffprobe -version`, `ffmpeg -version`, and `python -m demucs --help` in the same runtime environment.
 
-Venice generation requires `VENICE_API_KEY`. Suno song creation/download is a separate, manual online step; this proposal does **not** assume a Suno API integration.
+Venice generation requires the shared [Venice API credential](venice-ai-keyring-user-manual.md), which can use the password-protected keyring or environment mode. Suno song creation/download is a separate, manual online step; this proposal does **not** assume a Suno API integration.
 
 ## 3. Stage A — Compose music in Suno
 
@@ -140,7 +140,9 @@ The text is illustrative only; **do not infer real lyric timestamps from an MP3 
 
 ## 6. Stage D — Create a Venice music-video project
 
-Start the application from the source checkout set up in section 2:
+Start the application from the source checkout set up in section 2. If you have
+already stored a key in the shared keyring, omit the environment assignment.
+For environment-mode operation:
 
 ```bash
 export VENICE_API_KEY='your-venice-api-key'

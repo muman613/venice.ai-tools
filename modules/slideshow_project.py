@@ -23,6 +23,7 @@ from modules.music_video import (
     title_caption_alignment, title_frame_filter, transcribe_words, validate_cues,
 )
 from modules.tts import API_BASE_URL, get_venice_api_key
+from modules.venice_credentials import require_venice_api_key
 from modules.video_project import mux_project_audio, probe_audio_duration, project_slug, save_project
 from modules.venice_pricing import model_pricing
 
@@ -231,7 +232,7 @@ def frame_size(settings, image=False):
 
 def fetch_text_image_models(api_key, *, timeout=30):
     """Discover live text-to-image models with their generation constraints and prices."""
-    response = requests.get(f"{API_BASE_URL}/models", headers={"Authorization": f"Bearer {api_key}"},
+    response = requests.get(f"{API_BASE_URL}/models", headers={"Authorization": f"Bearer {require_venice_api_key(api_key)}"},
                             params={"type": "image"}, timeout=timeout)
     response.raise_for_status()
     models = response.json()["data"]
@@ -429,9 +430,6 @@ def generate_still(project, plan, api_key, text_models, edit_models, cancel):
         return path
     if cancel.is_set():
         raise OperationCancelled("Image generation cancelled.")
-    key = get_venice_api_key(api_key)
-    if not key:
-        raise ValueError("Enter VENICE_API_KEY to generate missing still images.")
     settings = project.settings
     model, images = validate_still_request(project, plan, text_models, edit_models)
     if references:
@@ -439,7 +437,7 @@ def generate_still(project, plan, api_key, text_models, edit_models, cancel):
         ratio = settings["aspect_ratio"] if settings["aspect_ratio"] in ratios else None
         resolution = settings["image_resolution"] if settings["image_resolution"] in model.resolutions else None
         if len(images) == 1:
-            result = edit_image(images[0], prompt, model=model, api_key=key, aspect_ratio=ratio, resolution=resolution)
+            result = edit_image(images[0], prompt, model=model, api_key=api_key, aspect_ratio=ratio, resolution=resolution)
         else:
             encoded = [base64.b64encode(image.data).decode("ascii") for image in images]
             payload = {"modelId": model.model_id, "prompt": prompt, "images": encoded, "output_format": "png"}
@@ -447,13 +445,14 @@ def generate_still(project, plan, api_key, text_models, edit_models, cancel):
                 payload["aspect_ratio"] = ratio
             if resolution:
                 payload["resolution"] = resolution
+            key = require_venice_api_key(api_key)
             response = requests.post(f"{API_BASE_URL}/image/multi-edit", json=payload,
                 headers={"Authorization": f"Bearer {key}", "Accept": "image/png"}, timeout=(30, 240))
             if not response.ok:
                 raise RuntimeError(f"Venice returned HTTP {response.status_code}: {response.text[:1500]}")
             result = EditImage.from_bytes(response.content)
     else:
-        result = generate_text_image(settings, prompt, model, key)
+        result = generate_text_image(settings, prompt, model, api_key)
     # A completed paid image is useful even if the user cancels while the request runs.
     result.save(path)
     if cancel.is_set():

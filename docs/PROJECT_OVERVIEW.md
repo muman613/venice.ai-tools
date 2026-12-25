@@ -27,6 +27,13 @@ File menu also provides Light and Dark themes, with the selected appearance
 remembered for each application. The project editors use the File menu to
 create and open their native projects.
 
+The tools can share one Venice API credential through the dedicated,
+password-protected GNOME Keyring collection. The **Venice AI API Keyring** manager
+handles storing, migration, replacement, locking and unlocking through Linux
+Secret Service. Applications can request unlock when they need Venice access.
+Local production workflows can continue with the collection locked. See the
+[Keyring user manual](venice-ai-keyring-user-manual.md) for setup and automation.
+
 ## Turn a song idea into a complete music video
 
 Music is one of the most powerful examples of how the tools work together. An

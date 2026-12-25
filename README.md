@@ -44,6 +44,7 @@ Third-party materials retain their respective licenses and rights.
 | Classic Video Generator | `venice-ai-video-classic` | Build a fixed one-minute video from four Wan 2.7 image-to-video clips. |
 | Text to Speech | `venice-ai-tts` | Queue TXT and HTML documents for conversion to MP3. |
 | Model Listing Helper | `list-models` | Print model metadata matching Wan 2.7 from the Venice models endpoint. |
+| API Keyring | `venice-ai-keyring` | Store and manage a shared Venice API key with GNOME Keyring. See the [Keyring user manual](docs/venice-ai-keyring-user-manual.md). |
 
 For Python integration, reusable module APIs and example code, see the
 [Programming User Manual](docs/Programming%20User%20Manual.md).
@@ -55,6 +56,7 @@ For Python integration, reusable module APIs and example code, see the
 - A Suno account for music generation in the Suno Music Project
 - FFmpeg and FFprobe on `PATH` for video and local audio processing (FFmpeg 4.4 or newer for the slideshow transition effects)
 - A desktop environment capable of running PySide6 applications
+- GNOME Keyring and a Secret Service desktop session for password-protected API key storage
 
 Install FFmpeg and Python's virtual environment support on Ubuntu or Debian.
 Install Tkinter (`python3-tk`) if you plan to use the graphical installer.
@@ -168,7 +170,7 @@ Character Editor opens an existing project's library and creates new characters.
 For production-managed NLVE timelines, create or select timelines in the
 Production Project window.
 
-[See the File, View and Help menus of all 15 desktop applications](images/suite-menus.png).
+[See the File, View and Help menus of the desktop suite](images/suite-menus.png).
 
 [Compare the Light and Dark themes across the suite](images/suite-themes.png).
 
@@ -183,19 +185,41 @@ larger screens.
 
 ## API key configuration
 
-Export the API key before starting a tool:
+### GNOME Keyring
+
+Open **Venice AI API Keyring** from the applications menu or run
+`venice-ai-keyring`. Enter your Venice API key and select **Store or Replace Key**,
+or choose **Import Existing Key** to copy an existing environment or local-file
+credential. Choose a non-empty password for the dedicated **Venice AI API Keys**
+collection when the system prompts. The manager locks the collection and selects
+keyring mode after storing the key.
+
+Reopen the Venice applications. The next Venice operation can prompt to unlock
+the collection, and the tools share the stored credential while it is unlocked.
+Use **Lock** in the manager to require unlock again. Canceling the system prompt
+prevents the API operation. The manager also provides terminal commands for
+setup and locking. See the [Keyring user manual](docs/venice-ai-keyring-user-manual.md)
+for installation, migration and non-interactive operation.
+
+### Environment credentials
+
+In environment mode, export the API key before starting a tool:
 
 ```bash
 export VENICE_API_KEY="your-api-key"
 ```
 
-This method works with every Venice API tool and the Suno Music Project's songwriting feature. Image Browser works offline without credentials. The Story Writer, Image Generator, Image Editor, Image to Text, Character Editor, Text-to-Speech tool, and Suno Music Project can also read `VENICE_API_KEY` from a local `.env` or `venice.env` file:
+This method works with every Venice API tool and the Suno Music Project's songwriting feature. Image Browser works offline without credentials. The Venice API tools can also read `VENICE_API_KEY` from a local `.env` or `venice.env` file:
 
 ```dotenv
 VENICE_API_KEY="your-api-key"
 ```
 
-The video applications ask for a key at startup when `VENICE_API_KEY` is not present in the process environment. Keep local key files out of version control and never commit an API key.
+In environment mode, applications with a masked key prompt accept a key for the
+current run when no configured value is available. For deliberate headless
+automation, prefix a command with `VENICE_CREDENTIAL_SOURCE=environment` to
+override the saved source for that process. Keep local key files out of version
+control and never commit an API key.
 
 ## Production Project
 
@@ -253,7 +277,7 @@ Start the application:
 venice-ai-image
 ```
 
-The application loads current image models and Venice style presets when an API key is available. To generate an image:
+The application loads current image models and Venice style presets when an environment-mode API key is available. In keyring mode, use the model refresh control to unlock when needed and load the catalog. To generate an image:
 
 1. Select a model or enter a model ID. Use **Refresh** to reload models, pricing, and style presets.
    Look for **[Uncensored]** at the start of the model name. The picker lists
@@ -508,7 +532,7 @@ For transitions such as crossfades and wipes, FFmpeg blends the next image into 
 
 Projects retain their imported media, generated stills, settings, slide prompts and local characters under `characters/`. The final MP4 is stored in `video/output`, lyrics in `metadata/slideshow-lyrics.txt`, song-relative subtitles in `metadata/slideshow-song.srt`, and video-relative subtitles in `metadata/<project-name>-rendered.srt`.
 
-Image generation uses `VENICE_API_KEY` (including the supported local environment files). Projects using local stills can render with FFmpeg alone. The shared `requirements.txt` includes the packages for optional vocal isolation and lyric alignment.
+Image generation uses the [configured Venice credential](#api-key-configuration). Projects using local stills can render with FFmpeg alone. The shared `requirements.txt` includes the packages for optional vocal isolation and lyric alignment.
 
 ## Non-linear Video Editor
 
@@ -568,8 +592,7 @@ asks for permission if Suno requires a download credit.
 
 To prepare a song with Venice AI, enter the song idea in **Song prompt**. Select
 **Refresh Models** beside **Venice text model**, choose a text model, and select
-**Generate Lyrics and Style**. The application uses `VENICE_API_KEY` from the
-environment or local `.env` / `venice.env` file, or prompts for a key if needed.
+**Generate Lyrics and Style**. The application uses the shared [Venice credential](#api-key-configuration) and can prompt to unlock the keyring when needed.
 The lyrics and music style are filled in together and the editor switches to
 Custom mode. Review and edit either field before selecting **Generate Songs**.
 For an instrumental song, select **Instrumental** and use **Generate Music Style**.
@@ -710,7 +733,7 @@ input location, and output directory are remembered between runs.
 
 ## Model listing helper
 
-Run the command-line helper with an exported API key:
+Run the command-line helper after configuring a Venice credential:
 
 ```bash
 list-models
@@ -753,7 +776,7 @@ venice-ai-video
 
 ## Troubleshooting
 
-- **The application cannot find the API key:** Export `VENICE_API_KEY` in the same terminal used to start the application. For the Story Writer, Image Generator, and TTS tool, a local `.env` or `venice.env` file is also supported.
+- **The application cannot find the API key:** Open **Venice AI API Keyring** to store or unlock the shared key. In environment mode, export `VENICE_API_KEY` in the terminal or provide it in a supported local credential file.
 - **Video generation reports that FFmpeg is missing:** Install FFmpeg and confirm that `ffmpeg -version` succeeds in the active terminal.
 - **A requested video duration is rejected:** Choose a duration that can be composed from the selected model's supported clip lengths, or select another model.
 - **Model or pricing data is unavailable:** Confirm network access and API credentials, then use the relevant **Refresh** button. The applications retain fallback model IDs where possible.

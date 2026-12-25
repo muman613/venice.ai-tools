@@ -24,15 +24,18 @@ Before starting, you need:
 - Demucs and faster-whisper, included in `requirements.txt`, for optional vocal
   isolation and automatic subtitle timing.
 
-Follow the [suite installation guide](../README.md#installation). To make
-your Venice key available when launching from a terminal, export it there:
+Follow the [suite installation guide](../README.md#installation), then configure
+the shared [Venice AI API Keyring](venice-ai-keyring-user-manual.md). A locked
+keyring can be unlocked when you explicitly request a Venice operation. The
+periodic balance and render estimate checks defer access while it is locked.
+For an environment-mode terminal workflow, export the key there:
 
 ```bash
 export VENICE_API_KEY="your-api-key"
 ```
 
 Do not put an API key in a project file or commit one to source control. If
-`VENICE_API_KEY` is not set, the application asks for the key when it first
+environment mode is selected and no key is configured, the application asks for the key when it first
 needs to contact Venice. A key entered in that dialog is retained only for the
 current run.
 
@@ -60,9 +63,10 @@ directory and creates a subfolder named after the project. Describe the overall
 video style, choose a renderer and its settings, then add media on the final page. **Create Project** saves
 the project and opens it in the editor.
 
-With an API key, the renderer page loads models and their advertised settings
-from Venice. Choose **Refresh Models…** in the wizard or **Tools → Refresh
-Models** in the editor to enter a key or fetch the catalog again. You can set up
+With a configured environment-mode API key, the renderer page loads models and
+their advertised settings from Venice automatically. In keyring mode, choose
+**Refresh Models…** in the wizard or **Tools → Refresh Models** in the editor to
+request the catalog and unlock if necessary. You can set up
 a project offline with the built-in default and refresh before rendering.
 
 The window is divided into five tabs: **Project**, **Scenes & Characters**,
@@ -519,7 +523,7 @@ resubmitted with the required consent record.
 
 ### No models appear
 
-Check the API key and network connection, then select **Tools → Refresh Models**. The
+Check the keyring or environment credential and network connection, then select **Tools → Refresh Models**. The
 tool accepts Text-to-video, Reference-to-video, and single-starting-frame
 Image-to-video models with advertised clip lengths.
 

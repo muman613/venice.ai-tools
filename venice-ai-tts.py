@@ -38,6 +38,7 @@ from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
+from modules.venice_credentials import CredentialError
 from modules.tts import (
     API_BASE_URL,
     TTS_MODELS,
@@ -112,7 +113,7 @@ class TtsWorker(QObject):
                 response_format=self.response_format,
                 progress_callback=self.emit_progress,
             )
-        except (OSError, TextToSpeechError) as exc:
+        except (OSError, TextToSpeechError, CredentialError) as exc:
             LOGGER.exception("TTS queue item failed: source=%s", self.source_file)
             self.failed.emit(self.queue_index, str(exc))
             return

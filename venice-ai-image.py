@@ -44,6 +44,8 @@ from PySide6.QtWidgets import (
 )
 
 from modules.tts import get_venice_api_key
+from modules.qt_credentials import api_key_field
+from modules.venice_credentials import has_venice_credentials, require_venice_api_key
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
@@ -477,7 +479,7 @@ class MetadataWorker(QObject):
         """Fetch image models and style presets."""
         try:
             headers = {
-                "Authorization": f"Bearer {self.api_key}",
+                "Authorization": f"Bearer {require_venice_api_key(self.api_key)}",
                 "Accept": "application/json",
             }
 
@@ -495,7 +497,9 @@ class MetadataWorker(QObject):
                 )
             models = extract_image_models(models_response.json())
             edits_response = requests.get(
-                MODELS_URL, headers=headers, params={"type": "inpaint"}, timeout=HTTP_TIMEOUT
+                MODELS_URL, headers={"Authorization": f"Bearer {require_venice_api_key(self.api_key)}",
+                                     "Accept": "application/json"},
+                params={"type": "inpaint"}, timeout=HTTP_TIMEOUT
             )
             if not edits_response.ok:
                 raise VeniceAPIError(
@@ -505,7 +509,7 @@ class MetadataWorker(QObject):
 
             styles_response = requests.get(
                 IMAGE_STYLES_URL,
-                headers=headers,
+                headers={"Authorization": f"Bearer {require_venice_api_key(self.api_key)}", "Accept": "application/json"},
                 timeout=HTTP_TIMEOUT,
             )
             if not styles_response.ok:
@@ -598,7 +602,7 @@ class ImageGenerationWorker(QObject):
             response = requests.post(
                 self.endpoint,
                 headers={
-                    "Authorization": f"Bearer {self.api_key}",
+                    "Authorization": f"Bearer {require_venice_api_key(self.api_key)}",
                     "Content-Type": "application/json",
                     "Accept": f"image/{self.output_format}" if self.reference_paths else "application/json",
                 },
@@ -650,9 +654,7 @@ class ImageGenerationWindow(QMainWindow):
         self.resize(1180, 720)
         self.build_menu()
 
-        self.api_key_edit = QLineEdit(get_venice_api_key() or "")
-        self.api_key_edit.setEchoMode(QLineEdit.Password)
-        self.api_key_edit.setPlaceholderText("VENICE_API_KEY")
+        self.api_key_edit = api_key_field(get_venice_api_key)
 
         self.model_combo = WidePopupComboBox()
         self.model_combo.setEditable(True)
@@ -1151,7 +1153,7 @@ class ImageGenerationWindow(QMainWindow):
             return
 
         api_key = self.api_key_edit.text().strip()
-        if not api_key:
+        if not has_venice_credentials(api_key):
             QMessageBox.warning(self, "Missing API key", "Enter your Venice AI API key first.")
             return
 
@@ -1633,7 +1635,7 @@ class ImageGenerationWindow(QMainWindow):
         if self.description_check.isChecked():
             description = self.description_edit.toPlainText().strip()
 
-        if not api_key:
+        if not has_venice_credentials(api_key):
             QMessageBox.warning(self, "Missing API key", "Enter your Venice AI API key first.")
             return
         if not option.model_id:
