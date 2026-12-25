@@ -51,6 +51,7 @@ def _stage_payload(root):
     files = ["install.py", "requirements.txt", "LICENSE", "COPYING.GPL", "NOTICE"]
     files.extend(f"{command}.py" for command in COMMANDS)
     files.extend(str(path.relative_to(SOURCE)) for path in (SOURCE / "modules").glob("*.py"))
+    files.extend(str(path.relative_to(SOURCE)) for path in (SOURCE / "translations").glob("*.qm"))
     for filename in files:
         _copy(SOURCE / filename, app / filename)
     _copy(PACKAGING / "configure_runtime.py", app / "configure_runtime.py")

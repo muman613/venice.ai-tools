@@ -135,7 +135,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `tts` for narration. Venice chat and prompt management are implemented in the script. |
 | Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library). |
 | Image Editor | [venice-ai-image-edit.py](../venice-ai-image-edit.py) | `image_edit`, `image_edit_gui`. The executable dispatches to the CLI when arguments are supplied. |
-| Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_catalog`, `image_catalog_gui`, `image_edit` for image decoding. Arguments select CLI mode. |
+| Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_catalog`, `image_catalog_gui`, `qt_locale`, `image_edit` for image decoding. Arguments select CLI mode. |
 | Image Browser | [venice-ai-image-browser.py](../venice-ai-image-browser.py) | `image_catalog`, `image_catalog_browser_gui`, `image_edit_gui`, `qt_theme`, `qt_window`. An optional argument opens a catalog file or directory. |
 | Character Editor | [venice-ai-character-editor.py](../venice-ai-character-editor.py) | `character_editor`, `character_editor_gui`, `video_project`, `slideshow_project`, `image_edit`, `image_edit_gui`, `qt_theme`. |
 | Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution. The script contains the video-model, quote, generation and stitching worker used by the Project Builder. |
@@ -2262,7 +2262,7 @@ and returns its exit status.
 | `fetch_vision_models(*, api_key=None)` | GET `/models?type=text` and return online vision-enabled models as a list of `VisionModel` values. Each contains `model_id`, `name`, and optional USD rates `input_price` and `output_price` per million tokens. |
 | `estimate_cost(model, image, prompt=DEFAULT_PROMPT, *, max_tokens=DEFAULT_MAX_TOKENS)` | Return `(estimated_usd, estimated_input_tokens)` or `None` if pricing is missing. The image approximation uses one token per 32×32 pixel patch, plus prompt tokens. The output estimate uses the full completion limit. |
 | `format_estimate(estimate, max_tokens)` | Format an estimate or missing-price message for display. |
-| `describe_image(image, prompt=DEFAULT_PROMPT, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS)` | Send one `EditImage` as an inline data URL to `POST /chat/completions`. Return an `ImageDescription` with `text`, `truncated`, and optional `billed_usd` and `billed_diem` fields. `billing_summary()` formats the reported charge. |
+| `describe_image(image, prompt=DEFAULT_PROMPT, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS)` | Send one `EditImage` as an inline data URL to `POST /chat/completions`. Return an `ImageDescription` with `text`, `truncated`, and optional `billed_usd` and `billed_diem` fields. `billing_summary()` formats the reported charge and `reported_charges()` returns the displayable `(amount, currency)` pairs for localized formatting. |
 | `main(argv=None)` | Run CLI model listing, cost estimation, or image description and return an exit status. |
 
 `DEFAULT_MODEL` is `venice-uncensored-1-2` and `DEFAULT_MAX_TOKENS` is 1024.
@@ -2287,6 +2287,44 @@ print(result.text)
 
 See the [Image to Text user manual](venice-ai-image-to-text-user-manual.md)
 for desktop and CLI usage.
+
+### Desktop translation catalogs
+
+[modules.qt_locale](../modules/qt_locale.py) stores the suite preference in
+`QSettings("VeniceAITools", "Suite")` under `interface/language`.
+`interface_language()` reads the selection and
+`set_interface_language(language)` writes it. The supported codes are
+`en`, `es`, `de`, `zh_CN`, `zh_TW`, and `he`. Use an empty string
+to follow the system language.
+
+Call `install_translations(app, "image_to_text")` after creating
+`QApplication` and before building any windows. It loads the selected
+app catalog and Qt's standard dialog translations when available, then sets
+the Qt default locale and layout direction. The app displays English when
+the selected catalog is missing or no preferred system language is supported.
+The translated **Refresh Models** action checks `has_venice_credentials`
+before starting the request. In keyring mode the shared `api_key_field`
+displays the provider without loading the key. The worker resolves the key
+when the user requests a refresh or description.
+
+Wrap new interface strings in `self.tr()` and format dynamic values after
+looking up the translation. From the repository root with the virtual
+environment active, update the tracked translation sources:
+
+```bash
+pyside6-lupdate modules/image_to_text_gui.py -no-obsolete -locations none \
+    -source-language en -ts translations/image_to_text_*.ts
+```
+
+Edit the `.ts` files in Qt Linguist and recompile them:
+
+```bash
+pyside6-lrelease translations/image_to_text_*.ts
+```
+
+Commit the source and compiled catalogs together. Source launches load
+the compiled files from `translations/`. The per-user installer and Debian package
+copy those files into the installed application's `translations/` directory.
 
 ## 22. Venice credential storage
 

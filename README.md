@@ -400,6 +400,11 @@ included images in their own folders and store their descriptions,
 SHA-256 fingerprints, and relative image paths in
 `image-descriptions.sqlite3` in the scanned directory.
 
+Use **Interface language** to choose English, Spanish, German, Simplified
+Chinese, Traditional Chinese, Hebrew, or the system default. This is a
+suite-wide preference, currently used by the Image to Text desktop app.
+Reopen the app to apply a change.
+
 ```bash
 venice-ai-image-to-text
 ```

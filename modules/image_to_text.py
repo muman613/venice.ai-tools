@@ -48,15 +48,25 @@ class ImageDescription:
     billed_usd: float | None = None
     billed_diem: float | None = None
 
+    def reported_charges(self):
+        """Return the displayable charges as (amount, currency) pairs."""
+        charges = []
+        if self.billed_usd is not None and (self.billed_usd or not self.billed_diem):
+            charges.append((self.billed_usd, "USD"))
+        if self.billed_diem:
+            charges.append((self.billed_diem, "DIEM"))
+        if self.billed_diem == 0 and self.billed_usd is None:
+            charges.append((0, "DIEM"))
+        return charges
+
     def billing_summary(self):
         """Format the charge in the currencies reported by Venice."""
         charges = []
-        if self.billed_usd is not None and (self.billed_usd or not self.billed_diem):
-            charges.append(f"${self.billed_usd:.6f} USD")
-        if self.billed_diem:
-            charges.append(f"{self.billed_diem:.6f} DIEM")
-        if self.billed_diem == 0 and self.billed_usd is None:
-            charges.append("0 DIEM")
+        for amount, currency in self.reported_charges():
+            if currency == "USD":
+                charges.append(f"${amount:.6f} USD")
+            else:
+                charges.append(f"{amount:.6f} DIEM" if amount else "0 DIEM")
         return f"Venice reported: {' + '.join(charges)}" if charges else ""
 
 
