@@ -1,4 +1,4 @@
-"""Shared dictionary management and selection for the Image to Text desktop tools."""
+"""Shared dictionary management and selection for desktop tools."""
 
 from functools import partial
 import json
@@ -22,10 +22,12 @@ class DictionaryMenu(QMenu):
 
     changed = Signal()
 
-    def __init__(self, window):
+    def __init__(self, window, *, project_selection=False):
         super().__init__("&Dictionary", window)
         window.menuBar().addMenu(self)
         self.library = DictionaryLibrary()
+        self._project_selection = project_selection
+        self._identifier = None
         self.entries = ()
         self.active = None
         self.groups = load_config(DEFAULT_DICTIONARY)
@@ -38,7 +40,13 @@ class DictionaryMenu(QMenu):
         self.use_menu.setToolTipsVisible(True)
         self._watcher = QFileSystemWatcher(self)
         self._watcher.fileChanged.connect(self._refresh)
-        self._migrate_preference()
+        if not project_selection:
+            self._migrate_preference()
+        self._refresh()
+
+    def set_project_dictionary(self, identifier):
+        """Restore a project's UUID, or use the shared selection for a new project."""
+        self._identifier = identifier
         self._refresh()
 
     def _migrate_preference(self):
@@ -59,12 +67,22 @@ class DictionaryMenu(QMenu):
     def _refresh(self):
         try:
             self.entries, selected = self.library.snapshot()
+            if self._project_selection and self._identifier:
+                selected = next((entry for entry in self.entries if entry.uuid == self._identifier), None)
+                if selected is None:
+                    raise ValueError("The project dictionary is unavailable. Choose a dictionary.")
             self.groups = load_config(selected.path)
             self.active = selected
+            if self._project_selection:
+                self._identifier = selected.uuid
         except _ERRORS as exc:
             self.active = None
-            self.groups = load_config(DEFAULT_DICTIONARY)
-            self.parent().statusBar().showMessage(f"Using the sample dictionary. {exc}")
+            if self._project_selection:
+                self.groups = []
+                self.parent().statusBar().showMessage(str(exc))
+            else:
+                self.groups = load_config(DEFAULT_DICTIONARY)
+                self.parent().statusBar().showMessage(f"Using the sample dictionary. {exc}")
         manifest = str(self.library.manifest)
         if self.library.manifest.is_file() and manifest not in self._watcher.files():
             self._watcher.addPath(manifest)
@@ -72,7 +90,8 @@ class DictionaryMenu(QMenu):
         for entry in self.entries:
             action = self.use_menu.addAction(entry.name.replace("&", "&&"), partial(self._select, entry.uuid))
             action.setCheckable(True)
-            action.setChecked(entry == self.active or (self.active is None and entry.uuid == SAMPLE_UUID))
+            action.setChecked(entry == self.active or (self.active is None and not self._project_selection
+                                                        and entry.uuid == SAMPLE_UUID))
             action.setToolTip(entry.comment or entry.path)
         has_custom = any(entry.uuid != SAMPLE_UUID for entry in self.entries)
         self.edit_action.setEnabled(has_custom)
@@ -81,7 +100,10 @@ class DictionaryMenu(QMenu):
 
     def _select(self, identifier):
         try:
-            self.library.select(identifier)
+            if self._project_selection:
+                self._identifier = identifier
+            else:
+                self.library.select(identifier)
         except _ERRORS as exc:
             QMessageBox.warning(self.parent(), "Use Dictionary", str(exc))
         self._refresh()
@@ -109,8 +131,10 @@ class DictionaryMenu(QMenu):
         dialog = DictionaryEditor(self.parent(), name, comment, config)
         while dialog.exec() == QDialog.Accepted:
             try:
-                self.library.store(dialog.name.text(), dialog.comment.text(), json.dumps(dialog.config),
-                                   identifier=identifier)
+                entry = self.library.store(dialog.name.text(), dialog.comment.text(), json.dumps(dialog.config),
+                                           identifier=identifier)
+                if self._project_selection and identifier is None:
+                    self._identifier = entry.uuid
             except _ERRORS as exc:
                 QMessageBox.warning(dialog, "Save Dictionary", str(exc))
                 continue
@@ -154,6 +178,8 @@ class DictionaryMenu(QMenu):
             return
         try:
             self.library.delete(entry.uuid)
+            if self._project_selection and entry == self.active:
+                self._identifier = SAMPLE_UUID
         except _ERRORS as exc:
             QMessageBox.warning(self.parent(), "Delete Dictionary", str(exc))
         self._refresh()

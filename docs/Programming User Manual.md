@@ -28,6 +28,7 @@ Programmer reference for the shared Python modules
 - [20. Production projects](#20-production-projects)
 - [21. Image to Text](#21-image-to-text)
 - [22. Venice credential storage](#22-venice-credential-storage)
+- [23. Text Colorizer](#23-text-colorizer)
 
 ## 1. Development environment
 
@@ -147,6 +148,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Suno Music Project | [suno-ai-music-project.py](../suno-ai-music-project.py) | `suno_mcp`, `suno_music_project`, `venice_songwriting`, `tts`, `qt_theme`. |
 | Audio Post-Processing | [venice-ai-audio-post-processing.py](../venice-ai-audio-post-processing.py) | `audio_post_processing`, `audio_timeline`, `audio_timeline_gui`, `audio_post_processing_gui`, `music_video`, `qt_theme`. |
 | Classic Video Generator | [venice-ai-video-classic.py](../venice-ai-video-classic.py) | Contains its fixed-length video workflow and worker in the script. |
+| Text Colorizer | [venice-ai-colorizer.py](../venice-ai-colorizer.py) | `colorizer_gui`, `colorizer_project`, `document_queue`, `dictionary_menu`, `colorizer` and `html_text_extractor`. |
 | Text to Speech | [venice-ai-tts.py](../venice-ai-tts.py) | `tts`, `tts_project` and `html_text_extractor`. |
 | Model Listing Helper | [list-models.py](../list-models.py) | Queries Venice models and prints metadata matching Wan 2.7. |
 | API Keyring | [venice-ai-keyring.py](../venice-ai-keyring.py) | `venice_credentials`, `venice_credentials_linux`, `venice_credentials_windows`, `venice_credentials_macos`, `keyring_gui`, `qt_credentials`. |
@@ -580,11 +582,13 @@ This module extracts readable text from HTML using Beautiful Soup. It is useful 
 | Signature | Behavior |
 | --- | --- |
 | `format_text(text, width=80, indent="    ")` | Joins lines within paragraphs and preserves blank-line paragraph breaks. The width and indent arguments are reserved for compatibility. |
-| `extract_text_from_html(html, source=None)` | Parses HTML text or a readable stream, preserving paragraph boundaries. Uses the optional source label in warnings. Returns a string. |
-| `extract_text(filename)` | Reads a file as UTF-8 with a Windows-1252 fallback and a warning when necessary. Returns extracted text. |
+| `extract_text_from_html(html, source=None, *, body_only=False)` | Parses HTML text or a readable stream, preserving paragraph boundaries. Uses the optional source label in warnings. Returns a string. |
+| `extract_text(filename, *, body_only=False)` | Reads a file as UTF-8 with a Windows-1252 fallback and a warning when necessary. Returns extracted text. |
 | `dump_text(filename)` | Prints the result of `extract_text()` to standard output. |
 
-The extraction uses the HTML parser's text content and performs general-purpose paragraph normalization.
+Both extractors normalize paragraphs. With `body_only=True`, they use the body
+when present, skip metadata, scripts, styles and templates, and add breaks
+between headings, list entries, table rows and other blocks.
 
 ### Example — extract paragraphs
 
@@ -1555,7 +1559,7 @@ print(draft["style"])
 
 Source file [modules/qt_theme.py](../modules/qt_theme.py).
 
-`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 15 graphical applications use the shared palette.
+`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 17 graphical applications use the shared palette.
 
 After creating the File menu with `modules.qt_menus.add_quit_action`, call
 `add_theme_menu(window, settings, default="dark", on_change=None)` to insert
@@ -2149,10 +2153,16 @@ The `frequency_checkbox` controls counts in the preview,
 project history, and HTML exports. Both checkboxes start checked. The raw
 Markdown remains available through **Copy Text** and in the manifest.
 Both installers include `modules/sample-patterns.json` beside the Python
-modules. The two windows use `modules.dictionary_menu.DictionaryMenu(window)`
+modules. The two windows use `modules.dictionary_menu.DictionaryMenu(window, *, project_selection=False)`
 to select a shared dictionary. The menu exposes compiled `groups` and emits
 `changed` after a selection or library change. A Qt file watcher refreshes
 other open windows when the manifest is replaced.
+
+Text Colorizer passes `project_selection=True` and calls
+`menu.set_project_dictionary(identifier)` with a saved UUID or `None` to
+start with the shared choice. Selecting an existing dictionary in this mode
+changes the project selection. A missing UUID leaves `menu.active` unset
+until the user selects a replacement.
 
 `modules.dictionary_library.DictionaryLibrary(directory=None)` manages
 `manifest.json` under `~/.local/share/venice-ai-tools/dictionaries/`, using
@@ -2515,3 +2525,65 @@ touching the user's saved credential. The Windows and macOS CI jobs also enable
 record names and a disposable keychain file. These fixtures use programmatic
 authentication. To exercise the actual interactive password prompts, run the
 manager separately on the target platform using a test credential.
+
+## 23. Text Colorizer
+
+[modules/colorizer_project.py](../modules/colorizer_project.py) manages a
+version 1 `venice-colorizer` project. Its `project.venice-colorizer-project.json`
+manifest stores a dictionary UUID, the frequency option and an ordered list
+of source paths, output filenames, statuses and errors. The `output/` directory
+is relative to the manifest. Internal source paths are relative and external
+paths are absolute.
+
+| API | Behavior |
+| --- | --- |
+| `ColorizerProject(output_dir, dictionary_uuid=SAMPLE_UUID, include_frequencies=True, jobs=[])` | Hold the project options and an independent list of jobs. |
+| `ColorizerProject.create(parent, name)` | Create the named folder and return the project and manifest path. |
+| `project.add_files(files)` / `project.add_directory(directory)` | Append distinct documents from paths or a recursive scan, skipping the output folder. Return the added count. |
+| `project.configure(dictionary_uuid, include_frequencies, *, rules_changed=False)` | Update the options and requeue all jobs when either option changes or the rules have been edited. |
+| `project.save(filename)` / `ColorizerProject.load(filename)` | Atomically save or validate and restore the project. Interrupted jobs and missing completed outputs return to the queue. |
+| `ColorizerJob(source, output, status="queued", error="")` | Hold source and report paths, a status and a diagnostic string. |
+| `job.requeue()` | Set the status to `queued` and clear the error. |
+| `job.render(groups, *, include_frequencies=True)` | Extract readable text and atomically write a standalone HTML report. Raises on failure. The caller tracks job status. |
+
+[modules/document_queue.py](../modules/document_queue.py) provides shared
+helpers for Text to Speech and Text Colorizer. `scan_directory(directory, *, exclude=None)`
+returns sorted paths for `.txt`, `.md`, `.html` and `.htm` files, skipping
+symlinks and the optional excluded tree. `stored_path(path, root)` and
+`read_path(value, root)` convert between filesystem paths and manifest strings.
+`create_project(project_class, parent, name, directory, filename)` creates a
+project with its output folder and returns the project and manifest path.
+`add_documents(project, files, extension, make_job, *, exclude_output=False)`
+calls `make_job(source, output)` for each new document and returns the count.
+
+This offline example creates a fresh project and renders its documents with
+the sample dictionary.
+
+```python
+from pathlib import Path
+from modules.colorizer import DEFAULT_DICTIONARY, load_config
+from modules.colorizer_project import ColorizerProject
+
+project, manifest = ColorizerProject.create(Path.cwd(), "Editorial review")
+project.add_directory("documents")
+groups = load_config(DEFAULT_DICTIONARY)
+for job in project.jobs:
+    try:
+        job.render(groups, include_frequencies=project.include_frequencies)
+    except (OSError, ValueError) as exc:
+        job.status, job.error = "failed", str(exc)
+    else:
+        job.status = "done"
+    project.save(manifest)
+```
+
+The desktop entry point is `python venice-ai-colorizer.py`.
+[modules/colorizer_gui.py](../modules/colorizer_gui.py) provides
+`ColorizerWindow()` for a running `QApplication`. Its `new_project()` and
+`open_project()` methods show pickers. `choose_files()` and `choose_directory()`
+append to the queue. `save_project()` returns a success flag.
+`start_conversion()` runs one `ColorizerWorker(job, groups, frequencies, parent)`
+at a time and saves the result after each worker finishes. The window holds
+a project lock and stores the parent folder under `paths/projects` in
+`QSettings("VeniceAI", "TextColorizer")`.
+See the [Text Colorizer manual](venice-ai-colorizer-user-manual.md).

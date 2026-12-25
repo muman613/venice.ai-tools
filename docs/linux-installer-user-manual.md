@@ -23,8 +23,8 @@ Python packages from `requirements.txt`. Keep the internet connection active
 while APT installs the dependencies. PyTorch and Qt can require several
 gigabytes of disk space, so this step can take time.
 
-When APT finishes, all 16 graphical applications are available in the
-applications menu. All 18 commands are installed in `/usr/bin` and can be
+When APT finishes, all 17 graphical applications are available in the
+applications menu. All 19 commands are installed in `/usr/bin` and can be
 used by any Linux user. For example, start the Image Generator or display
 the Suno Library CLI help.
 

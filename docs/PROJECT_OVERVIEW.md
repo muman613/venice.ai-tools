@@ -201,6 +201,15 @@ Export writing in TXT, Markdown, or HTML, save an entire session for reference,
 or turn the latest response into an MP3 narration. This is particularly useful
 for creators who want to work in both written and spoken formats.
 
+### Highlight documents in batches
+
+**Text Colorizer** scans a directory tree or accepts individual text, Markdown
+and HTML documents. Pick a dictionary from the same library used by Image to
+Text and Image Browser. The project keeps its own selection and queue. Each
+document produces a standalone HTML report with highlighted terms and an
+optional frequency table. The conversion runs locally and saves progress
+after each document. [Text Colorizer manual](venice-ai-colorizer-user-manual.md)
+
 ### Build and refine a visual library
 
 The **Image Generator** makes it easy to explore creative directions through
@@ -258,7 +267,7 @@ The Settings menu provides a persistent description font and size preference.
 The app requests Markdown and displays it as colorized HTML in **Describe**
 and **Project History**. Clear **Highlight words** in **Describe** to inspect
 the Markdown. **Word frequency table** controls counts in previews and exports.
-The **Dictionary** menu in Image to Text and Image Browser manages a shared
+The **Dictionary** menu in Image to Text, Image Browser and Text Colorizer manages a shared
 per-user library. Import JSON files or create dictionaries in the editor.
 The active selection uses a UUID so renaming a dictionary preserves its identity.
 The preview runs locally and the project stores the original response.
@@ -402,5 +411,6 @@ project.
 [Image Editor manual](venice-ai-image-edit-user-manual.md) ·
 [Image to Text manual](venice-ai-image-to-text-user-manual.md) ·
 [Image Browser manual](venice-ai-image-browser-user-manual.md) ·
+[Text Colorizer manual](venice-ai-colorizer-user-manual.md) ·
 [Character Editor manual](venice-ai-character-editor-user-manual.md) ·
 [Character system programmer’s guide](character-system-programmers-guide.md)

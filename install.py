@@ -16,6 +16,7 @@ SOURCE = Path(__file__).resolve().parent
 APPLICATIONS = {
     "venice-ai-keyring": ("Venice AI API Keyring", "Settings;Security;"),
     "venice-ai-story-writer": ("Venice AI Story Writer", "Office;"),
+    "venice-ai-colorizer": ("Venice AI Text Colorizer", "Office;"),
     "venice-ai-image": ("Venice AI Image Generator", "Graphics;"),
     "venice-ai-image-edit": ("Venice AI Image Editor", "Graphics;"),
     "venice-ai-image-to-text": ("Venice AI Image to Text", "Graphics;"),

@@ -1,0 +1,93 @@
+"""Share document discovery, project paths and output allocation across batch tools."""
+
+import os
+from pathlib import Path
+
+
+SOURCE_SUFFIXES = {".txt", ".md", ".html", ".htm"}
+
+
+def scan_directory(directory, *, exclude=None):
+    """Return supported documents in relative path order without following links."""
+    root = Path(directory).resolve(strict=True)
+    excluded = Path(exclude).resolve() if exclude else None
+    files = []
+
+    def report_error(error):
+        raise error
+
+    for folder, subfolders, names in os.walk(root, onerror=report_error):
+        if excluded and Path(folder).is_relative_to(excluded):
+            subfolders.clear()
+            continue
+        for name in names:
+            path = Path(folder) / name
+            if path.suffix.lower() in SOURCE_SUFFIXES and not path.is_symlink() and path.is_file():
+                files.append(path)
+    return sorted(files, key=lambda path: (str(path).casefold(), str(path)))
+
+
+def stored_path(path, root):
+    """Store internal paths relative to the project and external paths as absolute."""
+    # Paths inside the project move with it. External documents keep their original locations.
+    return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+
+
+def read_path(value, root):
+    """Resolve a stored project path, rejecting invalid paths and relative traversal."""
+    if not isinstance(value, str) or not value.strip() or "\0" in value:
+        raise ValueError("Invalid project path.")
+    path = Path(value)
+    if not path.is_absolute() and ".." in path.parts:
+        raise ValueError("Relative paths must stay inside the project folder.")
+    return root / path
+
+
+def create_project(project_class, parent, name, directory, filename):
+    """Create the project folder, output directory and initial manifest together."""
+    name = name.strip()
+    if not name or not name.isprintable() or name in (".", "..") or "/" in name or "\\" in name:
+        raise ValueError("Enter a project name without directory separators.")
+    root = Path(parent).resolve(strict=True) / name
+    root.mkdir()
+    project = project_class(root / directory)
+    try:
+        project.output_dir.mkdir()
+        project.save(root / filename)
+    except (OSError, ValueError):
+        if project.output_dir.is_dir():
+            project.output_dir.rmdir()
+        root.rmdir()
+        raise
+    return project, root / filename
+
+
+def add_documents(project, files, extension, make_job, *, exclude_output=False):
+    """Append distinct documents with stable, collision-free output names."""
+    sources = {job.source for job in project.jobs}
+    excluded = project.output_dir.resolve() if exclude_output else None
+    added = []
+    for filename in files:
+        source = Path(filename).resolve(strict=True)
+        if excluded and source.is_relative_to(excluded):
+            continue
+        if source in sources or not source.is_file() or source.suffix.lower() not in SOURCE_SUFFIXES:
+            continue
+        sources.add(source)
+        added.append(source)
+    if not added:
+        return 0
+    if project.output_dir is None:
+        project.output_dir = added[0].parent
+    reserved = {job.output.name.casefold() for job in project.jobs}
+    if project.output_dir.is_dir():
+        reserved.update(path.name.casefold() for path in project.output_dir.iterdir())
+    for source in added:
+        name = f"{source.stem}{extension}"
+        number = 2
+        while name.casefold() in reserved:
+            name = f"{source.stem}-{number}{extension}"
+            number += 1
+        reserved.add(name.casefold())
+        project.jobs.append(make_job(source, project.output_dir / name))
+    return len(added)
