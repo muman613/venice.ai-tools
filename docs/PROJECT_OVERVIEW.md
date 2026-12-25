@@ -260,17 +260,25 @@ plain text and displays an HTML report with styled matches and word counts.
 The app includes the converter, colorizer and sample dictionary. Choose a
 custom JSON dictionary through **Settings → Highlight Dictionary…**.
 The preview runs locally and the project stores the original response.
-The **Directory Catalog** tab scans a folder and its subfolders and runs sequential vision requests
-in background threads. Optional additional instructions guide filenames and
+
+The **Directory Catalog** tab loads the folder's SQLite catalog before scanning
+the folder and its subfolders. It shows saved descriptions first and queues new
+relative paths for sequential vision requests in a background thread.
+Optional additional instructions guide filenames and
 descriptions within the catalog's JSON format. Queue rows and progress update
 as results arrive, and the status shows elapsed time for the active request and
 ready and failed counts. Users can browse image previews and completed suggestions
 during analysis.
-The row context menu opens the image in the system viewer and moves unwanted
-files to the system Trash when the queue is idle.
+The row context menu opens the image in the system viewer and moves an individual
+file to the system Trash when the queue is idle. The **Edit** menu can clear
+**Include** for failed descriptions or move all images checked in **Delete**
+to the system Trash after confirmation.
 After analysis finishes or stops, users can edit suggestions and rename the
 approved files in place. A SQLite catalog in the scanned directory
 stores the descriptions, SHA-256 fingerprints, and directory-relative links to the renamed images.
+For a **Saved** row, **Edit → Copy to Project** copies the approved image and
+its description into the open project's numbered assets, saves the manifest,
+and switches to **Describe**. The original image stays in the catalog.
 
 ### Browse a saved image catalog
 

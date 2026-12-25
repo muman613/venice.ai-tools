@@ -15,7 +15,7 @@ from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox
 
-from modules import image_catalog, image_catalog_gui, image_to_text, image_to_text_gui
+from modules import image_catalog, image_catalog_gui, image_to_text, image_to_text_gui, image_to_text_project
 
 
 class CatalogTests(unittest.TestCase):
@@ -256,7 +256,13 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(panel.table.item(0, 4).text(), "Ready")
         self.assertEqual(panel.table.item(1, 4).text(), "Failed")
         self.assertFalse(panel.apply_button.isEnabled())
-        panel.table.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
+        self.assertTrue(window.edit_menu.isEnabled())
+        self.assertTrue(panel.unselect_failed_action.isEnabled())
+        panel.unselect_failed_action.trigger()
+        self.assertEqual(panel.table.item(0, 0).checkState(), Qt.CheckState.Checked)
+        self.assertEqual(panel.table.item(1, 0).checkState(), Qt.CheckState.Unchecked)
+        self.assertEqual(panel.table.item(1, 5).checkState(), Qt.CheckState.Unchecked)
+        self.assertFalse(panel.unselect_failed_action.isEnabled())
         self.assertTrue(panel.apply_button.isEnabled())
         panel.table.item(1, 0).setCheckState(Qt.CheckState.Checked)
         panel.additional_instructions.setPlainText("Focus on the foreground.")
@@ -290,6 +296,134 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue((nested / "orange.jpg").is_file())
         self.assertEqual(panel.fingerprint_edit.text(), suggestions[0].sha256)
         self.assertFalse(panel.apply_button.isEnabled())
+
+        # A rescan restores both saved rows before a new file with a reused basename.
+        new = self.root / "orange.jpg"
+        Image.new("RGB", (32, 32), "red").save(new)
+        panel.scan(self.root)
+        wait_for_worker()
+        self.assertEqual([panel.table.item(i, 4).text() for i in range(3)], ["Saved", "Saved", "Queued"])
+        self.assertEqual(panel.table.item(1, 1).text(), "Trips/b.jpg")
+        self.assertEqual(panel.table.item(1, 2).text(), "orange.jpg")
+        self.assertEqual(panel.rows[1].path, nested / "orange.jpg")
+        self.assertEqual(panel.description_edit.toPlainText(), "Edited blue description.")
+        self.assertEqual(panel.fingerprint_edit.text(), suggestions[0].sha256)
+        self.assertTrue(panel.description_edit.isReadOnly())
+        self.assertEqual(panel.table.item(0, 0).checkState(), Qt.CheckState.Unchecked)
+        with patch.object(image_catalog_gui, "suggest_image", return_value=self._suggestion(new, "red.jpg")) as suggest:
+            panel.generate_button.click()
+            wait_for_worker()
+        suggest.assert_called_once()
+        self.assertEqual(suggest.call_args.args[0], new)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            panel.apply_button.click()
+            wait_for_worker()
+
+    def test_copy_selected_catalog_entry_to_project(self):
+        """Copy only approved images, using their current filenames and saved descriptions."""
+        app = QApplication.instance() or QApplication([])
+        with (patch.object(image_to_text_gui, "get_venice_api_key", return_value=""),
+              patch.object(image_to_text_gui, "QSettings", return_value=QSettings(
+                  str(self.root / "settings.ini"), QSettings.IniFormat))):
+            window = image_to_text_gui.ImageToTextWindow()
+        panel = window.catalog
+        discard = patch.object(panel, "confirm_discard", return_value=True)
+        discard.start()
+        self.addCleanup(discard.stop)
+        self.addCleanup(window.close)
+        action = window.copy_to_project_action
+        self.assertIn(action, window.edit_menu.actions())
+        image_catalog.apply_catalog(self.root, [self._suggestion(self.first, "blue.PNG")])
+        saved = self.root / "blue.PNG"
+        database = self.database.read_bytes()
+
+        def wait_for_worker():
+            for _ in range(200):
+                app.processEvents()
+                if not panel.busy and window.worker is None:
+                    return
+                QTest.qWait(10)
+            self.fail("Catalog or project worker did not finish")
+
+        window.tabs.setCurrentWidget(panel)
+        panel.scan(self.root)
+        wait_for_worker()
+        self.assertFalse(action.isEnabled())
+        project = image_to_text_project.ImageToTextProject.create(
+            self.root, "Trip", settings=window._current_project_settings())
+        window._set_project(project)
+        window.tabs.setCurrentWidget(panel)
+        panel.table.setCurrentCell(1, 1)
+        self.assertFalse(action.isEnabled())
+        panel.table.setCurrentCell(0, 1)
+        self.assertTrue(action.isEnabled())
+        with patch.object(image_to_text_gui, "describe_image") as describe:
+            action.trigger()
+            wait_for_worker()
+            describe.assert_not_called()
+        self.assertEqual(window.tabs.currentIndex(), 0)
+        self.assertEqual(window.image_path, project.root / "images/Trip-001-r01.png")
+        self.assertEqual(window.image_path.read_bytes(), saved.read_bytes())
+        self.assertEqual(window.response.toPlainText(), "A reviewable image.")
+        self.assertEqual(window.current_description, 1)
+        self.assertEqual(window.history_response.toPlainText(), window.response.toPlainText())
+        self.assertEqual((project.root / "descriptions/Trip-001.txt").read_text(), "A reviewable image.\n")
+        self.assertEqual(self.database.read_bytes(), database)
+        self.assertEqual(image_to_text_project.ImageToTextProject.load(project.root).descriptions, project.descriptions)
+
+        window.tabs.setCurrentWidget(panel)
+        panel.table.setCurrentCell(1, 1)
+        window.key_edit.setText("offline-key")
+        with patch.object(image_catalog_gui, "suggest_image", return_value=self._suggestion(self.second, "new.jpg")):
+            panel.generate_button.click()
+            wait_for_worker()
+        story = "Edited **color** story\nSecond line"
+        panel.description_edit.setPlainText(story)
+        self.assertFalse(action.isEnabled())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            with patch.object(image_catalog_gui, "apply_catalog", side_effect=OSError("Catalog write failed")):
+                panel.apply_button.click()
+                wait_for_worker()
+            self.assertFalse(action.isEnabled())
+            panel.apply_button.click()
+            wait_for_worker()
+        self.assertEqual(panel.table.item(1, 4).text(), "Saved")
+        self.assertTrue(action.isEnabled())
+        window.highlight_checkbox.setChecked(True)
+        approved = self.root / "new.jpg"
+        database = self.database.read_bytes()
+        with patch.object(image_to_text_project, "save_project", side_effect=OSError("disk full")):
+            action.trigger()
+            wait_for_worker()
+        self.assertIn("disk full", window.status.text())
+        self.assertIs(window.tabs.currentWidget(), panel)
+        self.assertEqual(len(project.images), 1)
+        self.assertFalse((project.root / "images/Trip-002-r01.jpg").exists())
+        self.assertFalse((project.root / "descriptions/Trip-002.txt").exists())
+        action.trigger()
+        wait_for_worker()
+        self.assertEqual(window.tabs.currentIndex(), 0)
+        self.assertEqual(window.image_path.read_bytes(), approved.read_bytes())
+        self.assertIs(window.description_views.currentWidget(), window.highlighted_response)
+        self.assertIn("Edited color story", window.highlighted_response.toPlainText())
+        self.assertIn("Matched Word Frequencies", window.highlighted_response.toPlainText())
+        self.assertEqual(window.response.toPlainText(), story)
+        self.assertEqual(window.history_response.toPlainText(), story)
+        self.assertEqual((project.root / "descriptions/Trip-002.txt").read_text(), story + "\n")
+        self.assertEqual(window.history_images.count(), 2)
+        self.assertEqual(window.current_description, 2)
+        self.assertEqual(project.descriptions[-1].model, "vision")
+        self.assertEqual(project.descriptions[-1].image_number, 2)
+        self.assertEqual(self.database.read_bytes(), database)
+        self.assertEqual(panel.table.item(1, 4).text(), "Saved")
+        self.assertEqual(project.settings, window._current_project_settings())
+        window.tabs.setCurrentWidget(panel)
+        Image.new("RGB", (32, 32), "green").save(approved)
+        action.trigger()
+        wait_for_worker()
+        self.assertIn("image changed", window.status.text())
+        self.assertIs(window.tabs.currentWidget(), panel)
+        self.assertEqual(len(project.images), 2)
 
     def test_row_context_menu_opens_and_trashes_current_files(self):
         """Use the selected row's original or approved path and update the queue only after trash succeeds."""
@@ -353,8 +487,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(panel.table.rowCount(), 2)
         self.assertIn("Could not move image to Trash", panel.status.text())
 
-        trash = self.root / "mock-trash"
-        trash.mkdir()
+        trash_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(trash_directory.cleanup)
+        trash = Path(trash_directory.name)
         gui_thread = get_ident()
 
         def trash_file(filename):
@@ -400,6 +535,43 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(panel.table.rowCount(), 0)
         self.assertTrue(panel.preview.source.isNull())
         self.assertFalse(panel.apply_button.isEnabled())
+        self.assertEqual(self._records(), original_records)
+
+        # Missing catalog links stay in SQLite. Only checked files should move,
+        # and a failed move must retain its own row and checkbox for retry.
+        for name in ("a.png", "b.png", "c.png", "d.png"):
+            Image.new("RGB", (32, 32), "green").save(self.root / name)
+        panel.scan(self.root)
+        wait_for_worker()
+        self.assertEqual(panel.table.rowCount(), 4)
+        self.assertEqual(panel.table.horizontalHeaderItem(5).text(), "Delete")
+        self.assertFalse(panel.delete_selected_action.isEnabled())
+        for index in (0, 1, 3):
+            panel.table.item(index, 5).setCheckState(Qt.CheckState.Checked)
+        panel.table.setCurrentCell(2, 1)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+            panel.delete_selected_action.trigger()
+        self.assertEqual(panel.table.rowCount(), 4)
+
+        def partial_trash(filename):
+            if Path(filename).name != "b.png":
+                return trash_file(filename)
+            file = Mock()
+            file.moveToTrash.return_value = False
+            file.errorString.return_value = "Offline trash failure"
+            return file
+
+        with (patch.object(QMessageBox, "question", return_value=QMessageBox.Yes),
+              patch.object(image_catalog_gui, "QFile", side_effect=partial_trash)):
+            panel.delete_selected_action.trigger()
+            wait_for_worker()
+        self.assertEqual([row.path.name for row in panel.rows], ["b.png", "c.png"])
+        self.assertEqual(panel.table.item(0, 5).checkState(), Qt.CheckState.Checked)
+        self.assertTrue(panel.delete_selected_action.isEnabled())
+        self.assertIn("Offline trash failure", panel.status.text())
+        self.assertTrue((trash / "a.png").is_file())
+        self.assertTrue((trash / "d.png").is_file())
+        self.assertTrue((self.root / "c.png").is_file())
         self.assertEqual(self._records(), original_records)
 
     def test_background_scan_and_live_review_during_generation(self):
@@ -474,6 +646,8 @@ class CatalogTests(unittest.TestCase):
             self.assertIn("Analyzing 2 of 3", panel.status.text())
             self.assertTrue(panel.table.isEnabled())
             self.assertFalse(panel.table.item(0, 0).flags() & Qt.ItemFlag.ItemIsUserCheckable)
+            self.assertFalse(panel.table.item(0, 5).flags() & Qt.ItemFlag.ItemIsUserCheckable)
+            self.assertFalse(panel.delete_selected_action.isEnabled())
             self.assertFalse(panel.apply_button.isEnabled())
             self.assertTrue(panel.additional_instructions.isReadOnly())
             panel.table.setCurrentCell(1, 1)

@@ -2194,7 +2194,8 @@ stores image numbers, original filenames, SHA-256 digests and relative paths,
 plus description numbers, image references, prompts, model IDs, token limits,
 `ImageDescription` values and exported text paths (which may be empty in older projects). The entire directory
 can be relocated without changing its links. Project writes use a lock and an
-atomic JSON update. The original image is removed only after its exact bytes,
+atomic JSON update. For a new description generated in **Describe**, the app
+removes the original image only after its exact bytes,
 numbered UTF-8 story file, and description record have been saved successfully.
 
 The optional `settings` object in the version 1 manifest contains the current
@@ -2212,6 +2213,7 @@ when available.
 | `project.restore_missing_descriptions()` | Restore missing or previously unexported story files from recorded descriptions, preserve existing text files, and return the number of files restored. The GUI invokes this on project open. |
 | `project.save_as(directory, name, *, settings=None)` | Create an independent named copy of a project with recorded images, descriptions, and text exports. Keep the record numbers and rename assets and relative links for the copy. Return the new `ImageToTextProject`. |
 | `project.record_description(source, image, result, *, prompt, model, max_tokens, model_name="")` | Archive an `EditImage` snapshot, automatically create a numbered story TXT file, record an `ImageDescription`, and update the project settings. Return `(ProjectImage, ProjectDescription, warning)` where the warning describes any retained or changed original. |
+| `project.copy_catalog_entry(suggestion)` | Load the approved `CatalogSuggestion.source` file, verify its SHA-256 digest, copy the image and description into numbered assets, and save the manifest. Return `(ProjectImage, ProjectDescription, EditImage)` with the loaded snapshot. Preserve the source and project settings. Reject empty descriptions or changed images with `ValueError`. |
 | `project.image_path(image)` | Resolve a `ProjectImage` within the project image directory. |
 | `project.story_name(description)` | Return the numbered story name for its generated or exported description. |
 | `project.export_description(number)` | Save a generated record to a numbered UTF-8 TXT file in `descriptions/`, returning its path and preserving existing unrelated files. |
@@ -2254,9 +2256,15 @@ suggestion to a cataloged file replaces its old path and description record.
 SQLite writers use an immediate transaction. Exclusive renames use Linux
 `renameat2` with `RENAME_NOREPLACE`, Windows `os.rename`, or exclusive hard-link
 creation followed by removal of the old filename where needed.
-The `ImageCatalogWidget` in `modules.image_catalog_gui` starts directory
-discovery recursively in a worker with `scan(directory)` and populates the resulting
-sorted queue in batches on the GUI thread. Its `busy` property remains true
+The `ImageCatalogWidget` in `modules.image_catalog_gui` runs `scan(directory)`
+in a worker. It reads the root database with `read_catalog` before calling
+`scan_directory`. It matches discovered files to `CatalogRecord.image_path`
+by their exact relative paths. Matching rows display the original name, current
+filename, saved description and fingerprint. The widget marks them **Saved**
+and excludes them from generation and approval. New paths start as **Queued**
+with **Include** checked. Each group follows the scan order, with saved rows first.
+Missing or excluded paths stay in SQLite. A failed scan preserves the previous queue.
+The widget populates the table in batches on the GUI thread. Its `busy` property remains true
 until discovery and queue population both complete. Before running sequential
 vision requests in a Qt worker, the widget snapshots the model, key, token
 limit, **Additional instructions**, and included unfinished images. Queued signals update
@@ -2266,11 +2274,25 @@ The table remains selectable during generation, and inclusion and suggestion edi
 become available once the worker finishes or stops. The review panel displays
 the submitted image's SHA-256 digest as a read-only, copyable fingerprint that
 persists across edits and renames.
+The widget's `selected_saved_entry` property returns a `CatalogSuggestion` with
+the selected **Saved** row's current path and approved description. It returns
+`None` for other rows and empty selections. With a project open, the main window's
+`copy_to_project_action` calls `copy_catalog_entry` in a worker. After saving the
+manifest, the window refreshes **Project History** and displays the new project
+image and story in **Describe**. The database records the model ID. Copied
+`ProjectDescription` entries use an empty prompt and `max_tokens=None` because
+the catalog lacks those request settings. The loader skips these entries when
+deriving settings for older manifests.
+The main window's **Edit** menu also exposes the widget's `unselect_failed_action`
+and `delete_selected_action` on the **Directory Catalog** tab. When idle,
+**Unselect failed items** clears **Include** for failed rows. **Delete selected
+items** uses the independent **Delete** checkboxes, which start unchecked.
 The row context menu opens the current on-disk path using `QDesktopServices.openUrl`.
-When idle, it can also move a selected image into the system Trash using
-`QFile.moveToTrash` in a worker. The widget removes the queue row only after a
-successful move and emits `trashed(Path)` with the original on-disk path. The
-main window marks a matching open image as being in the Trash. Saved catalog
+Both the single-row **Move to Trash…** and the bulk action confirm the selection
+and use `QFile.moveToTrash` in a worker. The widget removes each successfully
+moved row and emits `trashed(Path)` with its on-disk path. Failed moves retain
+their rows and checkboxes. The main window marks a matching open image as
+being in the Trash. Saved catalog
 descriptions are preserved for potential file restoration.
 It remembers its scan directory in `paths/catalog` and holds
 unapplied review rows in memory.
