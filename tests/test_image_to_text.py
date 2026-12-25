@@ -17,7 +17,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QFontDialog, QInputDialog, QMessageBox
 from requests import Response
 
-from modules import image_to_text, image_to_text_gui, image_to_text_project
+from modules import colorizer, image_to_text, image_to_text_gui, image_to_text_project
 
 
 def response(data, status=200):
@@ -285,6 +285,18 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertIn("Ready & ready.\n\nA color appears.", view.toPlainText())
         self.assertIn("Matched Word Frequencies", view.toPlainText())
         self.assertIn("background-color:#c8f7d4", view.toHtml())
+        self.assertTrue(window.frequency_checkbox.isChecked())
+        with patch.object(colorizer, "frequency_rows", side_effect=AssertionError("Unexpected counting")), \
+                patch.object(colorizer, "frequency_table", side_effect=AssertionError("Unexpected table")):
+            window.frequency_checkbox.click()
+            self.assertNotIn("Matched Word Frequencies", view.toPlainText())
+            self.assertIn("background-color:#c8f7d4", view.toHtml())
+            self.assertNotIn("<table", view.toHtml())
+            window.response.setPlainText("A new **color**.")
+            self.assertIn("background-color:#eadcff", view.toHtml())
+            window.response.setPlainText(story)
+        window.frequency_checkbox.click()
+        self.assertIn("Matched Word Frequencies", view.toPlainText())
         window.copy_button.click()
         self.assertEqual(QApplication.clipboard().text(), story)
         output = self.destination / "story.txt"
@@ -293,6 +305,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(output.read_text(), story + "\n")
         window.highlight_checkbox.click()
         self.assertIs(window.description_views.currentWidget(), window.response)
+        self.assertFalse(window.frequency_checkbox.isEnabled())
         self.assertEqual(window.response.toPlainText(), story)
         window.highlight_checkbox.click()
         window.open_image(self.second)

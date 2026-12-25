@@ -2139,7 +2139,9 @@ directory catalog description widgets and updates them through Settings → Desc
 
 The Describe tab keeps the source in `response` and displays the report in
 `highlighted_response` when `highlight_checkbox` is checked. The checkbox
-starts unchecked. The absolute path to a selected JSON dictionary is stored
+starts unchecked. The `frequency_checkbox` starts checked and is available
+while highlighting is active. It controls whether the report includes counts.
+The absolute path to a selected JSON dictionary is stored
 under `paths/highlight_dictionary`. Both installers include the default
 `modules/sample-patterns.json` beside the Python modules.
 
@@ -2164,12 +2166,13 @@ class, pattern list, sort length and original index. Invalid configurations
 raise `ValueError` and file errors raise `OSError`.
 `markdown_converter.markdown_to_html(markdown_text, title="Document")`
 returns HTML using Markdown's `extra` and `sane_lists` extensions.
-`colorize_markdown(markdown_text, groups, font_family=None, font_size=None)`
+`colorize_markdown(markdown_text, groups, font_family=None, font_size=None, *, include_frequencies=True)`
 uses an empty HTML title for extraction and passes the normalized text to
-`colorize_text(title, text, groups, font_family=None, font_size=None)`.
+`colorize_text(title, text, groups, font_family=None, font_size=None, *, include_frequencies=True)`.
 Both return a dictionary with a complete CSS-styled HTML string and a list
 of frequency rows containing `found_text`, `group_name`, `group_label` and
-`count`. Font sizes are in points.
+`count`. Font sizes are in points. With `include_frequencies=False`, both
+skip counting and return an empty frequency list with no table in the HTML.
 
 `find_matches(text, groups)` returns non-overlapping matches in text order.
 Each match includes start and end offsets, text, group, pattern, indices,
@@ -2178,7 +2181,8 @@ the text and wraps matches in spans. `frequency_rows(matches)` groups matches
 by case-insensitive text and group. `frequency_table(rows)` renders the
 counts as HTML. `style_rules(groups)` returns CSS for each group.
 `render_html(title, text, groups, matches, rows, font_family=None, font_size=None)`
-combines these components into a document. `css_class_name(group_name, index)`
+combines these components into a document. Pass `rows=None` to omit the
+frequency section. `css_class_name(group_name, index)`
 produces a unique class for each group, `css_bool(value)` converts style
 flags to Booleans and `css_font_family(font_family)` escapes a CSS font name.
 

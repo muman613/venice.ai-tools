@@ -387,8 +387,9 @@ use **Save Project As…** to create an independently named copy. The desktop ap
 your last model, token limit, image source and text export directories across restarts, and
 preselects the loaded image when you reopen the file picker.
 Choose the description display font and size from **Settings → Description Font…**.
-Check **Highlight words** on **Describe** to view dictionary matches and word counts
-in the current response. Choose a JSON dictionary from **Settings → Highlight Dictionary…**
+Check **Highlight words** on **Describe** to view dictionary matches in the
+current response. Clear **Word frequency table** to skip counting matches.
+Choose a JSON dictionary from **Settings → Highlight Dictionary…**
 or use the bundled sample. Copying and saving use the original response.
 
 Use **Directory Catalog** or **File → Scan Directory…** to open a folder and

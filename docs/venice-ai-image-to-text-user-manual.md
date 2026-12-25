@@ -45,9 +45,10 @@ desktop app's masked field.
 ### Highlight words in a story
 
 Check **Highlight words** beside **Description** before or after generating
-a story. The app reads the response as Markdown, extracts the visible text
-and displays the highlighted text and a frequency table in the description
-area. Uncheck the box to see the original response. This preview runs locally
+a story. The app reads the response as Markdown and highlights matches in the
+visible text. **Word frequency table** starts checked and shows counts below the
+story. Uncheck it to skip counting and keep the highlights. Uncheck **Highlight
+words** to see the original response. This preview runs locally
 and starts off each time you launch the app. **Copy Text**, **Save Text**
 and project archives use the original response, including any Markdown.
 

@@ -119,6 +119,10 @@ class ImageToTextWindow(QMainWindow):
         self.response.setReadOnly(True)
         self.highlight_checkbox = QCheckBox("Highlight words")
         self.highlight_checkbox.setToolTip(str(self.dictionary_path))
+        self.frequency_checkbox = QCheckBox("Word frequency table")
+        self.frequency_checkbox.setChecked(True)
+        self.frequency_checkbox.setEnabled(False)
+        self.frequency_checkbox.toggled.connect(self._render_highlights)
         self.highlighted_response = QTextEdit()
         self.highlighted_response.setAccessibleName("Highlighted description")
         self.highlighted_response.setReadOnly(True)
@@ -223,6 +227,7 @@ class ImageToTextWindow(QMainWindow):
         description_row.addWidget(QLabel("Description"))
         description_row.addStretch()
         description_row.addWidget(self.highlight_checkbox)
+        description_row.addWidget(self.frequency_checkbox)
         text_layout.addLayout(description_row)
         text_layout.addWidget(self.description_views, 1)
         buttons = QHBoxLayout()
@@ -947,6 +952,7 @@ class ImageToTextWindow(QMainWindow):
             self._render_highlights()
 
     def _toggle_highlights(self, enabled):
+        self.frequency_checkbox.setEnabled(enabled)
         self._highlight_groups = self._load_dictionary(self.dictionary_path) if enabled else None
         if enabled and self._highlight_groups is None:
             self.highlight_checkbox.setChecked(False)
@@ -962,7 +968,8 @@ class ImageToTextWindow(QMainWindow):
             return
         font = self.response.font()
         try:
-            report = colorize_markdown(text, self._highlight_groups, font.family(), font.pointSizeF())
+            report = colorize_markdown(text, self._highlight_groups, font.family(), font.pointSizeF(),
+                                       include_frequencies=self.frequency_checkbox.isChecked())
         except (ValueError, RecursionError) as exc:
             self.highlight_checkbox.setChecked(False)
             self.status.setText(f"Could not highlight this description: {exc}")

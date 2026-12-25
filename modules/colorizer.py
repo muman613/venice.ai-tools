@@ -235,28 +235,35 @@ def css_font_family(font_family):
     return font_family.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def colorize_markdown(markdown_text, groups, font_family=None, font_size=None):
-    """Extract visible Markdown text and return a highlighted report and frequency rows."""
+def colorize_markdown(markdown_text, groups, font_family=None, font_size=None, *, include_frequencies=True):
+    """Extract visible Markdown text and return a highlighted report with optional frequencies."""
     # The extractor includes the HTML title, so leave it empty for a story.
     document = markdown_to_html(markdown_text, title="")
     text = extract_text_from_html(document)
-    return colorize_text("", text, groups, font_family, font_size)
+    return colorize_text("", text, groups, font_family, font_size, include_frequencies=include_frequencies)
 
 
-def colorize_text(title, text, groups, font_family=None, font_size=None):
-    """Build a complete highlighted HTML document and matching frequency data."""
+def colorize_text(title, text, groups, font_family=None, font_size=None, *, include_frequencies=True):
+    """Build highlighted HTML and return an empty frequency list when counting is disabled."""
     matches = find_matches(text, groups)
-    rows = frequency_rows(matches)
+    rows = frequency_rows(matches) if include_frequencies else None
     document = render_html(title, text, groups, matches, rows, font_family, font_size)
     return {
         "html": document,
-        "frequency_rows": rows,
+        "frequency_rows": rows or [],
     }
 
 
 def render_html(title, text, groups, matches, rows, font_family=None, font_size=None):
-    """Render the HTML report, using a compact layout for an untitled description."""
+    """Render the report, omitting the frequency section when rows is None."""
     heading = f"<h1>{html.escape(title)}</h1><h2>Highlighted Text</h2>" if title else ""
+    frequencies = ""
+    if rows is not None:
+        frequencies = f"""
+        <section aria-labelledby="frequencies-heading">
+            <p id="frequencies-heading"><strong>Matched Word Frequencies</strong></p>
+            {frequency_table(rows)}
+        </section>"""
     body_font_family = (
         f'"{css_font_family(font_family)}", sans-serif'
         if font_family
@@ -330,10 +337,7 @@ def render_html(title, text, groups, matches, rows, font_family=None, font_size=
             <pre class="extracted-text">{highlighted_text(text, matches)}</pre>
         </section>
 
-        <section aria-labelledby="frequencies-heading">
-            <p id="frequencies-heading"><strong>Matched Word Frequencies</strong></p>
-            {frequency_table(rows)}
-        </section>
+        {frequencies}
     </main>
 </body>
 </html>
