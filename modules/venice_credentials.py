@@ -1,7 +1,7 @@
-"""Shared Venice API credentials backed by a dedicated Linux Secret Service keyring."""
+"""Shared Venice API credential resolution using the native secure store for each platform."""
 
-from contextlib import closing, contextmanager
 import os
+import sys
 from pathlib import Path
 import tempfile
 
@@ -22,7 +22,15 @@ class CredentialError(RuntimeError):
 def credential_source_path():
     """Return the path of the per-user, non-secret credential source preference."""
     configured = Path(os.environ.get("XDG_CONFIG_HOME", ""))
-    config = configured if configured.is_absolute() else Path.home() / ".config"
+    if configured.is_absolute():
+        config = configured
+    elif sys.platform == "win32":
+        appdata = Path(os.environ.get("LOCALAPPDATA", ""))
+        config = appdata if appdata.is_absolute() else Path.home() / "AppData" / "Local"
+    elif sys.platform == "darwin":
+        config = Path.home() / "Library" / "Application Support"
+    else:
+        config = Path.home() / ".config"
     return config / "venice-ai-tools" / "credential-source"
 
 
@@ -31,7 +39,15 @@ def credential_source():
     source = os.environ.get(SOURCE_VARIABLE)
     if source is None:
         try:
-            source = credential_source_path().read_text(encoding="utf-8").strip()
+            path = credential_source_path()
+            try:
+                source = path.read_text(encoding="utf-8").strip()
+            except FileNotFoundError:
+                # Retain preferences created by the Linux-first release on other platforms.
+                legacy = Path.home() / ".config" / "venice-ai-tools" / "credential-source"
+                if path == legacy or Path(os.environ.get("XDG_CONFIG_HOME", "")).is_absolute():
+                    raise
+                source = legacy.read_text(encoding="utf-8").strip()
         except FileNotFoundError:
             source = "environment"
         except (OSError, UnicodeError) as exc:
@@ -62,7 +78,7 @@ def set_credential_source(source):
 
 
 def keyring_enabled():
-    """Return whether Venice should obtain its API key from Secret Service."""
+    """Return whether Venice should obtain its API key from the native secure store."""
     return credential_source() == "keyring"
 
 
@@ -71,98 +87,39 @@ def has_venice_credentials(api_key=None):
     return keyring_enabled() or bool(api_key)
 
 
-@contextmanager
-def _service():
-    """Connect to Secret Service for one operation and close the D-Bus socket."""
-    try:
-        import secretstorage
-        from jeepney.wrappers import DBusErrorResponse
-        from secretstorage.exceptions import (LockedException, PromptDismissedException,
-                                              SecretStorageException)
-    except ImportError as exc:
-        raise CredentialError("Install SecretStorage from requirements.txt to use the Venice keyring.") from exc
-    try:
-        with closing(secretstorage.dbus_init()) as connection:
-            yield secretstorage, connection
-    except PromptDismissedException:
-        raise CredentialError("Venice keyring setup or unlock was canceled.") from None
-    except LockedException:
-        raise CredentialError("The Venice keyring is locked. Unlock it and retry.") from None
-    except TimeoutError:
-        raise CredentialError("The Venice keyring unlock timed out. Unlock it and retry.") from None
-    except (SecretStorageException, DBusErrorResponse, OSError):
-        raise CredentialError("Cannot access the Linux Secret Service. Start GNOME Keyring in your desktop session.") from None
+def keyring_provider_name():
+    """Return the name of the current platform's secure credential provider."""
+    return {"linux": "GNOME Keyring", "win32": "Windows Credential Manager",
+            "darwin": "macOS Keychain"}.get(sys.platform, "Secure Keyring")
 
 
-def _collection(service, connection, *, create=False):
-    matches = [collection for collection in service.get_all_collections(connection)
-               if collection.get_label() == COLLECTION_LABEL]
-    if len(matches) > 1:
-        raise CredentialError(f"More than one keyring is named {COLLECTION_LABEL}. Rename the duplicate in Passwords and Keys.")
-    if matches:
-        return matches[0]
-    if create:
-        return service.create_collection(connection, COLLECTION_LABEL)
-    raise CredentialError(f"The {COLLECTION_LABEL} keyring is missing. Run venice-ai-keyring store to set it up.")
-
-
-def _unlock(collection):
-    if collection.is_locked():
-        if collection.unlock(timeout=UNLOCK_TIMEOUT) or collection.is_locked():
-            raise CredentialError("Venice keyring unlock was canceled or the keyring is still locked.")
-
-
-def _lock(collection):
-    collection.lock()
-    if not collection.is_locked():
-        raise CredentialError("The Venice keyring could not be locked. Choose a password-protected keyring in Passwords and Keys.")
-
-
-def _item(collection):
-    items = list(collection.search_items(ITEM_ATTRIBUTES))
-    if not items:
-        raise CredentialError("No Venice API key is stored. Run venice-ai-keyring store to add it.")
-    if len(items) > 1:
-        raise CredentialError("Multiple Venice API key entries were found. Remove the duplicate in Passwords and Keys.")
-    return items[0]
+def _keyring_backend():
+    if sys.platform == "linux":
+        from modules import venice_credentials_linux as backend
+    elif sys.platform == "win32":
+        from modules import venice_credentials_windows as backend
+    elif sys.platform == "darwin":
+        from modules import venice_credentials_macos as backend
+    else:
+        raise CredentialError("Secure keyring storage is not available on this platform. Select environment mode explicitly.")
+    return backend
 
 
 def read_keyring_api_key(*, unlock=True):
-    """Retrieve the Venice API key, prompting only when a locked collection needs it."""
-    with _service() as (service, connection):
-        collection = _collection(service, connection)
-        if unlock:
-            _unlock(collection)
-        elif collection.is_locked():
-            raise CredentialError("The Venice keyring is locked. Unlock it and retry.")
-        item = _item(collection)
-        if item.is_locked():
-            raise CredentialError("The Venice API key entry is locked. Unlock it in Passwords and Keys.")
-        try:
-            key = item.get_secret().decode("utf-8").strip()
-        except UnicodeError:
-            raise CredentialError("The stored Venice API key is invalid. Replace it with venice-ai-keyring store.") from None
-        if not key:
-            raise CredentialError("The stored Venice API key is empty. Replace it with venice-ai-keyring store.")
-        return key
+    """Retrieve the stored API key from the native provider, prompting only when permitted."""
+    return _keyring_backend().read(unlock=unlock)
 
 
 def store_keyring_api_key(api_key):
-    """Create or update the shared keyring entry, lock it, and select keyring mode."""
+    """Store or replace the API key, lock the native store and select keyring mode."""
     if not isinstance(api_key, str) or not api_key.strip():
         raise CredentialError("Enter a non-empty Venice API key.")
-    with _service() as (service, connection):
-        collection = _collection(service, connection, create=True)
-        _unlock(collection)
-        try:
-            collection.create_item(ITEM_LABEL, ITEM_ATTRIBUTES, api_key.strip().encode("utf-8"), replace=True)
-        finally:
-            _lock(collection)
+    _keyring_backend().store(api_key.strip())
     set_credential_source("keyring")
 
 
 def migrate_environment_api_key():
-    """Copy the existing environment or local-file API key into the dedicated keyring."""
+    """Copy the existing environment or local-file API key into the secure store."""
     key = get_environment_api_key()
     if not key:
         raise CredentialError("No VENICE_API_KEY was found in the environment or local credential files.")
@@ -170,32 +127,23 @@ def migrate_environment_api_key():
 
 
 def lock_keyring():
-    """Lock the dedicated Venice collection without affecting other keyrings."""
-    with _service() as (service, connection):
-        _lock(_collection(service, connection))
+    """Lock the dedicated Venice credential store."""
+    _keyring_backend().lock()
 
 
 def unlock_keyring():
-    """Ask Secret Service to unlock the dedicated Venice collection."""
-    with _service() as (service, connection):
-        _unlock(_collection(service, connection))
+    """Ask the native credential provider to unlock the dedicated Venice store."""
+    _keyring_backend().unlock()
 
 
 def delete_keyring_api_key():
-    """Delete only the Venice API key and relock the collection, retaining keyring mode."""
-    with _service() as (service, connection):
-        collection = _collection(service, connection)
-        _unlock(collection)
-        try:
-            _item(collection).delete()
-        finally:
-            _lock(collection)
+    """Delete only the stored Venice credential, relock the store and preserve its source."""
+    _keyring_backend().delete()
 
 
 def keyring_is_locked():
-    """Check the dedicated collection's lock state without unlocking or reading secrets."""
-    with _service() as (service, connection):
-        return _collection(service, connection).is_locked()
+    """Check the credential store's lock state without unlocking it."""
+    return _keyring_backend().is_locked()
 
 
 def env_file_candidates():

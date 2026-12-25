@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manage the shared, password-protected Venice API key from a Linux desktop session."""
+"""Manage the shared, password-protected Venice API key from a desktop session."""
 
 import argparse
 import getpass
@@ -23,7 +23,7 @@ def main(argv=None):
     store.add_argument("--from-environment", action="store_true",
                        help="Import VENICE_API_KEY or a supported local credential file.")
     commands.add_parser("status", help="Show the credential source and keyring lock state.")
-    commands.add_parser("unlock", help="Open the system keyring unlock prompt.")
+    commands.add_parser("unlock", help="Open the platform's credential unlock prompt.")
     commands.add_parser("lock", help="Lock the Venice keyring.")
     commands.add_parser("delete", help="Remove the stored API key and lock the keyring.")
     commands.add_parser("use-environment", help="Explicitly select environment and local file credentials.")

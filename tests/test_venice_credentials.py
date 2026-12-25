@@ -5,19 +5,23 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 import requests
-import secretstorage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-from secretstorage.exceptions import SecretServiceNotAvailableException
+
+if sys.platform == "linux":
+    import secretstorage
+    from secretstorage.exceptions import SecretServiceNotAvailableException
 
 from modules import image_to_text, venice_credentials as credentials
 
 
+@unittest.skipUnless(sys.platform == "linux", "Linux Secret Service regression coverage.")
 class CredentialTests(unittest.TestCase):
     """Use a disposable source preference and a mocked, stateful Secret Service."""
 
