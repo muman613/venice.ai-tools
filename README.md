@@ -45,7 +45,7 @@ short descriptions and links to each user manual.
 | Suno Library CLI | `suno-library` | Search your songs, export metadata and lyrics, check download credits, download MP3/WAV files, and play saved tracks. |
 | Audio Post-Processing | `venice-ai-audio-post-processing` | Import and position multiple recordings, isolate stems per recording, edit stereo waveforms, remix tracks and export audio. |
 | Classic Video Generator | `venice-ai-video-classic` | Build a fixed one-minute video from four Wan 2.7 image-to-video clips. |
-| Text to Speech | `venice-ai-tts` | Queue TXT and HTML documents for conversion to MP3. |
+| Text to Speech | `venice-ai-tts` | Save narration projects with a model and voice per text, Markdown or HTML document. |
 | Model Listing Helper | `list-models` | Print model metadata matching Wan 2.7 from the Venice models endpoint. |
 | API Keyring | `venice-ai-keyring` | Store and manage a shared, password-protected Venice API key on Linux, Windows and macOS. See the [Keyring user manual](docs/venice-ai-keyring-user-manual.md). |
 
@@ -722,7 +722,7 @@ Use `venice-ai-video` for new projects that need live model selection, text-to-v
 ## Text to Speech
 
 <p align="center">
-  <img src="images/text-to-speech.png" alt="Venice AI Text-to-Speech Queue" width="75%">
+  <img src="images/text-to-speech.png" alt="Text to Speech project with five documents and different models and voices" width="75%">
 </p>
 
 Start the application:
@@ -731,26 +731,24 @@ Start the application:
 venice-ai-tts
 ```
 
-Convert one or more `.txt`, `.md`, `.html`, or `.htm` files to MP3. The app extracts readable text from UTF-8 Markdown before generating speech.
+1. Choose **File → New Project…**, select the folder that holds your projects and enter a name. The app creates a named folder containing `project.venice-tts-project.json` and an `audio/` directory.
+2. Use **Add Files** to select individual documents or **Add Directory** to scan a folder and its subfolders. Both accept `.txt`, `.md`, `.html` and `.htm`. Each file appears once. You can add more files or directories before converting.
+3. Select a row and choose its **Model** and **Voice**. New files start with the displayed settings. Selecting another row restores its own choices. For HTML, enable **Review extracted HTML text** to edit the extracted text before narration.
+4. Check **Output MP3** for the selected file. If two files share a name, the app assigns distinct filenames such as `chapter.mp3` and `chapter-2.mp3`. **Choose Output Directory** queues every document for the new destination and leaves existing recordings in place.
+5. Select **Convert Queue** to start. Unlock the shared keyring if prompted. The app converts queued files in order and retries failed files. It skips completed files unless you change their narration settings. Select a completed row to use **Play**, **Pause** or **Stop**.
 
-1. Select **Choose Input Files** and pick one or more documents.
-2. Choose an output directory.
-3. Select a **Model**. The app fetches Venice’s speech catalog on startup. Use **Refresh Models** to check again. If the request fails, the app keeps the last list and offers **Retry Models**. The initial list includes Kokoro and ElevenLabs Turbo v2.5.
-4. Choose a **Voice** for that model. You can also enter a supported custom voice ID. Keep the original capitalization.
-5. Leave **Review extracted HTML text** enabled if you want to inspect and edit the visible text extracted from HTML before conversion.
-6. Select **Add to Queue**.
+Projects save automatically as you edit the queue and as conversions finish. **File → Save Project** also saves a standalone queue. **Save Project As…** writes another JSON file pointing to the same sources and recordings. **Remove** deletes the selected queue entry and leaves its files on disk.
 
-**Uncensored** shows the status Venice explicitly reports for the selected speech model. **Unknown** means the catalog provides no answer. The model’s privacy tier describes data handling.
+To resume, select **File → Open Project…**. The picker starts in the remembered projects folder. Open the project's subfolder and select its JSON file. The app restores the queue without sending speech requests. Files inside the project use relative paths. External documents remain at their original locations. A missing input stays visible as **Missing file**.
 
-The app lists online models with voices and MP3 or WAV output. It requests MP3 when available and uses FFmpeg to convert WAV speech locally. Each queued file keeps its selected model, voice and format.
+The app fetches Venice's speech catalog on startup. Use **Refresh Models** to update it. The voice picker lists the selected model's voices and accepts custom IDs for models that support them. **Uncensored** shows the reported status or **Unknown** when Venice supplies no answer. If discovery fails, **Retry Models** keeps the last list available. The initial list includes Kokoro and ElevenLabs Turbo v2.5.
 
-Files are processed in order on a background thread. Long documents are split into request-sized chunks, converted, and combined into one MP3 per input file. The queue reports pending, running, completed, and failed items. Select a completed item and use **Play**, **Pause**, or **Stop** for local playback.
+The app extracts readable text from UTF-8 Markdown and HTML, splits long documents into chunks and joins the results into one MP3 per document. It prefers native MP3 and uses FFmpeg to convert WAV responses locally. A failed conversion leaves the previous MP3 intact.
 
 For a Debian package installation, diagnostics are written to
 `~/.local/state/venice-ai-tools/venice-ai-tts.log` (under `$XDG_STATE_HOME` when
 set). For a writable source checkout or per-user installation the log remains
-in its installation directory. The selected model, voice,
-input location, and output directory are remembered between runs.
+in its installation directory. The app remembers the project parent folder, input location, standalone output directory and voice preferences between runs.
 
 ## Model listing helper
 

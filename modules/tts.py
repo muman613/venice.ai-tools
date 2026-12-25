@@ -94,6 +94,15 @@ class SpeechModel:
     voices: tuple
     response_format: str = "mp3"
     uncensored: bool | None = None
+    supports_custom_voice_id: bool = False
+    voice_cloning: bool = False
+
+    def accepts_voice(self, voice):
+        """Check the catalog or a supported provider-specific voice ID."""
+        if not voice or not voice.strip():
+            return False
+        return (voice in self.voices or self.supports_custom_voice_id
+                or (self.voice_cloning and voice.startswith("vv_") and len(voice) > 3))
 
 
 def parse_speech_models(payload):
@@ -125,7 +134,11 @@ def parse_speech_models(payload):
         label = spec.get("name")
         if not isinstance(label, str) or not label:
             label = model
-        models[model] = SpeechModel(label, voices, response_format, uncensored)
+        models[model] = SpeechModel(
+            label, voices, response_format, uncensored,
+            supports_custom_voice_id=spec.get("supports_custom_voice_id") is True,
+            voice_cloning=bool(spec.get("voice_cloning")),
+        )
     if not models:
         raise TextToSpeechError("No compatible speech models returned by Venice.")
     return models
