@@ -255,6 +255,13 @@ An open project also enables drag and drop onto the image preview.
 Each successful description is automatically saved as a numbered TXT file. Revisit images,
 instructions, and results in **Project History**.
 The Settings menu provides a persistent description font and size preference.
+On **Describe**, **Highlight words** converts the response from Markdown to
+plain text and displays an HTML report with styled matches. The **Word frequency
+table** checkbox controls whether the app counts and displays matches.
+The app includes the converter, colorizer and sample dictionary. Choose a
+custom JSON dictionary through **Settings → Highlight Dictionary…**.
+The preview runs locally and the project stores the original response.
+
 The **Directory Catalog** tab loads the folder's SQLite catalog before scanning
 the folder and its subfolders. It shows saved descriptions first and queues new
 relative paths for sequential vision requests in a background thread.

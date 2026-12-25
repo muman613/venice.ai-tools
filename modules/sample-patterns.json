@@ -1,0 +1,72 @@
+{
+    "groups": [
+        {
+            "name": "positive",
+            "label": "Positive Terms",
+            "style": {
+                "color": "#0b3d1e",
+                "background": "#c8f7d4",
+                "bold": true,
+                "italic": false,
+                "underline": false
+            },
+            "patterns": [
+                "\\bready\\b",
+                "\\bavailable\\b",
+                "\\bsuccess(?:ful|fully)?\\b"
+            ]
+        },
+        {
+            "name": "risk",
+            "label": "Risk Terms",
+            "style": {
+                "color": "#5c1a00",
+                "background": "#ffd8bf",
+                "bold": true,
+                "italic": false,
+                "underline": true
+            },
+            "patterns": [
+                "\\bdiscarded\\b",
+                "\\bmissing\\b",
+                "\\berror(?:s|ed)?\\b",
+                "\\bfail(?:ed|ure|ing)?\\b"
+            ]
+        },
+        {
+            "name": "structure",
+            "label": "Document Structure",
+            "style": {
+                "color": "#123a63",
+                "background": "#d7ebff",
+                "bold": false,
+                "italic": false,
+                "underline": false
+            },
+            "patterns": [
+                "\\bheadings\\b",
+                "\\bparagraphs\\b",
+                "\\btable\\b",
+                "\\bform\\b",
+                "\\bHTML5\\b"
+            ]
+        },
+        {
+            "name": "visual_style",
+            "label": "Visual Styling",
+            "style": {
+                "color": "#3b245f",
+                "background": "#eadcff",
+                "bold": false,
+                "italic": true,
+                "underline": false
+            },
+            "patterns": [
+                "\\bCSS\\b",
+                "\\bcolor\\b",
+                "\\blayout\\b",
+                "\\bstyl(?:e|es|ing|ed)\\b"
+            ]
+        }
+    ]
+}

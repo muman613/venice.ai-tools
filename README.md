@@ -34,7 +34,7 @@ short descriptions and links to each user manual.
 | Story Writer | `venice-ai-story-writer` | Write and revise long-form Markdown with Venice chat models. |
 | Image Generator | `venice-ai-image` | Generate image variants with model-aware dimensions, styles, and parameters. |
 | Image Editor | `venice-ai-image-edit` | Compare an original image with successive prompt-driven edits and export revisions. |
-| Image to Text | `venice-ai-image-to-text` | Describe images with Venice vision models, organize stories in projects, and review batch filenames and descriptions for a SQLite image catalog. |
+| Image to Text | `venice-ai-image-to-text` | Describe images with Venice vision models, highlight words in stories, organize projects, and review batch filenames and descriptions for a SQLite image catalog. |
 | Image Browser | `venice-ai-image-browser` | Browse local Directory Catalog images and search their saved descriptions and filenames offline. |
 | Character Editor | `venice-ai-character-editor` | Manage global and project-local characters, generate matching front, side and back views from text or reference images, and refine each image. |
 | Video Generator | `venice-ai-video` | Build variable-length image-to-video or text-to-video projects from sequential clips. |
@@ -387,6 +387,10 @@ use **Save Project As…** to create an independently named copy. The desktop ap
 your last model, token limit, image source and text export directories across restarts, and
 preselects the loaded image when you reopen the file picker.
 Choose the description display font and size from **Settings → Description Font…**.
+Check **Highlight words** on **Describe** to view dictionary matches in the
+current response. Clear **Word frequency table** to skip counting matches.
+Choose a JSON dictionary from **Settings → Highlight Dictionary…**
+or use the bundled sample. Copying and saving use the original response.
 
 Use **Directory Catalog** or **File → Scan Directory…** to open a folder and
 its subfolders. The app loads an existing `image-descriptions.sqlite3` first,

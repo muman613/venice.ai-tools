@@ -7,11 +7,12 @@ import sys
 from PySide6.QtCore import QEvent, QIODevice, QSaveFile, QSettings, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFontDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QApplication, QCheckBox, QComboBox, QFileDialog, QFontDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
-    QSplitter, QTabWidget, QVBoxLayout, QWidget,
+    QSplitter, QStackedWidget, QTabWidget, QTextEdit, QVBoxLayout, QWidget,
 )
 
+from modules.colorizer import DEFAULT_DICTIONARY, colorize_markdown, load_config
 from modules.image_edit import IMAGE_FORMATS
 from modules.image_edit_gui import IMAGE_FILTER, ImagePreview, RequestWorker
 from modules.image_catalog import catalog_image_file
@@ -58,6 +59,10 @@ class ImageToTextWindow(QMainWindow):
         add_full_screen_menu(self)
         self.settings_menu = self.menuBar().addMenu("&Settings")
         self.description_font_action = self.settings_menu.addAction("Description Font…", self._choose_description_font)
+        self.dictionary_action = self.settings_menu.addAction("Highlight Dictionary…", self._choose_dictionary)
+        self.settings_menu.addAction("Use Sample Dictionary", partial(self._set_dictionary, DEFAULT_DICTIONARY))
+        self.dictionary_path = Path(self.settings.value("paths/highlight_dictionary", str(DEFAULT_DICTIONARY), str))
+        self._highlight_groups = None
         add_about_menu(self, "Venice AI Image to Text",
                        "Describe images, generate alt text and transcribe visible text using Venice vision models.")
         self.image = None
@@ -112,6 +117,20 @@ class ImageToTextWindow(QMainWindow):
         self.response = QPlainTextEdit()
         self.response.setAccessibleName("Description")
         self.response.setReadOnly(True)
+        self.highlight_checkbox = QCheckBox("Highlight words")
+        self.highlight_checkbox.setToolTip(str(self.dictionary_path))
+        self.frequency_checkbox = QCheckBox("Word frequency table")
+        self.frequency_checkbox.setChecked(True)
+        self.frequency_checkbox.setEnabled(False)
+        self.frequency_checkbox.toggled.connect(self._render_highlights)
+        self.highlighted_response = QTextEdit()
+        self.highlighted_response.setAccessibleName("Highlighted description")
+        self.highlighted_response.setReadOnly(True)
+        self.description_views = QStackedWidget()
+        self.description_views.addWidget(self.response)
+        self.description_views.addWidget(self.highlighted_response)
+        self.highlight_checkbox.toggled.connect(self._toggle_highlights)
+        self.response.textChanged.connect(self._render_highlights)
 
         self.describe_button = QPushButton("Describe Image")
         self.copy_button = QPushButton("Copy Text")
@@ -204,8 +223,13 @@ class ImageToTextWindow(QMainWindow):
         prompt_row.addWidget(self.delete_prompt_button)
         text_layout.addLayout(prompt_row)
         text_layout.addWidget(self.prompt)
-        text_layout.addWidget(QLabel("Description"))
-        text_layout.addWidget(self.response, 1)
+        description_row = QHBoxLayout()
+        description_row.addWidget(QLabel("Description"))
+        description_row.addStretch()
+        description_row.addWidget(self.highlight_checkbox)
+        description_row.addWidget(self.frequency_checkbox)
+        text_layout.addLayout(description_row)
+        text_layout.addWidget(self.description_views, 1)
         buttons = QHBoxLayout()
         buttons.addWidget(self.describe_button)
         buttons.addStretch()
@@ -901,8 +925,62 @@ class ImageToTextWindow(QMainWindow):
         QApplication.clipboard().setText(self.response.toPlainText())
         self.status.setText("Description copied.")
 
+    def _choose_dictionary(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Highlight Dictionary", str(self.dictionary_path), "JSON dictionaries (*.json)")
+        if path:
+            self._set_dictionary(Path(path))
+
+    def _load_dictionary(self, path):
+        try:
+            return load_config(path)
+        except (OSError, ValueError, OverflowError, RecursionError) as exc:
+            self.status.setText(f"Could not load highlight dictionary: {exc}")
+            return None
+
+    def _set_dictionary(self, path):
+        groups = self._load_dictionary(path)
+        if groups is None:
+            return
+        self.dictionary_path = path
+        self.settings.setValue("paths/highlight_dictionary", str(path))
+        self.settings.sync()
+        self.highlight_checkbox.setToolTip(str(path))
+        self.status.setText(f"Highlight dictionary: {path.name}")
+        if self.highlight_checkbox.isChecked():
+            self._highlight_groups = groups
+            self._render_highlights()
+
+    def _toggle_highlights(self, enabled):
+        self.frequency_checkbox.setEnabled(enabled)
+        self._highlight_groups = self._load_dictionary(self.dictionary_path) if enabled else None
+        if enabled and self._highlight_groups is None:
+            self.highlight_checkbox.setChecked(False)
+            return
+        self._render_highlights()
+
+    def _render_highlights(self):
+        # Keep the original response available for copying, saving and project archival.
+        text = self.response.toPlainText()
+        if not self._highlight_groups or not text:
+            self.description_views.setCurrentWidget(self.response)
+            self.highlighted_response.clear()
+            return
+        font = self.response.font()
+        try:
+            report = colorize_markdown(text, self._highlight_groups, font.family(), font.pointSizeF(),
+                                       include_frequencies=self.frequency_checkbox.isChecked())
+        except (ValueError, RecursionError) as exc:
+            self.highlight_checkbox.setChecked(False)
+            self.status.setText(f"Could not highlight this description: {exc}")
+            return
+        self.highlighted_response.setHtml(report["html"])
+        self.description_views.setCurrentWidget(self.highlighted_response)
+
     def _apply_description_font(self, font):
         self.response.setFont(font)
+        self.highlighted_response.setFont(font)
+        self._render_highlights()
         self.history_response.setFont(font)
         self.catalog.description_edit.setFont(font)
 

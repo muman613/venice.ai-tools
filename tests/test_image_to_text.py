@@ -17,7 +17,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QFontDialog, QInputDialog, QMessageBox
 from requests import Response
 
-from modules import image_to_text, image_to_text_gui, image_to_text_project
+from modules import colorizer, image_to_text, image_to_text_gui, image_to_text_project
 
 
 def response(data, status=200):
@@ -270,6 +270,84 @@ class ImageToTextDesktopTests(unittest.TestCase):
         window.close_project_action.trigger()
         self.assertFalse(window.preview.acceptDrops())
         self.assertEqual(drag_and_drop([second_url])[:2], (False, False))
+
+    def test_highlight_markdown_and_preserve_original_text(self):
+        """Render the dictionary report on demand and keep Markdown for copy and export."""
+        window = self._window()
+        window.open_image(self.first)
+        story = "**Ready** &amp; ready.\n\nA [color](https://example.com) appears."
+        window._show_description(image_to_text.ImageDescription(story, False))
+        window._update_controls()
+        self.assertIs(window.description_views.currentWidget(), window.response)
+        window.highlight_checkbox.click()
+        view = window.highlighted_response
+        self.assertIs(window.description_views.currentWidget(), view)
+        self.assertIn("Ready & ready.\n\nA color appears.", view.toPlainText())
+        self.assertIn("Matched Word Frequencies", view.toPlainText())
+        self.assertIn("background-color:#c8f7d4", view.toHtml())
+        self.assertTrue(window.frequency_checkbox.isChecked())
+        with patch.object(colorizer, "frequency_rows", side_effect=AssertionError("Unexpected counting")), \
+                patch.object(colorizer, "frequency_table", side_effect=AssertionError("Unexpected table")):
+            window.frequency_checkbox.click()
+            self.assertNotIn("Matched Word Frequencies", view.toPlainText())
+            self.assertIn("background-color:#c8f7d4", view.toHtml())
+            self.assertNotIn("<table", view.toHtml())
+            window.response.setPlainText("A new **color**.")
+            self.assertIn("background-color:#eadcff", view.toHtml())
+            window.response.setPlainText(story)
+        window.frequency_checkbox.click()
+        self.assertIn("Matched Word Frequencies", view.toPlainText())
+        window.copy_button.click()
+        self.assertEqual(QApplication.clipboard().text(), story)
+        output = self.destination / "story.txt"
+        with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")):
+            window.save_button.click()
+        self.assertEqual(output.read_text(), story + "\n")
+        window.highlight_checkbox.click()
+        self.assertIs(window.description_views.currentWidget(), window.response)
+        self.assertFalse(window.frequency_checkbox.isEnabled())
+        self.assertEqual(window.response.toPlainText(), story)
+        window.highlight_checkbox.click()
+        window.open_image(self.second)
+        self.assertFalse(view.toPlainText())
+        window._show_description(image_to_text.ImageDescription("A missing page.", False))
+        self.assertIn("background-color:#ffd8bf", view.toHtml())
+
+    def test_highlight_dictionary_selection_and_recovery(self):
+        """Apply a custom dictionary immediately, retain it across restarts and handle errors."""
+        window = self._window()
+        window.response.setPlainText("Blue sky, blue. Bluebird.")
+        window.highlight_checkbox.click()
+        dictionary = self.destination / "words.json"
+        dictionary.write_text(json.dumps({"groups": [
+            {"name": "Sky", "style": {"color": "#123456"}, "patterns": ["blue sky"]},
+            {"name": "Blue", "style": {"color": "#987654"}, "patterns": [{"type": "word", "value": "blue"}]},
+        ]}))
+        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(dictionary), "")):
+            window.dictionary_action.trigger()
+        view = window.highlighted_response
+        self.assertIn("color:#123456;\">Blue sky</span>", view.toHtml())
+        self.assertIn("color:#987654;\">blue</span>", view.toHtml())
+        self.assertNotIn("color:#987654;\">Bluebird", view.toHtml())
+        invalid = self.destination / "invalid.json"
+        invalid.write_text('{"groups": [{"name": "Bad", "patterns": ["["]}]}')
+        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(invalid), "")):
+            window.dictionary_action.trigger()
+        self.assertIn("Invalid regex", window.status.text())
+        self.assertEqual(window.dictionary_path, dictionary)
+        window.close()
+        reopened = self._window()
+        self.assertEqual(reopened.dictionary_path, dictionary)
+        dictionary.unlink()
+        reopened.response.setPlainText("Ready.")
+        reopened.highlight_checkbox.click()
+        self.assertFalse(reopened.highlight_checkbox.isChecked())
+        self.assertIn("Could not load", reopened.status.text())
+        self.assertEqual(reopened.response.toPlainText(), "Ready.")
+        next(action for action in reopened.settings_menu.actions()
+             if action.text() == "Use Sample Dictionary").trigger()
+        reopened.highlight_checkbox.click()
+        self.assertIn("background-color:#c8f7d4", reopened.highlighted_response.toHtml())
 
     def test_save_reuses_successful_destination_and_current_image_name(self):
         """Remember the last export directory through image changes and relaunches."""

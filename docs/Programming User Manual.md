@@ -135,7 +135,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `tts` for narration. Venice chat and prompt management are implemented in the script. |
 | Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library). |
 | Image Editor | [venice-ai-image-edit.py](../venice-ai-image-edit.py) | `image_edit`, `image_edit_gui`. The executable dispatches to the CLI when arguments are supplied. |
-| Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_catalog`, `image_catalog_gui`, `image_edit` for image decoding. Arguments select CLI mode. |
+| Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_catalog`, `image_catalog_gui`, `image_edit` for image decoding and `colorizer` for highlighting. Arguments select CLI mode. |
 | Image Browser | [venice-ai-image-browser.py](../venice-ai-image-browser.py) | `image_catalog`, `image_catalog_browser_gui`, `image_edit_gui`, `qt_theme`, `qt_window`. An optional argument opens a catalog file or directory. |
 | Character Editor | [venice-ai-character-editor.py](../venice-ai-character-editor.py) | `character_editor`, `character_editor_gui`, `video_project`, `slideshow_project`, `image_edit`, `image_edit_gui`, `qt_theme`. |
 | Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution. The script contains the video-model, quote, generation and stitching worker used by the Project Builder. |
@@ -2136,6 +2136,55 @@ the full multiline `text`. Prompt names are unique regardless of case.
 The description display font is stored under `appearance/description_font`
 as a `QFont.toString()` value. The GUI restores it to the main, history, and
 directory catalog description widgets and updates them through Settings → Description Font.
+
+The Describe tab keeps the source in `response` and displays the report in
+`highlighted_response` when `highlight_checkbox` is checked. The checkbox
+starts unchecked. The `frequency_checkbox` starts checked and is available
+while highlighting is active. It controls whether the report includes counts.
+The absolute path to a selected JSON dictionary is stored
+under `paths/highlight_dictionary`. Both installers include the default
+`modules/sample-patterns.json` beside the Python modules.
+
+The local [colorizer](../modules/colorizer.py) and
+[Markdown converter](../modules/markdown_converter.py) adapt the in-memory
+functions from text-analysis-tool. The preview uses the existing
+`html_text_extractor.extract_text_from_html` function. To generate a report
+without Qt or a Venice request, use the following code.
+
+```python
+from modules.colorizer import DEFAULT_DICTIONARY, colorize_markdown, load_config
+
+groups = load_config(DEFAULT_DICTIONARY)
+report = colorize_markdown("The **color** of the sky changes.", groups)
+html_document = report["html"]
+counts = report["frequency_rows"]
+```
+
+`load_config(config_file)` reads a UTF-8 JSON path and returns compiled groups
+sorted by pattern length. Each group contains its name, label, style, CSS
+class, pattern list, sort length and original index. Invalid configurations
+raise `ValueError` and file errors raise `OSError`.
+`markdown_converter.markdown_to_html(markdown_text, title="Document")`
+returns HTML using Markdown's `extra` and `sane_lists` extensions.
+`colorize_markdown(markdown_text, groups, font_family=None, font_size=None, *, include_frequencies=True)`
+uses an empty HTML title for extraction and passes the normalized text to
+`colorize_text(title, text, groups, font_family=None, font_size=None, *, include_frequencies=True)`.
+Both return a dictionary with a complete CSS-styled HTML string and a list
+of frequency rows containing `found_text`, `group_name`, `group_label` and
+`count`. Font sizes are in points. With `include_frequencies=False`, both
+skip counting and return an empty frequency list with no table in the HTML.
+
+`find_matches(text, groups)` returns non-overlapping matches in text order.
+Each match includes start and end offsets, text, group, pattern, indices,
+match length and discovery order. `highlighted_text(text, matches)` escapes
+the text and wraps matches in spans. `frequency_rows(matches)` groups matches
+by case-insensitive text and group. `frequency_table(rows)` renders the
+counts as HTML. `style_rules(groups)` returns CSS for each group.
+`render_html(title, text, groups, matches, rows, font_family=None, font_size=None)`
+combines these components into a document. Pass `rows=None` to omit the
+frequency section. `css_class_name(group_name, index)`
+produces a unique class for each group, `css_bool(value)` converts style
+flags to Booleans and `css_font_family(font_family)` escapes a CSS font name.
 
 The optional [modules.image_to_text_project](../modules/image_to_text_project.py)
 project API uses a version 1 `project.venice-image-to-text-project.json` manifest

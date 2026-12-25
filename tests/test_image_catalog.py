@@ -377,7 +377,8 @@ class CatalogTests(unittest.TestCase):
         with patch.object(image_catalog_gui, "suggest_image", return_value=self._suggestion(self.second, "new.jpg")):
             panel.generate_button.click()
             wait_for_worker()
-        panel.description_edit.setPlainText("Edited story\nSecond line")
+        story = "Edited **color** story\nSecond line"
+        panel.description_edit.setPlainText(story)
         self.assertFalse(action.isEnabled())
         with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
             with patch.object(image_catalog_gui, "apply_catalog", side_effect=OSError("Catalog write failed")):
@@ -388,6 +389,7 @@ class CatalogTests(unittest.TestCase):
             wait_for_worker()
         self.assertEqual(panel.table.item(1, 4).text(), "Saved")
         self.assertTrue(action.isEnabled())
+        window.highlight_checkbox.setChecked(True)
         approved = self.root / "new.jpg"
         database = self.database.read_bytes()
         with patch.object(image_to_text_project, "save_project", side_effect=OSError("disk full")):
@@ -402,8 +404,12 @@ class CatalogTests(unittest.TestCase):
         wait_for_worker()
         self.assertEqual(window.tabs.currentIndex(), 0)
         self.assertEqual(window.image_path.read_bytes(), approved.read_bytes())
-        self.assertEqual(window.response.toPlainText(), "Edited story\nSecond line")
-        self.assertEqual((project.root / "descriptions/Trip-002.txt").read_text(), "Edited story\nSecond line\n")
+        self.assertIs(window.description_views.currentWidget(), window.highlighted_response)
+        self.assertIn("Edited color story", window.highlighted_response.toPlainText())
+        self.assertIn("Matched Word Frequencies", window.highlighted_response.toPlainText())
+        self.assertEqual(window.response.toPlainText(), story)
+        self.assertEqual(window.history_response.toPlainText(), story)
+        self.assertEqual((project.root / "descriptions/Trip-002.txt").read_text(), story + "\n")
         self.assertEqual(window.history_images.count(), 2)
         self.assertEqual(window.current_description, 2)
         self.assertEqual(project.descriptions[-1].model, "vision")
