@@ -32,6 +32,7 @@ short descriptions and links to each user manual.
 | --- | --- | --- |
 | Production Project | `venice-ai-production` | Import a Suno take and its lyrics, publish Audio Post-Processing mixes, and open portable NLVE timelines. |
 | Story Writer | `venice-ai-story-writer` | Write and revise long-form Markdown with Venice chat models. |
+| Text Colorizer | `venice-ai-colorizer` | Apply a dictionary to a queue of text, Markdown and HTML documents and save colorized HTML reports offline. |
 | Image Generator | `venice-ai-image` | Generate image variants with model-aware dimensions, styles, and parameters. |
 | Image Editor | `venice-ai-image-edit` | Compare an original image with successive prompt-driven edits and export revisions. |
 | Image to Text | `venice-ai-image-to-text` | Describe images with Venice vision models, highlight words in stories, organize projects, and review batch filenames and descriptions for a SQLite image catalog. |
@@ -232,7 +233,7 @@ On Windows PowerShell:
 $env:VENICE_API_KEY = 'your-api-key'
 ```
 
-This method works with every Venice API tool and the Suno Music Project's songwriting feature. Image Browser works offline without credentials. The Venice API tools can also read `VENICE_API_KEY` from a local `.env` or `venice.env` file:
+This method works with every Venice API tool and the Suno Music Project's songwriting feature. Image Browser and Text Colorizer work offline without credentials. The Venice API tools can also read `VENICE_API_KEY` from a local `.env` or `venice.env` file:
 
 ```dotenv
 VENICE_API_KEY="your-api-key"
@@ -734,6 +735,18 @@ This legacy, model-specific workflow always creates a one-minute video as four s
 The prompt is divided into four segments. After each clip, FFmpeg extracts its final frame and uses it to start the next clip. The four results are then concatenated into the final MP4. Segment MP4s, continuation frames, and the generated segment JSON are written beside the selected output.
 
 Use `venice-ai-video` for new projects that need live model selection, text-to-video support, variable duration, reference images, cost quotes, or optional intermediate-file cleanup. The classic tool remains useful for a predictable Wan 2.7 one-minute workflow.
+
+## Text Colorizer
+
+Run `venice-ai-colorizer` or start `python venice-ai-colorizer.py` from the
+source checkout. Choose **File → New Project…**, then use **Add Files…** or
+**Add Directory…** to queue `.md`, `.txt`, `.html` and `.htm` documents.
+Select a **Dictionary** and click **Convert Queue**. Each report goes into the
+project's `output/` folder. The app saves progress automatically so you can
+resume with **File → Open Project…**.
+
+See the [Text Colorizer user manual](docs/venice-ai-colorizer-user-manual.md)
+for dictionary management, report options and retries.
 
 ## Text to Speech
 

@@ -50,7 +50,8 @@ Browsing is read-only.
   when that filename is still visible.
 
 Use **Dictionary** to create, import, edit or delete entries in your local
-library. See [Manage dictionaries](venice-ai-image-to-text-user-manual.md#manage-dictionaries)
+library. [Text Colorizer](venice-ai-colorizer-user-manual.md) uses this library
+for batch reports. See [Manage dictionaries](venice-ai-image-to-text-user-manual.md#manage-dictionaries)
 for the file format and storage location.
 
 Use **View → Toggle Full Screen** or press **F11** to enter or leave full-screen mode.

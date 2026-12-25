@@ -1,0 +1,76 @@
+# Text Colorizer
+
+Text Colorizer applies dictionary styles to local documents and saves one
+standalone HTML report per file. It works offline without an API key.
+
+Start **Venice AI Text Colorizer** from the applications menu or run
+`venice-ai-colorizer`. From a source checkout with the dependencies installed,
+run `python venice-ai-colorizer.py`.
+
+![Text Colorizer with four completed reports, the Editorial review dictionary and word frequencies enabled](../images/text-colorizer.png)
+
+## Create a project and add documents
+
+1. Choose **File → New Project…**. Pick a parent folder and enter a project
+   name. The app creates a named folder with
+   `project.venice-colorizer-project.json` and an `output/` directory.
+2. Choose **Add Files…** to select one or more documents. **Add Directory…**
+   scans a folder and its subfolders in path order. Both accept `.md`, `.txt`,
+   `.html` and `.htm`, including uppercase extensions.
+3. Add more files or scan again to pick up new documents. The app skips
+   duplicates, the project's output folder and symbolic links during scans.
+   Hover over a source or output name to see its full path.
+4. Select one or more rows and click **Remove** to take them out of the queue.
+   The source documents and any reports stay on disk.
+
+## Select a dictionary
+
+Use the **Dictionary** button above the queue or **Dictionary → Use Dictionary**.
+The choice applies to the whole project. New projects start with the shared
+selection from Image to Text and Image Browser. Each project remembers its
+dictionary by UUID, so a rename preserves the selection.
+
+The bundled **Sample** dictionary highlights words such as *ready*, *missing*
+and *color*. Use **Dictionary → New Dictionary…** to define groups and styles,
+or **Import Dictionary…** to copy a JSON dictionary into the shared library.
+See [Manage dictionaries](venice-ai-image-to-text-user-manual.md#manage-dictionaries)
+for the editor, pattern syntax and storage location.
+
+Changing the dictionary or toggling **Word frequency table** queues every
+document again. When a dictionary is missing, choose an available one before
+converting. If you edited the rules while the project was closed, select
+the affected rows and click **Requeue** to refresh their reports.
+
+## Convert and inspect reports
+
+Click **Convert Queue** to process queued and failed rows in order. The app
+skips completed rows. **Stop** finishes the current document and leaves the
+remaining rows for the next run.
+
+Text and Markdown files use UTF-8. Plain text retains its line breaks.
+Markdown and HTML become readable text with dictionary highlights. The report
+uses its own styling and escapes text before inserting highlights. HTML input
+uses UTF-8 with a Windows-1252 fallback. **Word frequency table** adds a
+count for each matched term and group below the text.
+
+The **HTML output** column shows the assigned filename. For example,
+`chapter.md` and `chapter.txt` can produce `chapter.html` and `chapter-2.html`.
+The app reserves distinct names for existing files and queued reports.
+Select a row and click **Open HTML** or double-click it to open the report in
+your default browser. **Open Output Directory** opens the project output folder.
+
+A failed row shows the reason in **Details**. Hover for the full message.
+A failed conversion leaves any previous report intact. Fix the source and
+click **Convert Queue** to retry. To refresh a completed report after editing
+the source, select its row, click **Requeue**, then **Convert Queue**.
+
+## Resume a project
+
+The app saves queue changes and each result automatically. **File → Save Project**
+also writes the manifest. Use **File → Open Project…** and select the JSON file
+to resume. Interrupted jobs and completed rows with missing reports return to
+the queue. Missing source files stay listed so you can restore them in place.
+
+Sources inside the project use relative paths. External documents stay at
+their original paths. Move the entire project folder together with its
+`output/` directory to keep the reports with the queue.
