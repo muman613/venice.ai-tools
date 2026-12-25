@@ -75,10 +75,10 @@ desktop app's masked field.
    adds another description linked to that image using its existing filename.
 
 Choose **Project History** to select a previously archived image, preview it,
-and select any of its generated descriptions. The browser shows the original
-instructions and model, the result, and its numbered story name.
+and select any of its descriptions. The browser shows the model, the result,
+its numbered story name, and the original instructions when available.
 Use **Copy Text**, **Save Text**, or **Open in Describe** to work with that
-image again. The project manifest also stores the full generated text.
+image again. The project manifest also stores the full description text.
 
 ![Project History displaying a numbered image and its generated stories](../images/image-to-text-project-history.png)
 
@@ -156,11 +156,16 @@ the estimate is unavailable. Requests can still run with the selected model.
 
 1. Select **Directory Catalog** or **File → Scan Directory…**. Click
    **Scan Directory…** and choose the folder containing the images to organize.
-   The app queues PNG, JPEG, and WebP files in the selected folder and all its
+   If the folder contains `image-descriptions.sqlite3`, the app reads it first.
+   It then scans for PNG, JPEG, and WebP files in the selected folder and all its
    subfolders, including uppercase extensions. It skips symbolic links and Image
    to Text project folders. Choose a folder outside Image to Text projects.
-   **Original path** shows each file's location relative to the selected folder,
-   so `Trips/photo.jpg` and `Family/photo.jpg` appear as separate rows.
+   The app matches files by their current path relative to the selected folder.
+   For example, `Trips/photo.jpg` and `Family/photo.jpg` are separate files.
+   **Saved** rows appear first with their original path, approved filename,
+   description, and fingerprint. Select one to review it. New paths appear
+   below them as **Queued** with **Include** checked. Only these new files
+   need suggestions. Records for missing images stay in the database.
    Scanning runs in a background thread, and the queue fills in batches with
    a status update as images are added.
 2. Select a **Vision model** and **Max tokens** above the tabs. Use **Additional
@@ -187,9 +192,18 @@ the estimate is unavailable. Requests can still run with the selected model.
    Generated names that collide with existing names or other suggestions in
    the same folder receive a numbered suffix. Failed images display their
    error when selected. Use **Generate Suggestions** to retry unfinished
-   included images, or uncheck images you wish to skip.
+   included images. To skip all failures and approve the ready suggestions,
+   choose **Edit → Unselect failed items**. This clears **Include** on failed
+   rows. Check **Include** again to retry an individual image.
 
    ![Directory Catalog showing additional instructions and a completed suggestion during analysis](../images/image-to-text-directory-catalog.png)
+
+   To remove several images, check the **Delete** box on each row, choose
+   **Edit → Delete selected items**, and confirm the move to the system Trash.
+   The **Delete** boxes start unchecked and work independently of **Include**
+   and the highlighted row. You can mark saved, queued, ready, or failed images.
+
+   ![Edit menu with Copy to Project available for a saved image and a failed image marked for deletion](../images/image-to-text-directory-edit-menu.png)
 
    Right-click a row and choose **Open in Image Viewer** to open its file with
    the system's default image viewer. This action is available during analysis.
@@ -197,7 +211,9 @@ the estimate is unavailable. Requests can still run with the selected model.
    move the actual image into the system Trash. The queue removes the row after
    a successful move, discarding any unapplied suggestion for that image.
    Saved catalog descriptions are kept so a restored image can retain its
-   description. If a move fails, the row stays in the queue.
+   description. If a move fails, the row stays in the queue. During a bulk
+   move, the app continues with the remaining files and keeps failed moves
+   checked for retry.
 
    ![Directory Catalog row context menu with Open in Image Viewer and Move to Trash](../images/image-to-text-directory-context-menu.png)
 
@@ -210,6 +226,19 @@ the estimate is unavailable. Requests can still run with the selected model.
    generation, the app reports the error before applying the batch. The queue
    marks successfully applied images **Saved**.
 
+5. To copy a catalog entry into a project, open or create the project and
+   return to **Directory Catalog**. Select a **Saved** row and choose
+   **Edit → Copy to Project**. For a **Ready** row, first use **Approve & Apply…**
+   and wait for the status to change to **Saved**. You can also select a saved
+   image from an earlier scan.
+
+   The app checks the image fingerprint, copies the image into `images/`,
+   writes the approved description as a numbered TXT file in `descriptions/`,
+   and saves the project manifest. It then switches to **Describe** and shows
+   the project copy and description. The original stays in the catalog folder.
+   The new entry appears in **Project History** with the catalog's model ID.
+   This operation runs locally and uses no Venice credits.
+
 Scanning and previewing suggestions leave the files in place. The directory
 chooser remembers its last location. Unapplied suggestions are kept in memory
 until the queue is replaced or the app is closed. The app asks before
@@ -220,8 +249,8 @@ The SQLite database contains an `image_descriptions` table with `image_path`
 (the filename before approval), `description`, `model`, `sha256` (the 64-digit
 hexadecimal SHA-256 fingerprint of the image file's bytes), and
 `updated_at`. Move the entire directory tree with the database to preserve
-the links. Scanning and applying an already cataloged image updates
-its record to the new filename and description. Use the standalone
+the links. Rescanning restores saved descriptions and adds newly discovered
+paths to the queue. Use the standalone
 [Image Browser](venice-ai-image-browser-user-manual.md) to search the saved
 descriptions and preview the images. You can also query the database with the
 SQLite command-line utility, if installed.

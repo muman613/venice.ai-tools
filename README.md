@@ -388,17 +388,24 @@ your last model, token limit, image source and text export directories across re
 preselects the loaded image when you reopen the file picker.
 Choose the description display font and size from **Settings → Description Font…**.
 
-Use **Directory Catalog** or **File → Scan Directory…** to queue images in a
-folder and all its subfolders. Generate a filename and description for each. Enter optional
+Use **Directory Catalog** or **File → Scan Directory…** to open a folder and
+its subfolders. The app loads an existing `image-descriptions.sqlite3` first,
+shows saved descriptions, and queues images with new relative paths. Enter optional
 **Additional instructions** to customize the suggestions within the catalog's
 JSON format. Directory scanning and analysis run in background threads, with
 live queue, progress, and current-request elapsed time updates. Preview images and completed suggestions
 during analysis. Right-click a row to open the file in your default image viewer
 or move it to the system Trash when the queue is idle. After generation finishes
-or stops, edit the suggestions and choose **Approve & Apply…** to rename the
-included images in their own folders and store their descriptions,
+or stops, use **Edit → Unselect failed items** to clear **Include** for failed
+rows. To move several files to Trash, check **Delete** on each row, choose
+**Edit → Delete selected items**, and confirm. Edit the suggestions and choose
+**Approve & Apply…** to rename the included images in their own folders and
+store their descriptions,
 SHA-256 fingerprints, and relative image paths in
 `image-descriptions.sqlite3` in the scanned directory.
+With a project open, select a **Saved** row and choose **Edit → Copy to Project**.
+The app copies the approved image and description, saves the project, and opens
+the new entry in **Describe**.
 
 ```bash
 venice-ai-image-to-text

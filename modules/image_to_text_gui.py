@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from modules.image_edit import IMAGE_FORMATS
 from modules.image_edit_gui import IMAGE_FILTER, ImagePreview, RequestWorker
+from modules.image_catalog import catalog_image_file
 from modules.image_catalog_gui import ImageCatalogWidget
 from modules.image_to_text import (
     DEFAULT_MAX_TOKENS, DEFAULT_MODEL, DEFAULT_MODEL_NAME, DEFAULT_PROMPT, VisionModel,
@@ -53,6 +54,7 @@ class ImageToTextWindow(QMainWindow):
         self.save_action = file_menu.addAction("Save Text…", self._save_text, "Ctrl+S")
         self.save_prompt_action = file_menu.addAction("Save Prompt…", self._save_prompt)
         add_quit_action(self, file_menu)
+        self.edit_menu = self.menuBar().addMenu("&Edit")
         add_full_screen_menu(self)
         self.settings_menu = self.menuBar().addMenu("&Settings")
         self.description_font_action = self.settings_menu.addAction("Description Font…", self._choose_description_font)
@@ -218,6 +220,12 @@ class ImageToTextWindow(QMainWindow):
         self._build_history_tab()
         self.tabs.setTabEnabled(1, False)
         self.catalog = ImageCatalogWidget(self.settings, self._catalog_generation_settings, self)
+        self.copy_to_project_action = self.edit_menu.addAction("Copy to Project", self._copy_to_project)
+        self.copy_to_project_action.setToolTip("Copy a saved image and description into the open project.")
+        self.edit_menu.addSeparator()
+        self.edit_menu.addAction(self.catalog.unselect_failed_action)
+        self.edit_menu.addAction(self.catalog.delete_selected_action)
+        self.catalog.selected_entry_changed.connect(self._update_copy_action)
         self.catalog.busy_changed.connect(self._update_controls)
         self.catalog.applied.connect(self._catalog_applied)
         self.catalog.trashed.connect(self._catalog_trashed)
@@ -236,6 +244,34 @@ class ImageToTextWindow(QMainWindow):
     def _catalog_generation_settings(self):
         return {"model": self.model_combo.currentData().model_id,
                 "api_key": self.key_edit.text().strip(), "max_tokens": self.max_tokens.value()}
+
+    def _update_copy_action(self):
+        self.copy_to_project_action.setEnabled(
+            self.tabs.currentWidget() is self.catalog and self.project is not None
+            and self.worker is None and not self.catalog.busy and self.catalog.selected_saved_entry is not None)
+
+    def _copy_to_project(self):
+        entry = self.catalog.selected_saved_entry
+        if not self.copy_to_project_action.isEnabled() or entry is None or not self._confirm_pending():
+            return
+        try:
+            catalog_image_file(self.catalog.directory, entry.source.relative_to(self.catalog.directory).as_posix())
+        except (OSError, ValueError) as exc:
+            self.status.setText(f"Could not copy to project: {exc}")
+            return
+        operation = partial(self.project.copy_catalog_entry, entry)
+        self._start_request(f"Copying image and description to {self.project.name}…", operation,
+                            self._show_project_entry)
+
+    def _show_project_entry(self, result):
+        archived, description, image = result
+        self._display_image(self.project.image_path(archived), image)
+        self._show_description(description.result)
+        self.current_description = description.number
+        self._refresh_history(archived.number, description.number)
+        self.tabs.setCurrentIndex(0)
+        self.status.setText(f"Saved {self.image_path.name} and {Path(description.export_path).name} "
+                            f"in project {self.project.name}.")
 
     def _catalog_applied(self, renames):
         if self.image_path in renames:
@@ -615,6 +651,13 @@ class ImageToTextWindow(QMainWindow):
         """Preview a valid image, optionally remembering its external source directory."""
         path = Path(path).absolute()
         image = load_image(path)
+        self._display_image(path, image)
+        if remember_source:
+            self._source_picker_path = path
+            self.settings.setValue("paths/input", str(path.parent))
+            self.settings.sync()
+
+    def _display_image(self, path, image):
         self.image = image
         self.image_path = path
         self.current_description = self._pending_description = None
@@ -625,10 +668,6 @@ class ImageToTextWindow(QMainWindow):
         self.billing_label.clear()
         self.status.clear()
         self._update_estimate()
-        if remember_source:
-            self._source_picker_path = path
-            self.settings.setValue("paths/input", str(path.parent))
-            self.settings.sync()
 
     def _choose_image(self):
         start = self.settings.value("paths/input", "", str)
@@ -737,6 +776,8 @@ class ImageToTextWindow(QMainWindow):
         idle = self.worker is None and not self.catalog.busy
         has_key = has_venice_credentials(self.key_edit.text().strip())
         self.catalog.set_available(self.worker is None, has_key)
+        self.edit_menu.setEnabled(self.tabs.currentWidget() is self.catalog)
+        self._update_copy_action()
         drop_enabled = idle and self.project is not None
         if self.preview.acceptDrops() != drop_enabled:
             self.preview.setAcceptDrops(drop_enabled)

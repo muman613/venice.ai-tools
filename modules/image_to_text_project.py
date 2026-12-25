@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QLockFile
 
-from modules.image_to_text import ImageDescription
+from modules.image_to_text import ImageDescription, load_image
 from modules.video_project import save_project
 
 
@@ -30,13 +30,13 @@ class ProjectImage:
 
 @dataclass(frozen=True)
 class ProjectDescription:
-    """A generated description, its image and request settings, and optional text export."""
+    """An image description, its available request settings, and optional text export."""
 
     number: int
     image_number: int
     prompt: str
     model: str
-    max_tokens: int
+    max_tokens: int | None
     result: ImageDescription
     export_path: str = ""
 
@@ -175,9 +175,12 @@ class ImageToTextProject:
             descriptions = [ProjectDescription(**{**item, "result": ImageDescription(**item["result"])})
                             for item in data["descriptions"]]
             settings = ProjectSettings(**data["settings"]) if data.get("settings") is not None else None
-            if settings is None and descriptions:
-                latest = max(descriptions, key=lambda item: item.number)
-                settings = ProjectSettings(latest.model, latest.max_tokens, latest.prompt)
+            if settings is None:
+                # Older manifests derive settings from the last generated story.
+                generated = [item for item in descriptions if item.max_tokens is not None]
+                if generated:
+                    latest = max(generated, key=lambda item: item.number)
+                    settings = ProjectSettings(latest.model, latest.max_tokens, latest.prompt)
             project = cls(root, data["name"], images, descriptions, settings)
             image_numbers = {image.number for image in images}
             exports = [item.export_path for item in descriptions if item.export_path]
@@ -293,6 +296,51 @@ class ImageToTextProject:
                 return number, path
             number += 1
 
+    def copy_catalog_entry(self, suggestion):
+        """Copy a catalog image and description into the project without changing its source.
+
+        The suggestion must point to the current image file. Return the project image,
+        description and loaded image snapshot. The catalog does not retain the original
+        prompt or token limit, so the imported history entry leaves those fields empty.
+        """
+        if not suggestion.description.strip():
+            raise ValueError("Select an image with a description.")
+        image = load_image(suggestion.source)
+        digest = hashlib.sha256(image.data).hexdigest()
+        if digest != suggestion.sha256:
+            raise ValueError("The image changed since it was described. Check the source before copying it.")
+        result = ImageDescription(suggestion.description, False)
+        with self._locked() as current:
+            archived, description = current._store_description(
+                suggestion.source, image, digest, result, prompt="", model=suggestion.model, max_tokens=None)
+        return archived, description, image
+
+    def _store_description(self, source, image, digest, result, *, prompt, model, max_tokens, archived=None):
+        """Write the assets and manifest together while holding the project lock."""
+        description_number = max((item.number for item in self.descriptions), default=0) + 1
+        reserved = {Path(item.export_path).name for item in self.descriptions if item.export_path}
+        description_number, export_path = self._next_file("descriptions", description_number, ".txt", reserved)
+        created_files = []
+        try:
+            if archived is None:
+                number = max((item.number for item in self.images), default=0) + 1
+                number, new_path = self._next_file("images", number, f"-r01{_IMAGE_SUFFIXES[image.format]}")
+                _write_new_file(new_path, image.data)
+                created_files.append(new_path)
+                archived = ProjectImage(number, new_path.relative_to(self.root).as_posix(), source.name, digest)
+                self.images += (archived,)
+            _write_new_file(export_path, (result.text + "\n").encode("utf-8"))
+            created_files.append(export_path)
+            description = ProjectDescription(description_number, archived.number, prompt, model, max_tokens,
+                                             result, export_path.relative_to(self.root).as_posix())
+            self.descriptions += (description,)
+            save_project(self.file, self._payload())
+        except BaseException:
+            for path in reversed(created_files):
+                path.unlink(missing_ok=True)
+            raise
+        return archived, description
+
     def record_description(self, source, image, result, *, prompt, model, max_tokens, model_name=""):
         """Archive the described image and numbered text file before removing the original.
 
@@ -308,32 +356,11 @@ class ImageToTextProject:
             existing = next((item for item in current.images if current.image_path(item) == source_path), None)
             matches = _source_matches(source, image.data)
             archived = existing if existing and existing.sha256 == digest and matches else None
-            description_number = max((item.number for item in current.descriptions), default=0) + 1
-            reserved = {Path(item.export_path).name for item in current.descriptions if item.export_path}
-            description_number, export_path = current._next_file("descriptions", description_number, ".txt", reserved)
-            new_path = None
-            created_files = []
-            try:
-                if archived is None:
-                    number = max((item.number for item in current.images), default=0) + 1
-                    number, new_path = current._next_file("images", number, f"-r01{_IMAGE_SUFFIXES[image.format]}")
-                    _write_new_file(new_path, image.data)
-                    created_files.append(new_path)
-                    archived = ProjectImage(number, new_path.relative_to(current.root).as_posix(), source.name, digest)
-                    current.images += (archived,)
-                _write_new_file(export_path, (result.text + "\n").encode("utf-8"))
-                created_files.append(export_path)
-                description = ProjectDescription(description_number, archived.number, prompt, model, max_tokens,
-                                                 result, export_path.relative_to(current.root).as_posix())
-                current.descriptions += (description,)
-                current.settings = settings
-                save_project(current.file, current._payload())
-            except BaseException:
-                for path in reversed(created_files):
-                    path.unlink(missing_ok=True)
-                raise
+            current.settings = settings
+            archived, description = current._store_description(
+                source, image, digest, result, prompt=prompt, model=model, max_tokens=max_tokens, archived=archived)
             # Remove the original only after its image, text file, and manifest have been saved.
-            if new_path is not None and existing is None:
+            if existing is None:
                 if matches and _source_matches(source, image.data):
                     try:
                         source.unlink()
@@ -341,7 +368,7 @@ class ImageToTextProject:
                         warning = f"Original image could not be removed: {exc}"
                 elif source.exists() or source.is_symlink():
                     warning = "Original image changed or is a symbolic link; its described snapshot was archived and the source was kept."
-            elif new_path is not None:
+            elif archived != existing:
                 warning = "The archived image changed; a new image snapshot was saved and the existing file was kept."
         return archived, description, warning
 
