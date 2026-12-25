@@ -38,9 +38,49 @@ desktop app's masked field.
    A project saves each result automatically. In standalone mode, use
    **Copy Text** or **Save Text…** to keep the result.
 
-![Image to Text showing a local image preview, vision model, cost estimate, and description](../images/image-to-text.png)
+![Describe showing color and layout highlighted in the Cedar Lake description with a frequency table](../images/image-to-text.png)
 
 *Desktop app running with a local sample image and a mocked Venice response.*
+
+### Highlight words in a story
+
+Check **Highlight words** beside **Description** before or after generating
+a story. The app reads the response as Markdown, extracts the visible text
+and displays the highlighted text and a frequency table in the description
+area. Uncheck the box to see the original response. This preview runs locally
+and starts off each time you launch the app. **Copy Text**, **Save Text**
+and project archives use the original response, including any Markdown.
+
+The [sample dictionary](../modules/sample-patterns.json) highlights terms
+such as *color* and *layout*. To use a dictionary from text-analysis-tool,
+choose **Settings → Highlight Dictionary…** and open its word-pattern JSON
+file. The app remembers the path and updates an active preview immediately.
+Hover over **Highlight words** to see the path. Toggle the checkbox off and
+back on to reload an edited file. Use **Settings → Use Sample Dictionary**
+to return to the bundled file.
+
+To create a dictionary, save a UTF-8 JSON file with a nonempty `groups` list.
+Each group needs a name and one or more patterns. A word object matches a
+whole word, and a string is a regular expression. Matching ignores case
+and gives longer matches priority when they overlap. This example highlights
+“lake” and “mountain” or “mountains” in blue.
+
+```json
+{
+  "groups": [
+    {
+      "name": "Landscape",
+      "style": {"color": "#123a63", "background": "#d7ebff", "bold": true},
+      "patterns": [{"type": "word", "value": "lake"}, "\\bmountains?\\b"]
+    }
+  ]
+}
+```
+
+Styles can include named or hex colors and the Boolean flags `bold`,
+`italic` and `underline`. If a file fails validation, the app reports the
+problem and retains the previous selection. If the selected file is missing
+when you enable highlighting, choose another file or restore the sample.
 
 ### Work with a project
 

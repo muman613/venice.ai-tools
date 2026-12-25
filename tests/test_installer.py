@@ -57,6 +57,8 @@ class InstallerEntryPointTests(unittest.TestCase):
                 self.assertIn(f"/usr/share/venice-ai-tools/launch {command}", launcher.read_text())
             self.assertEqual(sorted(path.name for path in (app / "modules").glob("*.py")),
                              sorted(path.name for path in (install.SOURCE / "modules").glob("*.py")))
+            self.assertEqual((app / "modules/sample-patterns.json").read_bytes(),
+                             (install.SOURCE / "modules/sample-patterns.json").read_bytes())
             for command in install.APPLICATIONS:
                 desktop = extracted / f"usr/share/applications/io.github.muman613.{command}.desktop"
                 self.assertIn(f"Exec=/usr/bin/{command}\n", desktop.read_text())
@@ -143,6 +145,7 @@ class InstallerTests(unittest.TestCase):
             shutil.copyfile(install.SOURCE / filename, self.source / filename)
         shutil.copytree(install.SOURCE / "images/logos", self.source / "images/logos")
         (self.source / "modules/demo.py").write_text('MESSAGE = "shared fixture"\n')
+        shutil.copyfile(install.SOURCE / "modules/sample-patterns.json", self.source / "modules/sample-patterns.json")
         self.requirements = self.source / "requirements.txt"
         self.requirements.touch()
         for command in install.COMMANDS:
@@ -170,6 +173,8 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("Installation directory", first.stdout)
         current = self.dest / "current"
         release = current.resolve()
+        self.assertEqual((current / "app/modules/sample-patterns.json").read_bytes(),
+                         (self.source / "modules/sample-patterns.json").read_bytes())
         commands = {script.stem for script in install.SOURCE.glob("*.py")} - {"install", "install_gui", "build-deb"}
         self.assertEqual({path.name for path in (current / "bin").iterdir()}, commands)
         for filename in ("LICENSE", "COPYING.GPL", "NOTICE"):

@@ -48,7 +48,7 @@ def _write_gzip(path, contents):
 def _stage_payload(root):
     app = root / "usr/share" / PACKAGE
     # Stage the applications and the internal shared installation and runtime helpers.
-    files = ["install.py", "requirements.txt", "LICENSE", "COPYING.GPL", "NOTICE"]
+    files = ["install.py", "requirements.txt", "LICENSE", "COPYING.GPL", "NOTICE", "modules/sample-patterns.json"]
     files.extend(f"{command}.py" for command in COMMANDS)
     files.extend(str(path.relative_to(SOURCE)) for path in (SOURCE / "modules").glob("*.py"))
     for filename in files:

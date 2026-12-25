@@ -159,8 +159,9 @@ def _build_release(release, destination):
     icons = release / "icons"
     for directory in (app / "modules", bin_dir, icons):
         directory.mkdir(parents=True)
-    for module in (SOURCE / "modules").glob("*.py"):
-        shutil.copyfile(module, app / "modules" / module.name)
+    for pattern in ("*.py", "sample-patterns.json"):
+        for module in (SOURCE / "modules").glob(pattern):
+            shutil.copyfile(module, app / "modules" / module.name)
     for command in COMMANDS:
         shutil.copyfile(SOURCE / f"{command}.py", app / f"{command}.py")
     shutil.copyfile(SOURCE / "requirements.txt", app / "requirements.txt")
