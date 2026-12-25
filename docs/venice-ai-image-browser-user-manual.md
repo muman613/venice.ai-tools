@@ -36,8 +36,9 @@ Browsing is read-only.
   original filename, and saved description. Matching ignores case. Clear the
   field to show the full catalog again.
 - Read or copy the colorized HTML description below the preview. The browser
-  renders the catalog's Markdown with the dictionary selected in Image to Text
-  or the bundled sample. Clear **Word frequency table** to hide the counts and
+  renders the catalog's Markdown with the active dictionary. Choose
+  **Dictionary → Use Dictionary** to switch dictionaries. Image to Text and
+  Image Browser share the selection. Clear **Word frequency table** to hide the counts and
   keep the highlights. The details include the
   original filename, vision model, last update in UTC, and saved SHA-256
   fingerprint. Drag either splitter to resize the panes.
@@ -47,6 +48,10 @@ Browsing is read-only.
 - Choose **Reload** or press **F5** after saving more descriptions in Image to
   Text or restoring an image. Reload keeps your filter and selected filename
   when that filename is still visible.
+
+Use **Dictionary** to create, import, edit or delete entries in your local
+library. See [Manage dictionaries](venice-ai-image-to-text-user-manual.md#manage-dictionaries)
+for the file format and storage location.
 
 Use **View → Toggle Full Screen** or press **F11** to enter or leave full-screen mode.
 Use **File → Theme** to switch between **Light** and **Dark**. The browser

@@ -54,15 +54,54 @@ The app still saves colorized HTML when you view the source.
 Clear it to skip counting and omit the table from new HTML files. **Copy Text**
 copies the original Markdown. The project manifest also keeps this source.
 
-The [sample dictionary](../modules/sample-patterns.json) highlights terms
-such as *color* and *layout*. To use a dictionary from text-analysis-tool,
-choose **Settings → Highlight Dictionary…** and open its word-pattern JSON
-file. The app remembers the path and updates an active preview immediately.
-Hover over **Highlight words** to see the path. Toggle the checkbox off and
-back on to reload an edited file. Use **Settings → Use Sample Dictionary**
-to return to the bundled file.
+### Manage dictionaries
 
-To create a dictionary, save a UTF-8 JSON file with a nonempty `groups` list.
+Image to Text and Image Browser share a per-user dictionary library and an
+active selection. The [sample dictionary](../modules/sample-patterns.json)
+highlights terms such as *color* and *layout*. Hover over **Highlight words**
+to see the selected name.
+
+![Dictionary menu with creation, import, editing, deletion and selection actions](../images/image-to-text-dictionary-menu.png)
+
+- **New Dictionary…** starts with an empty group. Enter a unique short name,
+  add an optional comment and define the group's patterns.
+- **Import Dictionary…** opens a UTF-8 JSON file in the editor. Review the
+  name, comment and rules before saving a managed copy. The original file
+  can then be moved or removed.
+- **Edit Dictionary…** lets you change the name, comment or rules. A rename
+  keeps the dictionary's UUID and file path.
+- **Use Dictionary** selects a dictionary and refreshes open previews.
+  Creating or importing a dictionary also selects it.
+- **Delete Dictionary…** asks for confirmation before removing a managed copy.
+  Deleting the active dictionary selects **Sample**. The bundled sample is
+  available for selection only.
+
+#### Edit groups and patterns
+
+![Dictionary editor showing group styles and two matches for the selected lake pattern](../images/image-to-text-dictionary-editor.png)
+
+1. Select a group or choose **Add Group**. The **Name** identifies the group
+   and the **Label** appears in the frequency table. Use **Pick** to choose
+   text and background colors. **Preview** shows how the style looks with
+   **Bold**, **Italic** and **Underline**.
+2. Choose **Add Pattern** and enter a regular expression in the table. For
+   example, `\blake\b` matches “lake” and “Lake” as whole words. Select one or
+   more rows and choose **Delete Pattern** to remove them.
+3. Select a row and type or paste sample text under **Regex Test**. The preview
+   highlights matches as you type. **Test Selected Regex** runs the check
+   again. Hover over the match count to see the matched text and offsets.
+4. Choose **Validate** to check group names, empty patterns, regex syntax and
+   duplicate patterns. **Save** validates and applies the draft. **Cancel**
+   discards the edits, including any group deletions.
+
+The library lives in `~/.local/share/venice-ai-tools/dictionaries/` or under
+`$XDG_DATA_HOME/venice-ai-tools/dictionaries/` when that variable is an
+absolute path. The `manifest.json` file records the active UUID and each
+dictionary's name, UUID, path and comment. On first use, the app imports
+the previous custom dictionary if its file is available. Changes apply to
+new exports. Previously saved HTML files retain their original styling.
+
+Imported JSON must contain a nonempty `groups` list.
 Each group needs a name and one or more patterns. A word object matches a
 whole word, and a string is a regular expression. Matching ignores case
 and gives longer matches priority when they overlap. This example highlights
@@ -82,8 +121,8 @@ and gives longer matches priority when they overlap. This example highlights
 
 Styles can include named or hex colors and the Boolean flags `bold`,
 `italic` and `underline`. If a file fails validation, the app reports the
-problem and retains the previous selection. If the selected file is missing
-when you enable highlighting, choose another file or restore the sample.
+problem and retains the previous selection. Correct the source file before
+importing it again.
 
 ### Work with a project
 

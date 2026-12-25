@@ -390,8 +390,9 @@ preselects the loaded image when you reopen the file picker.
 Choose the description display font and size from **Settings → Description Font…**.
 **Highlight words** is on by default in **Describe**. Clear it to see the
 original Markdown. Clear **Word frequency table** to skip counting matches.
-Choose a JSON dictionary from **Settings → Highlight Dictionary…**
-or use the bundled sample. The project manifest keeps the original response.
+Use **Dictionary → Import Dictionary…** to copy a JSON dictionary into
+your library. Choose **Dictionary → Use Dictionary** to select it in Image
+to Text and Image Browser. The project manifest keeps the original response.
 
 Use **Directory Catalog** or **File → Scan Directory…** to open a folder and
 its subfolders. The app loads an existing `image-descriptions.sqlite3` first,

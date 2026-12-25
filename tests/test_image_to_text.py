@@ -14,10 +14,10 @@ from PIL import Image
 from PySide6.QtCore import QMimeData, QPoint, QPointF, QSettings, Qt, QUrl
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QFont
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QFileDialog, QFontDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QFontDialog, QInputDialog, QMessageBox
 from requests import Response
 
-from modules import colorizer, image_to_text, image_to_text_gui, image_to_text_project
+from modules import colorizer, dictionary_menu, image_to_text, image_to_text_gui, image_to_text_project
 
 
 def response(data, status=200):
@@ -157,6 +157,9 @@ class ImageToTextDesktopTests(unittest.TestCase):
             path.parent.mkdir()
             Image.new("RGB", (32, 32), "steelblue").save(path)
         for mock in (
+            patch.dict(os.environ, {"XDG_DATA_HOME": str(root / "data")}),
+            patch.object(dictionary_menu, "QSettings", return_value=QSettings(
+                str(root / "preferences.ini"), QSettings.IniFormat)),
             patch.object(image_to_text_gui, "get_venice_api_key", return_value=""),
             patch.object(image_to_text_gui, "QSettings", side_effect=lambda *_: QSettings(
                 str(root / "preferences.ini"), QSettings.IniFormat)),
@@ -324,7 +327,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertIn("background-color:#ffd8bf", view.toHtml())
 
     def test_highlight_dictionary_selection_and_recovery(self):
-        """Apply a custom dictionary immediately, retain it across restarts and handle errors."""
+        """Import, rename, select and delete managed dictionaries without changing the source."""
         window = self._window()
         window.response.setPlainText("Blue sky, blue. Bluebird.")
         dictionary = self.destination / "words.json"
@@ -332,32 +335,92 @@ class ImageToTextDesktopTests(unittest.TestCase):
             {"name": "Sky", "style": {"color": "#123456"}, "patterns": ["blue sky"]},
             {"name": "Blue", "style": {"color": "#987654"}, "patterns": [{"type": "word", "value": "blue"}]},
         ]}))
-        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(dictionary), "")):
-            window.dictionary_action.trigger()
+        menu = window.dictionary_menu
+        with (patch.object(QFileDialog, "getOpenFileName", return_value=(str(dictionary), "")),
+              patch.object(dictionary_menu.DictionaryEditor, "exec", return_value=QDialog.Accepted)):
+            menu.import_action.trigger()
+        imported = menu.active
+        self.assertEqual(imported.name, "words")
+        self.assertNotEqual(Path(imported.path), dictionary)
+        self.assertEqual(json.loads(Path(imported.path).read_text()), json.loads(dictionary.read_text()))
         view = window.highlighted_response
         self.assertIn("color:#123456;\">Blue sky</span>", view.toHtml())
         self.assertIn("color:#987654;\">blue</span>", view.toHtml())
         self.assertNotIn("color:#987654;\">Bluebird", view.toHtml())
         invalid = self.destination / "invalid.json"
         invalid.write_text('{"groups": [{"name": "Bad", "patterns": ["["]}]}')
-        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(invalid), "")):
-            window.dictionary_action.trigger()
-        self.assertIn("Invalid regex", window.status.text())
-        self.assertEqual(window.dictionary_path, dictionary)
+        with (patch.object(QFileDialog, "getOpenFileName", return_value=(str(invalid), "")),
+              patch.object(QMessageBox, "warning") as warning):
+            menu.import_action.trigger()
+        self.assertIn("Invalid regex", warning.call_args.args[2])
+        self.assertEqual(menu.active, imported)
+
+        def rename(dialog):
+            dialog.name.setText("Sky words")
+            dialog.comment.setText("Landscape descriptions")
+            return QDialog.Accepted
+
+        with (patch.object(QInputDialog, "getItem", return_value=(imported.name, True)),
+              patch.object(dictionary_menu.DictionaryEditor, "exec", rename)):
+            menu.edit_action.trigger()
+        self.assertEqual(menu.active.uuid, imported.uuid)
+        self.assertEqual(menu.active.path, imported.path)
+        self.assertEqual(menu.active.comment, "Landscape descriptions")
         window.close()
         reopened = self._window()
-        self.assertEqual(reopened.dictionary_path, dictionary)
-        reopened.highlight_checkbox.click()
-        dictionary.unlink()
-        reopened.response.setPlainText("Ready.")
-        reopened.highlight_checkbox.click()
-        self.assertFalse(reopened.highlight_checkbox.isChecked())
-        self.assertIn("Could not load", reopened.status.text())
-        self.assertEqual(reopened.response.toPlainText(), "Ready.")
-        next(action for action in reopened.settings_menu.actions()
-             if action.text() == "Use Sample Dictionary").trigger()
-        reopened.highlight_checkbox.click()
+        menu = reopened.dictionary_menu
+        self.assertEqual(menu.active.name, "Sky words")
+        reopened.response.setPlainText("Blue sky, ready.")
+        self.assertIn("color:#123456", reopened.highlighted_response.toHtml())
+        menu.use_menu.actions()[0].trigger()
         self.assertIn("background-color:#c8f7d4", reopened.highlighted_response.toHtml())
+        menu.use_menu.actions()[1].trigger()
+        self.assertEqual(menu.active.uuid, imported.uuid)
+        with (patch.object(QInputDialog, "getItem", return_value=("Sky words", True)),
+              patch.object(QMessageBox, "question", side_effect=[QMessageBox.No, QMessageBox.Yes])):
+            menu.delete_action.trigger()
+            self.assertTrue(Path(imported.path).exists())
+            menu.delete_action.trigger()
+        self.assertFalse(Path(imported.path).exists())
+        self.assertTrue(dictionary.exists())
+        self.assertEqual(menu.active.name, "Sample")
+        self.assertIn("background-color:#c8f7d4", reopened.highlighted_response.toHtml())
+
+    def test_new_dictionary_and_legacy_preference(self):
+        """Migrate the old path once and keep distinct UUIDs for new dictionaries."""
+        source = self.destination / "legacy.json"
+        source.write_text('{"groups":[{"name":"Blue","patterns":["blue"]}]}')
+        settings = dictionary_menu.QSettings("VeniceAI", "ImageToText")
+        settings.setValue("paths/highlight_dictionary", str(source))
+        window = self._window()
+        menu = window.dictionary_menu
+        legacy = menu.active
+        self.assertEqual(legacy.name, "legacy")
+        self.assertFalse(settings.contains("paths/highlight_dictionary"))
+        source.unlink()
+
+        def create(dialog):
+            dialog.name.setText("Places")
+            dialog.name_edit.setText("landscape")
+            dialog._add_pattern()
+            dialog.pattern_table.item(0, 0).setText(r"\blake\b")
+            dialog.sample_text.setPlainText("Lake, lakes, lake.")
+            self.assertEqual(dialog.regex_results.text(), "Matches: 2")
+            self.assertIn("background-color:#ffff99", dialog.regex_preview.toHtml())
+            self.assertTrue(dialog._validate())
+            return QDialog.Accepted
+
+        with patch.object(dictionary_menu.DictionaryEditor, "exec", create):
+            menu.new_action.trigger()
+        self.assertEqual(menu.active.name, "Places")
+        self.assertNotEqual(menu.active.uuid, legacy.uuid)
+        manifest = json.loads(menu.library.manifest.read_text())
+        self.assertEqual(manifest["active_uuid"], menu.active.uuid)
+        self.assertEqual(len(manifest["dictionaries"]), 3)
+        self.assertEqual(set(manifest["dictionaries"][-1]), {"name", "uuid", "path", "comment"})
+        menu.use_menu.actions()[1].trigger()
+        self.assertEqual(menu.active, legacy)
+        self.assertEqual(self._window().dictionary_menu.active, legacy)
 
     def test_save_reuses_successful_destination_and_current_image_name(self):
         """Remember the last export directory through image changes and relaunches."""

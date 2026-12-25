@@ -258,8 +258,9 @@ The Settings menu provides a persistent description font and size preference.
 The app requests Markdown and displays it as colorized HTML in **Describe**
 and **Project History**. Clear **Highlight words** in **Describe** to inspect
 the Markdown. **Word frequency table** controls counts in previews and exports.
-The app includes the converter, colorizer and sample dictionary. Choose a
-custom JSON dictionary through **Settings → Highlight Dictionary…**.
+The **Dictionary** menu in Image to Text and Image Browser manages a shared
+per-user library. Import JSON files or create dictionaries in the editor.
+The active selection uses a UUID so renaming a dictionary preserves its identity.
 The preview runs locally and the project stores the original response.
 
 The **Directory Catalog** tab loads the folder's SQLite catalog before scanning

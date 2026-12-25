@@ -12,7 +12,8 @@ from PySide6.QtWidgets import (
     QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from modules.colorizer import DEFAULT_DICTIONARY, load_config, story_html
+from modules.colorizer import story_html
+from modules.dictionary_menu import DictionaryMenu
 from modules.image_catalog import DATABASE_NAME, read_catalog
 from modules.image_edit_gui import ImagePreview, RequestWorker
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
@@ -57,6 +58,7 @@ class ImageCatalogBrowserWindow(QMainWindow):
         self.reload_action = file_menu.addAction("&Reload Catalog", self._reload_catalog, "F5")
         add_quit_action(self, file_menu)
         add_full_screen_menu(self)
+        self.dictionary_menu = DictionaryMenu(self)
         add_about_menu(self, "Venice AI Image Browser",
                        "Browse local images and descriptions saved by the Image to Text Directory Catalog.")
 
@@ -97,7 +99,7 @@ class ImageCatalogBrowserWindow(QMainWindow):
         self.frequency_checkbox = QCheckBox("Word frequency table")
         self.frequency_checkbox.setChecked(True)
         self.frequency_checkbox.toggled.connect(self._display_description)
-        self._groups = None
+        self.dictionary_menu.changed.connect(self._display_description)
         self.original_label = self._file_label()
         self.model_label = self._file_label()
         self.saved_label = self._file_label()
@@ -313,12 +315,8 @@ class ImageCatalogBrowserWindow(QMainWindow):
             self.description_edit.clear()
             return
         try:
-            if self._groups is None:
-                settings = QSettings("VeniceAI", "ImageToText")
-                path = settings.value("paths/highlight_dictionary", str(DEFAULT_DICTIONARY), str)
-                self._groups = load_config(path)
             font = self.description_edit.font()
-            document = story_html(record.description, groups=self._groups,
+            document = story_html(record.description, groups=self.dictionary_menu.groups,
                                   include_frequencies=self.frequency_checkbox.isChecked(),
                                   font_family=font.family(), font_size=font.pointSizeF())
             self.description_edit.setHtml(document)

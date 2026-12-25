@@ -2142,9 +2142,35 @@ The Describe tab keeps the source in `response` and displays the report in
 The `frequency_checkbox` controls counts in the preview,
 project history, and HTML exports. Both checkboxes start checked. The raw
 Markdown remains available through **Copy Text** and in the manifest.
-The absolute path to a selected JSON dictionary is stored
-under `paths/highlight_dictionary`. Both installers include the default
-`modules/sample-patterns.json` beside the Python modules.
+Both installers include `modules/sample-patterns.json` beside the Python
+modules. The two windows use `modules.dictionary_menu.DictionaryMenu(window)`
+to select a shared dictionary. The menu exposes compiled `groups` and emits
+`changed` after a selection or library change. A Qt file watcher refreshes
+other open windows when the manifest is replaced.
+
+`modules.dictionary_library.DictionaryLibrary(directory=None)` manages
+`manifest.json` under `~/.local/share/venice-ai-tools/dictionaries/`, using
+an absolute `XDG_DATA_HOME` in place of `~/.local/share` when configured.
+The version 1 manifest contains `active_uuid` and a `dictionaries` list of
+`DictionaryEntry(name, uuid, path, comment)` records. Each path points to
+a managed `<uuid>.json` file. The menu imports a valid custom path from the
+old `paths/highlight_dictionary` preference and clears it after migration.
+
+| Library API | Behavior |
+| --- | --- |
+| `library.snapshot()` | Return the entries and selected entry. Initialize the library with the protected sample on first use. |
+| `library.store(name, comment, text, *, identifier=None)` | Validate the JSON text and save a new dictionary or edit the specified UUID. New entries become active. Return the saved entry. |
+| `library.select(identifier)` | Select the dictionary by UUID for both applications. |
+| `library.delete(identifier)` | Remove a custom dictionary and select the sample if the deleted entry was active. |
+
+`modules.dictionary_editor.DictionaryEditor(parent, name, comment, config=None)`
+adapts the text-analysis-tool Word List Editor as a modal Qt dialog. The menu
+passes a draft configuration and saves it only after acceptance. The editor
+uses `pattern_expression(pattern)` to display whole-word objects as escaped
+regular expressions and retains untouched objects in the draft. **Validate**
+checks every group, including duplicate expressions across groups. The live
+test compiles the selected pattern with its group style and uses the story
+renderer to highlight matching ranges in the sample text.
 
 The local [colorizer](../modules/colorizer.py) and
 [Markdown converter](../modules/markdown_converter.py) adapt the in-memory
@@ -2161,7 +2187,8 @@ html_document = report["html"]
 counts = report["frequency_rows"]
 ```
 
-`load_config(config_file)` reads a UTF-8 JSON path and returns compiled groups
+`load_config(config_file)` reads a UTF-8 JSON path and passes the decoded
+object to `compile_config(config)`. Both return compiled groups
 sorted by pattern length. Each group contains its name, label, style, CSS
 class, pattern list, sort length and original index. Invalid configurations
 raise `ValueError` and file errors raise `OSError`.
@@ -2334,8 +2361,8 @@ in `VeniceAI/ImageCatalogBrowser` under `paths/catalog_directory`. Its initial
 chooser location falls back to `VeniceAI/ImageToText` under `paths/catalog`.
 A Qt proxy model filters the current paths, original filenames and descriptions.
 The browser renders the selected record as colorized HTML in a `QTextBrowser`.
-It reads the Image to Text dictionary preference and uses the bundled dictionary
-by default. Its **Word frequency table** checkbox controls the current preview.
+It uses the shared dictionary library and selects the sample by default.
+Its **Word frequency table** checkbox controls the current preview.
 A separate worker decodes the selected image with EXIF orientation and a maximum preview
 dimension of 1920 pixels. Rapid selection changes retain only the latest
 pending preview. `closeEvent(event)` defers closing until active reads finish.
