@@ -61,7 +61,7 @@ Venice and Suno have separate authentication and billing systems.
 
 | Service | Authentication | Used for |
 | --- | --- | --- |
-| Venice AI | `VENICE_API_KEY` | Text model discovery, lyrics and music-style generation |
+| Venice AI | Shared API keyring or `VENICE_API_KEY` | Text model discovery, lyrics and music-style generation |
 | Suno | OAuth login with your Suno account | Music model discovery, song creation and audio downloads |
 
 ### Suno account authorization
@@ -111,8 +111,10 @@ library access once it connects.
 
 ### Venice API key
 
-Use your existing Venice API key from the same environment where you run other
-Venice tools.
+Configure the shared [Venice AI API Keyring](venice-ai-keyring-user-manual.md)
+for the Venice songwriting credential. The app can request unlock when loading
+Venice models or generating lyrics and style. In environment mode, use your
+existing Venice API key from the same environment where you run other tools.
 
 ```bash
 export VENICE_API_KEY="your-api-key"
@@ -434,7 +436,7 @@ moving the entire directory.
 | Symptom | What to do |
 | --- | --- |
 | The songwriting controls are disabled. | Create or open a project first. Enter a prompt, refresh the Venice model catalog and select a text model. |
-| Venice requests fail to authenticate. | Verify `VENICE_API_KEY` in the environment where you launched the application. Restart after correcting the key. |
+| Venice requests fail to authenticate. | Unlock the shared keyring or verify the environment-mode key. Retry the Venice operation. |
 | Venice returns incomplete lyrics or invalid song text. | Refine the song prompt or choose a different Venice text model and generate again. Existing text is retained when the request fails. |
 | The Suno browser sign-in does not return to the application. | Use a browser on the same computer, or use the manual terminal authorization procedure in section 3. |
 | The Suno model list is empty or outdated. | Select **Connect / Refresh Models** again. The account default is also available. |

@@ -20,8 +20,8 @@ browser.
 Follow the [suite installation guide](../README.md#installation).
 
 The Suno authorization flow is independent of the optional Venice-powered
-songwriting features. You can connect to Suno before configuring
-`VENICE_API_KEY`.
+songwriting features. You can connect to Suno before configuring the
+[Venice API credential](venice-ai-keyring-user-manual.md).
 
 ## 2. Authorize from the desktop application
 

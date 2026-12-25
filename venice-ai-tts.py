@@ -41,6 +41,7 @@ from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.tts_project import TtsProject, scan_directory
+from modules.venice_credentials import CredentialError
 from modules.tts import (
     API_BASE_URL,
     ELEVENLABS_TURBO_MODEL,
@@ -115,7 +116,7 @@ class TtsWorker(QObject):
                 finally:
                     if cleanup:
                         text_file.unlink(missing_ok=True)
-        except (OSError, ValueError, TextToSpeechError) as exc:
+        except (OSError, ValueError, TextToSpeechError, CredentialError) as exc:
             LOGGER.exception("TTS queue item failed: source=%s", job.source)
             self.failed.emit(self.queue_index, str(exc))
             return

@@ -6,6 +6,7 @@ from pathlib import Path
 from modules.image_edit import edit_image
 from modules.music_video import ProjectPaths
 from modules.slideshow_project import generate_text_image
+from modules.venice_credentials import has_venice_credentials
 from modules.video_project import project_document_root
 
 
@@ -74,7 +75,7 @@ def generate_character_view(character, view, reference, edit_model, api_key, *, 
     direction and instructions to preserve the supplied reference's appearance.
     Return the generated EditImage without modifying the character definition.
     """
-    if not api_key:
+    if not has_venice_credentials(api_key):
         raise ValueError("Enter VENICE_API_KEY to generate character views.")
     prompt = view_prompt(character, view, use_reference=True)
     return _edit_character_view(reference, prompt, edit_model, api_key, aspect_ratio)
@@ -94,7 +95,7 @@ def generate_character_views(character, text_model, edit_model, api_key, *, aspe
     if "Front" not in images and (not character.name.strip() or not (
             character.description.strip() or character.generation_prompt.strip())):
         raise ValueError("Enter a character name and a description or generation prompt.")
-    if not api_key:
+    if not has_venice_credentials(api_key):
         raise ValueError("Enter VENICE_API_KEY to generate character views.")
     settings = generation_settings(text_model, aspect_ratio) if "Front" not in images else None
     prompts = {view: view_prompt(character, view) for view in VIEWS}

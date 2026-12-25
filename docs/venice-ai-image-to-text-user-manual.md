@@ -18,8 +18,11 @@ Use **File → New Project…**, **Open Project…**, **Save Project**,
 Use **View → Toggle Full Screen** (`F11`) to enter or leave full-screen mode.
 Use **Settings → Description Font…** to adjust the description display.
 
-Set `VENICE_API_KEY` in your environment or in a local `.env` or `venice.env`
-file. You can also enter it in **Venice API key** in the desktop app.
+Configure the shared [Venice AI API Keyring](venice-ai-keyring-user-manual.md)
+to store the key and unlock it when needed. In keyring mode the **Venice API key**
+field shows the selected source. In environment mode, set `VENICE_API_KEY` in
+your environment or in a local `.env` or `venice.env` file, or enter it in the
+desktop app's masked field.
 
 ## Describe an image
 

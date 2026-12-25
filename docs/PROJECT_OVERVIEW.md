@@ -27,6 +27,14 @@ File menu also provides Light and Dark themes, with the selected appearance
 remembered for each application. The project editors use the File menu to
 create and open their native projects.
 
+The tools can share one Venice API credential through a dedicated,
+password-protected native credential store. The **Venice AI API Keyring** manager
+handles storing, migration, replacement, locking and unlocking through GNOME
+Keyring on Linux, encrypted credentials in Windows Credential Manager, and a
+dedicated macOS Keychain. Applications can request unlock when they need Venice access.
+Local production workflows can continue with the credential store locked. See the
+[Keyring user manual](venice-ai-keyring-user-manual.md) for setup and automation.
+
 ## Turn a song idea into a complete music video
 
 Music is one of the most powerful examples of how the tools work together. An
@@ -369,6 +377,7 @@ project.
 
 **[Explore Venice.ai Tools on GitHub](https://github.com/muman613/venice.ai-tools)**
 
+[Application guide](APPLICATIONS.md) ·
 [Installation and tool guide](../README.md#installation) ·
 [Linux installer manual](linux-installer-user-manual.md) ·
 [Suno Music Project manual](suno-ai-music-project-user-manual.md) ·

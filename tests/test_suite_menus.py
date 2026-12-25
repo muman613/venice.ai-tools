@@ -25,6 +25,7 @@ from modules.qt_theme import theme_palette
 def desktop_window_specs():
     """Load the window classes and the native project handlers for each desktop command."""
     specifications = (
+        ("venice-ai-keyring", "modules.keyring_gui", "KeyringWindow", None),
         ("venice-ai-story-writer", None, "StoryWriterWindow", None),
         ("venice-ai-image", None, "ImageGenerationWindow", ("new_project", "open_project")),
         ("venice-ai-image-edit", "modules.image_edit_gui", "ImageEditorWindow", None),
@@ -70,6 +71,8 @@ def isolated_window(command, module, window_class, root, handlers=None):
             stack.enter_context(patch.object(module, "load_characters", return_value=[]))
         if hasattr(module, "load_project_characters"):
             stack.enter_context(patch.object(module, "load_project_characters", return_value=[]))
+        if command == "venice-ai-keyring":
+            stack.enter_context(patch.object(window_class, "refresh_status"))
         if command == "venice-ai-audio-post-processing":
             presets = module.EQPresetLibrary(QSettings(str(root / "eq-presets.ini"), QSettings.IniFormat))
             stack.enter_context(patch.object(module, "EQPresetLibrary", return_value=presets))

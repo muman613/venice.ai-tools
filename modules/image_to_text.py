@@ -11,6 +11,7 @@ import requests
 
 from modules.image_edit import EditImage, MAX_IMAGE_BYTES
 from modules.tts import API_BASE_URL, get_venice_api_key
+from modules.venice_credentials import CredentialError, keyring_enabled
 from modules.venice_pricing import model_pricing, usd_amount
 
 
@@ -222,7 +223,7 @@ def main(argv=None):
         parser.error("provide a model, a non-empty prompt, and a positive token limit")
     try:
         image = None if args.list_models else load_image(args.image)
-        key = _get_key(None)
+        key = None if keyring_enabled() else _get_key(None)
         try:
             models = fetch_vision_models(api_key=key)
         except ImageToTextError as exc:
@@ -250,6 +251,6 @@ def main(argv=None):
             print(billing, file=sys.stderr)
         print(result.text)
         return 0
-    except (ImageToTextError, OSError, ValueError) as exc:
+    except (ImageToTextError, OSError, ValueError, CredentialError) as exc:
         print(f"Image to text: {exc}", file=sys.stderr)
         return 1

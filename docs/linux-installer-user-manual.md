@@ -23,8 +23,8 @@ Python packages from `requirements.txt`. Keep the internet connection active
 while APT installs the dependencies. PyTorch and Qt can require several
 gigabytes of disk space, so this step can take time.
 
-When APT finishes, all 15 graphical applications are available in the
-applications menu. All 17 commands are installed in `/usr/bin` and can be
+When APT finishes, all 16 graphical applications are available in the
+applications menu. All 18 commands are installed in `/usr/bin` and can be
 used by any Linux user. For example, start the Image Generator or display
 the Suno Library CLI help.
 
@@ -32,6 +32,10 @@ the Suno Library CLI help.
 venice-ai-image
 suno-library --help
 ```
+
+To set up shared API access, open **Venice AI API Keyring** or run
+`venice-ai-keyring`. See the [Keyring user manual](venice-ai-keyring-user-manual.md)
+for GNOME Keyring setup and password prompts.
 
 If dependency configuration fails, resolve the reported error and run
 `sudo dpkg --configure -a` to retry package configuration. Existing per-user
