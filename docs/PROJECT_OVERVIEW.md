@@ -243,7 +243,7 @@ together. Screenshot from an offline demonstration.*
 caption, alt text, or transcription. Choose from available Venice vision
 models, edit the instructions, and compare estimated costs before sending the
 image. The tool starts with Venice Uncensored 1.2 and supports both desktop
-and command-line use. The desktop app remembers image and text export
+and command-line use. The desktop app remembers image and HTML export
 directories across sessions, preselects the current image in the file picker,
 and lets you save and reuse named custom prompts. An optional project archives
 successfully described images under numbered project filenames starting at
@@ -252,12 +252,12 @@ named folder in the selected parent directory. The desktop app remembers the
 vision model and completion token limit. Save the project's current instructions
 and generation settings, or copy the project with **Save Project As…**.
 An open project also enables drag and drop onto the image preview.
-Each successful description is automatically saved as a numbered TXT file. Revisit images,
+Each successful project description is automatically saved as a numbered HTML file. Revisit images,
 instructions, and results in **Project History**.
 The Settings menu provides a persistent description font and size preference.
-On **Describe**, **Highlight words** converts the response from Markdown to
-plain text and displays an HTML report with styled matches. The **Word frequency
-table** checkbox controls whether the app counts and displays matches.
+The app requests Markdown and displays it as colorized HTML in **Describe**
+and **Project History**. Clear **Highlight words** in **Describe** to inspect
+the Markdown. **Word frequency table** controls counts in previews and exports.
 The app includes the converter, colorizer and sample dictionary. Choose a
 custom JSON dictionary through **Settings → Highlight Dictionary…**.
 The preview runs locally and the project stores the original response.

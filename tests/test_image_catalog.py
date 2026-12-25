@@ -84,7 +84,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(describe.call_args.args[1], image_catalog.CATALOG_PROMPT)
         self.assertIn(f'For the "description" field, use the following instructions: {image_to_text.DEFAULT_PROMPT}',
                       describe.call_args.args[1])
-        self.assertEqual(describe.call_args.kwargs, {"model": "vision", "api_key": "offline", "max_tokens": 512})
+        self.assertIn("description string as Markdown", describe.call_args.args[1])
+        self.assertEqual(describe.call_args.kwargs, {"model": "vision", "api_key": "offline", "max_tokens": 512,
+                                                     "markdown": False})
         instructions = "Start the filename with archive.\nWrite the description in Spanish."
         with patch.object(image_catalog, "describe_image", return_value=answer) as describe:
             image_catalog.suggest_image(self.first, additional_instructions=f"  {instructions}\n")
@@ -366,8 +368,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(window.image_path.read_bytes(), saved.read_bytes())
         self.assertEqual(window.response.toPlainText(), "A reviewable image.")
         self.assertEqual(window.current_description, 1)
-        self.assertEqual(window.history_response.toPlainText(), window.response.toPlainText())
-        self.assertEqual((project.root / "descriptions/Trip-001.txt").read_text(), "A reviewable image.\n")
+        self.assertIn(window.response.toPlainText(), window.history_response.toPlainText())
+        self.assertIn("A reviewable image.", (project.root / "descriptions/Trip-001.html").read_text())
+        self.assertFalse(list((project.root / "descriptions").glob("*.txt")))
         self.assertEqual(self.database.read_bytes(), database)
         self.assertEqual(image_to_text_project.ImageToTextProject.load(project.root).descriptions, project.descriptions)
 
@@ -399,7 +402,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIs(window.tabs.currentWidget(), panel)
         self.assertEqual(len(project.images), 1)
         self.assertFalse((project.root / "images/Trip-002-r01.jpg").exists())
-        self.assertFalse((project.root / "descriptions/Trip-002.txt").exists())
+        self.assertFalse((project.root / "descriptions/Trip-002.html").exists())
         action.trigger()
         wait_for_worker()
         self.assertEqual(window.tabs.currentIndex(), 0)
@@ -408,8 +411,16 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("Edited color story", window.highlighted_response.toPlainText())
         self.assertIn("Matched Word Frequencies", window.highlighted_response.toPlainText())
         self.assertEqual(window.response.toPlainText(), story)
-        self.assertEqual(window.history_response.toPlainText(), story)
-        self.assertEqual((project.root / "descriptions/Trip-002.txt").read_text(), story + "\n")
+        self.assertIn("Edited color story", window.history_response.toPlainText())
+        self.assertIn('class="match-visual_style-', (project.root / "descriptions/Trip-002.html").read_text())
+        window.history_copy_button.click()
+        self.assertEqual(app.clipboard().text(), story)
+        window.frequency_checkbox.setChecked(False)
+        window.save_button.click()
+        story_path = project.root / project.descriptions[-1].export_path
+        self.assertIn('class="match-visual_style-', story_path.read_text())
+        self.assertNotIn("Matched Word Frequencies", story_path.read_text())
+        self.assertNotIn("Matched Word Frequencies", window.history_response.toPlainText())
         self.assertEqual(window.history_images.count(), 2)
         self.assertEqual(window.current_description, 2)
         self.assertEqual(project.descriptions[-1].model, "vision")

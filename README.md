@@ -375,7 +375,8 @@ Repeating `--prompt` applies each instruction to the previous result. The output
 Open an image, choose a Venice vision model, and review the estimated USD cost
 before sending it. The default model is **Venice Uncensored 1.2**. Edit the
 instructions to request a caption, alt text, or a transcription of visible
-text, then copy the response or save it as TXT. Save frequently used
+text. The app asks for Markdown, displays a colorized preview, and saves
+standalone HTML stories. **Copy Text** copies the original Markdown. Save frequently used
 instructions as named custom prompts in the desktop app. Create a project by
 choosing a parent directory and entering a project name. Move successfully
 described images into its `images/` folder with numbered project filenames
@@ -384,13 +385,13 @@ starting at revision `r01`, automatically save numbered stories in
 **Project History**. Drag and drop images onto the preview while a project is
 open. Save project-specific model, prompt and token settings, or
 use **Save Project As…** to create an independently named copy. The desktop app also remembers
-your last model, token limit, image source and text export directories across restarts, and
+your last model, token limit, image source and HTML export directories across restarts, and
 preselects the loaded image when you reopen the file picker.
 Choose the description display font and size from **Settings → Description Font…**.
-Check **Highlight words** on **Describe** to view dictionary matches in the
-current response. Clear **Word frequency table** to skip counting matches.
+**Highlight words** is on by default in **Describe**. Clear it to see the
+original Markdown. Clear **Word frequency table** to skip counting matches.
 Choose a JSON dictionary from **Settings → Highlight Dictionary…**
-or use the bundled sample. Copying and saving use the original response.
+or use the bundled sample. The project manifest keeps the original response.
 
 Use **Directory Catalog** or **File → Scan Directory…** to open a folder and
 its subfolders. The app loads an existing `image-descriptions.sqlite3` first,
@@ -430,8 +431,9 @@ Text. You can also pass the folder containing the catalog at launch.
 venice-ai-image-browser ~/Pictures/Photos
 ```
 
-Search filenames and saved descriptions, select an image to preview it, and
-use **Reload** after applying new suggestions. The browser reads the database
+Search filenames and saved descriptions, then select an image to view its
+colorized HTML description. Use **Reload** after applying new suggestions.
+The browser reads the database
 and linked files locally. See the [Image Browser user manual](docs/venice-ai-image-browser-user-manual.md).
 
 ## Character Editor

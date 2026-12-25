@@ -35,7 +35,10 @@ Browsing is read-only.
 - Type in **Filter filenames and descriptions** to search the current relative path,
   original filename, and saved description. Matching ignores case. Clear the
   field to show the full catalog again.
-- Read or copy the description below the preview. The details include the
+- Read or copy the colorized HTML description below the preview. The browser
+  renders the catalog's Markdown with the dictionary selected in Image to Text
+  or the bundled sample. Clear **Word frequency table** to hide the counts and
+  keep the highlights. The details include the
   original filename, vision model, last update in UTC, and saved SHA-256
   fingerprint. Drag either splitter to resize the panes.
 - Choose **Open in Image Viewer** to open the selected file in the system's

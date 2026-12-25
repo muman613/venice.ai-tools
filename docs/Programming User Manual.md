@@ -2123,7 +2123,7 @@ Qt. For a desktop interface, use
 `open_image(path, *, remember_source=True)` loads and previews the source, resets the previous
 description, and persists the directory in `QSettings("VeniceAI", "ImageToText")`
 under `paths/input` when `remember_source` is true. Invalid images raise an error without replacing the open
-image or its saved directory. Successful text exports persist `paths/output`
+image or its saved directory. Successful HTML exports persist `paths/output`
 in the same settings when working outside a project. Each value is an independent absolute directory path.
 The main preview accepts a single local PNG, JPEG, or WebP file from Qt drag and
 drop while a project is open and idle. The drop handler uses `open_image(path)`
@@ -2138,9 +2138,10 @@ as a `QFont.toString()` value. The GUI restores it to the main, history, and
 directory catalog description widgets and updates them through Settings → Description Font.
 
 The Describe tab keeps the source in `response` and displays the report in
-`highlighted_response` when `highlight_checkbox` is checked. The checkbox
-starts unchecked. The `frequency_checkbox` starts checked and is available
-while highlighting is active. It controls whether the report includes counts.
+`highlighted_response` when `highlight_checkbox` is checked.
+The `frequency_checkbox` controls counts in the preview,
+project history, and HTML exports. Both checkboxes start checked. The raw
+Markdown remains available through **Copy Text** and in the manifest.
 The absolute path to a selected JSON dictionary is stored
 under `paths/highlight_dictionary`. Both installers include the default
 `modules/sample-patterns.json` beside the Python modules.
@@ -2173,6 +2174,10 @@ Both return a dictionary with a complete CSS-styled HTML string and a list
 of frequency rows containing `found_text`, `group_name`, `group_label` and
 `count`. Font sizes are in points. With `include_frequencies=False`, both
 skip counting and return an empty frequency list with no table in the HTML.
+`story_html(markdown_text, *, groups=None, include_frequencies=True, font_family=None, font_size=None)`
+returns the standalone HTML document. It loads the bundled dictionary when
+`groups` is omitted. The colorizer escapes extracted text before inserting
+highlight spans, so a response cannot inject its own HTML into the export.
 
 `find_matches(text, groups)` returns non-overlapping matches in text order.
 Each match includes start and end offsets, text, group, pattern, indices,
@@ -2192,15 +2197,15 @@ in a named directory created beneath the selected parent directory. The name
 entered in the New Project dialog becomes the project name, and
 `images/` and `descriptions/` contain numbered project-named assets. New images
 use the filename `<project>-<image number>-r01.<extension>` and story exports
-use `<project>-<description number>.txt`. Existing image paths without the
+use `<project>-<description number>.html`. Existing image paths without the
 revision suffix remain valid. The manifest
 stores image numbers, original filenames, SHA-256 digests and relative paths,
 plus description numbers, image references, prompts, model IDs, token limits,
-`ImageDescription` values and exported text paths (which may be empty in older projects). The entire directory
+`ImageDescription` values and exported story paths (which may be empty in older projects). The entire directory
 can be relocated without changing its links. Project writes use a lock and an
 atomic JSON update. For a new description generated in **Describe**, the app
 removes the original image only after its exact bytes,
-numbered UTF-8 story file, and description record have been saved successfully.
+numbered UTF-8 HTML story, and description record have been saved successfully.
 
 The optional `settings` object in the version 1 manifest contains the current
 `ProjectSettings(model, max_tokens, prompt, model_name="")`. The GUI initializes
@@ -2213,14 +2218,20 @@ when available.
 | --- | --- |
 | `ImageToTextProject.create(directory, name=None, *, settings=None)` | Create the named project folder beneath an existing parent, immediately including the manifest and resource directories. With `name=None`, initialize the supplied existing directory. Existing projects are protected from replacement. |
 | `ImageToTextProject.load(directory)` | Load and validate the manifest and internal file references. |
-| `project.save(settings=None)` | Atomically save the `ProjectSettings` and existing history and restore missing description files. |
-| `project.restore_missing_descriptions()` | Restore missing or previously unexported story files from recorded descriptions, preserve existing text files, and return the number of files restored. The GUI invokes this on project open. |
-| `project.save_as(directory, name, *, settings=None)` | Create an independent named copy of a project with recorded images, descriptions, and text exports. Keep the record numbers and rename assets and relative links for the copy. Return the new `ImageToTextProject`. |
-| `project.record_description(source, image, result, *, prompt, model, max_tokens, model_name="")` | Archive an `EditImage` snapshot, automatically create a numbered story TXT file, record an `ImageDescription`, and update the project settings. Return `(ProjectImage, ProjectDescription, warning)` where the warning describes any retained or changed original. |
-| `project.copy_catalog_entry(suggestion)` | Load the approved `CatalogSuggestion.source` file, verify its SHA-256 digest, copy the image and description into numbered assets, and save the manifest. Return `(ProjectImage, ProjectDescription, EditImage)` with the loaded snapshot. Preserve the source and project settings. Reject empty descriptions or changed images with `ValueError`. |
+| `project.save(settings=None, *, render_story=story_html)` | Atomically save the `ProjectSettings` and existing history and restore missing description files. |
+| `project.restore_missing_descriptions(*, render_story=story_html)` | Restore missing or previously unexported story files from recorded descriptions, preserve existing story files, and return the number of files restored. The GUI invokes this on project open. |
+| `project.save_as(directory, name, *, settings=None, render_story=story_html)` | Create an independent named copy of a project with recorded images, descriptions, and HTML exports. Keep the record numbers and rename assets and relative links for the copy. Return the new `ImageToTextProject`. |
+| `project.record_description(source, image, result, *, prompt, model, max_tokens, model_name="", render_story=story_html)` | Archive an `EditImage` snapshot, automatically create a numbered HTML story, record an `ImageDescription`, and update the project settings. Return `(ProjectImage, ProjectDescription, warning)` where the warning describes any retained or changed original. |
+| `project.copy_catalog_entry(suggestion, *, render_story=story_html)` | Load the approved `CatalogSuggestion.source` file, verify its SHA-256 digest, copy the image and description into numbered assets, and save the manifest. Return `(ProjectImage, ProjectDescription, EditImage)` with the loaded snapshot. Preserve the source and project settings. Reject empty descriptions or changed images with `ValueError`. |
 | `project.image_path(image)` | Resolve a `ProjectImage` within the project image directory. |
 | `project.story_name(description)` | Return the numbered story name for its generated or exported description. |
-| `project.export_description(number)` | Save a generated record to a numbered UTF-8 TXT file in `descriptions/`, returning its path and preserving existing unrelated files. |
+| `project.export_description(number, *, render_story=story_html)` | Save a generated record to a numbered UTF-8 HTML file in `descriptions/`, returning its path and preserving existing unrelated files. |
+
+The optional `render_story` callable accepts the saved Markdown and returns
+an HTML string. The GUI passes the selected dictionary, font and frequency
+setting. Existing TXT files stay in place. Explicit export creates an HTML
+version and updates the manifest link. Missing stories are rebuilt from
+`ImageDescription.text`.
 
 `paths/project` remembers the parent directory used by the project's directory chooser.
 The GUI persists the selected model ID, display name, and completion token
@@ -2237,8 +2248,9 @@ immutable dataclass containing `source` (`Path`), `filename` and `description`
 Constants `CATALOG_PROMPT` and `DATABASE_NAME` define the structured vision
 instruction and the default SQLite filename, respectively. `CATALOG_PROMPT`
 uses `image_to_text.DEFAULT_PROMPT` for the JSON `description` field, combining
-the standard plain-text image description instructions with the catalog's
-filename and JSON format requirements.
+the standard image description instructions with the catalog's
+filename and JSON format requirements. The description string uses Markdown.
+`suggest_image` passes `markdown=False` to keep the outer reply in JSON.
 
 | Directory catalog API | Behavior |
 | --- | --- |
@@ -2321,6 +2333,9 @@ stores the current `database` and `records`, and remembers the chooser directory
 in `VeniceAI/ImageCatalogBrowser` under `paths/catalog_directory`. Its initial
 chooser location falls back to `VeniceAI/ImageToText` under `paths/catalog`.
 A Qt proxy model filters the current paths, original filenames and descriptions.
+The browser renders the selected record as colorized HTML in a `QTextBrowser`.
+It reads the Image to Text dictionary preference and uses the bundled dictionary
+by default. Its **Word frequency table** checkbox controls the current preview.
 A separate worker decodes the selected image with EXIF orientation and a maximum preview
 dimension of 1920 pixels. Rapid selection changes retain only the latest
 pending preview. `closeEvent(event)` defers closing until active reads finish.
@@ -2331,9 +2346,9 @@ and returns its exit status.
 | --- | --- |
 | `load_image(path)` | Load a local PNG, JPEG, or WebP into an `EditImage`. Raises `OSError` for file errors and `ValueError` for unsupported, invalid, or oversized images. |
 | `fetch_vision_models(*, api_key=None)` | GET `/models?type=text` and return online vision-enabled models as a list of `VisionModel` values. Each contains `model_id`, `name`, and optional USD rates `input_price` and `output_price` per million tokens. |
-| `estimate_cost(model, image, prompt=DEFAULT_PROMPT, *, max_tokens=DEFAULT_MAX_TOKENS)` | Return `(estimated_usd, estimated_input_tokens)` or `None` if pricing is missing. The image approximation uses one token per 32×32 pixel patch, plus prompt tokens. The output estimate uses the full completion limit. |
+| `estimate_cost(model, image, prompt=DEFAULT_PROMPT, *, max_tokens=DEFAULT_MAX_TOKENS)` | Return `(estimated_usd, estimated_input_tokens)` or `None` if pricing is missing. The image approximation uses one token per 32×32 pixel patch, plus prompt tokens, including the Markdown instruction. The output estimate uses the full completion limit. |
 | `format_estimate(estimate, max_tokens)` | Format an estimate or missing-price message for display. |
-| `describe_image(image, prompt=DEFAULT_PROMPT, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS)` | Send one `EditImage` as an inline data URL to `POST /chat/completions`. Return an `ImageDescription` with `text`, `truncated`, and optional `billed_usd` and `billed_diem` fields. `billing_summary()` formats the reported charge. |
+| `describe_image(image, prompt=DEFAULT_PROMPT, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS, markdown=True)` | Send one `EditImage` as an inline data URL to `POST /chat/completions`. Append `MARKDOWN_INSTRUCTION` unless `markdown=False`. Return an `ImageDescription` with `text`, `truncated`, and optional `billed_usd` and `billed_diem` fields. `billing_summary()` formats the reported charge. |
 | `main(argv=None)` | Run CLI model listing, cost estimation, or image description and return an exit status. |
 
 `DEFAULT_MODEL` is `venice-uncensored-1-2` and `DEFAULT_MAX_TOKENS` is 1024.

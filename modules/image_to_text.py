@@ -18,9 +18,10 @@ from modules.venice_pricing import model_pricing, usd_amount
 DEFAULT_MODEL = "venice-uncensored-1-2"
 DEFAULT_MODEL_NAME = "Venice Uncensored 1.2"
 DEFAULT_PROMPT = (
-    "Describe this image in plain text. Include the main subjects, setting, "
+    "Describe this image. Include the main subjects, setting, "
     "composition, lighting, and any clearly readable text. Stick to what is visible."
 )
+MARKDOWN_INSTRUCTION = "Format the reply as Markdown. Do not use raw HTML or wrap the reply in a code block."
 DEFAULT_MAX_TOKENS = 1024
 IMAGE_MIME_TYPES = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
 
@@ -134,6 +135,10 @@ def load_image(path):
     return EditImage.from_bytes(data)
 
 
+def _story_prompt(prompt):
+    return f"{prompt.strip()}\n\n{MARKDOWN_INSTRUCTION}"
+
+
 def estimate_cost(model, image, prompt=DEFAULT_PROMPT, *, max_tokens=DEFAULT_MAX_TOKENS):
     """Return (approximate USD cost, approximate input tokens), or None without prices.
 
@@ -143,7 +148,7 @@ def estimate_cost(model, image, prompt=DEFAULT_PROMPT, *, max_tokens=DEFAULT_MAX
     """
     if model.input_price is None or model.output_price is None:
         return None
-    prompt_tokens = 6 + math.ceil(len(prompt.strip().encode("utf-8")) / 4)
+    prompt_tokens = 6 + math.ceil(len(_story_prompt(prompt).encode("utf-8")) / 4)
     image_tokens = math.ceil(image.width / 32) * math.ceil(image.height / 32)
     input_tokens = prompt_tokens + image_tokens
     cost = (input_tokens * model.input_price + max_tokens * model.output_price) / 1_000_000
@@ -162,12 +167,14 @@ def format_estimate(estimate, max_tokens):
 
 
 def describe_image(image, prompt=DEFAULT_PROMPT, *, model=DEFAULT_MODEL, api_key=None,
-                   max_tokens=DEFAULT_MAX_TOKENS):
-    """Send one EditImage to a Venice chat model and return an ImageDescription."""
+                   max_tokens=DEFAULT_MAX_TOKENS, markdown=True):
+    """Request a Markdown story, or send a structured prompt unchanged when markdown is false."""
     prompt = prompt.strip()
     model = model.strip()
     if not model or not prompt:
         raise ValueError("Choose a model and enter an instruction.")
+    if markdown:
+        prompt = _story_prompt(prompt)
     if max_tokens < 1:
         raise ValueError("The completion token limit must be positive.")
     mime_type = IMAGE_MIME_TYPES.get(image.format)

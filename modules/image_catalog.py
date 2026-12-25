@@ -25,7 +25,8 @@ CATALOG_PROMPT = (
     'Return only a JSON object with two string fields: "filename" (a lowercase, '
     'hyphen-separated filename stem without a directory or extension) and "description". '
     f'For the "description" field, use the following instructions: {DEFAULT_PROMPT} '
-    'Return only the JSON object. Do not include Markdown or additional keys.'
+    'Format the description string as Markdown without raw HTML. '
+    'Return only the JSON object without a code fence or additional keys.'
 )
 
 
@@ -135,7 +136,7 @@ def suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAU
     prompt = CATALOG_PROMPT
     if additional_instructions := additional_instructions.strip():
         prompt += f"\n\nAdditional instructions (follow the JSON format above):\n{additional_instructions}"
-    result = describe_image(image, prompt, model=model, api_key=api_key, max_tokens=max_tokens)
+    result = describe_image(image, prompt, model=model, api_key=api_key, max_tokens=max_tokens, markdown=False)
     if result.truncated:
         raise ImageToTextError("Venice reached the token limit. Increase Max tokens and retry.")
     content = result.text.strip()

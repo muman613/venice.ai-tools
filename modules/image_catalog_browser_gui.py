@@ -8,10 +8,11 @@ import sys
 from PySide6.QtCore import QModelIndex, QSettings, QSignalBlocker, QSize, QSortFilterProxyModel, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QImageReader, QKeySequence, QPixmap, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListView, QMainWindow,
-    QPlainTextEdit, QPushButton, QSplitter, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListView, QMainWindow,
+    QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
 
+from modules.colorizer import DEFAULT_DICTIONARY, load_config, story_html
 from modules.image_catalog import DATABASE_NAME, read_catalog
 from modules.image_edit_gui import ImagePreview, RequestWorker
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
@@ -90,9 +91,13 @@ class ImageCatalogBrowserWindow(QMainWindow):
         self.preview = ImagePreview("Select a catalog image.")
         self.preview.setTextFormat(Qt.TextFormat.PlainText)
         self.preview.setWordWrap(True)
-        self.description_edit = QPlainTextEdit()
+        self.description_edit = QTextBrowser()
         self.description_edit.setAccessibleName("Saved description")
         self.description_edit.setReadOnly(True)
+        self.frequency_checkbox = QCheckBox("Word frequency table")
+        self.frequency_checkbox.setChecked(True)
+        self.frequency_checkbox.toggled.connect(self._display_description)
+        self._groups = None
         self.original_label = self._file_label()
         self.model_label = self._file_label()
         self.saved_label = self._file_label()
@@ -156,7 +161,8 @@ class ImageCatalogBrowserWindow(QMainWindow):
         information = QWidget()
         form = QFormLayout(information)
         form.setContentsMargins(0, 0, 0, 0)
-        form.addRow("Description", self.description_edit)
+        form.addRow("Description", self.frequency_checkbox)
+        form.addRow(self.description_edit)
         form.addRow("Original filename", self.original_label)
         form.addRow("Vision model", self.model_label)
         form.addRow("Updated (UTC)", self.saved_label)
@@ -165,7 +171,7 @@ class ImageCatalogBrowserWindow(QMainWindow):
         details.setChildrenCollapsible(False)
         details.addWidget(image_panel)
         details.addWidget(information)
-        details.setSizes([470, 220])
+        details.setSizes([390, 300])
 
         panes = QSplitter()
         panes.setChildrenCollapsible(False)
@@ -284,7 +290,7 @@ class ImageCatalogBrowserWindow(QMainWindow):
             return
         self._preview_target = target
         self.filename_label.setText(record.image_path if record else "")
-        self.description_edit.setPlainText(record.description if record else "")
+        self._display_description()
         self.original_label.setText(record.original_name if record else "")
         self.model_label.setText(record.model if record else "")
         self.saved_label.setText(record.updated_at if record else "")
@@ -300,6 +306,25 @@ class ImageCatalogBrowserWindow(QMainWindow):
             self.preview.placeholder = "Select a catalog image."
         self.preview.set_pixmap(QPixmap())
         self._start_preview()
+
+    def _display_description(self):
+        record = self._selected_record()
+        if not record:
+            self.description_edit.clear()
+            return
+        try:
+            if self._groups is None:
+                settings = QSettings("VeniceAI", "ImageToText")
+                path = settings.value("paths/highlight_dictionary", str(DEFAULT_DICTIONARY), str)
+                self._groups = load_config(path)
+            font = self.description_edit.font()
+            document = story_html(record.description, groups=self._groups,
+                                  include_frequencies=self.frequency_checkbox.isChecked(),
+                                  font_family=font.family(), font_size=font.pointSizeF())
+            self.description_edit.setHtml(document)
+        except (OSError, ValueError, OverflowError, RecursionError) as exc:
+            self.description_edit.setPlainText(record.description)
+            self.statusBar().showMessage(f"Could not display highlighted description: {exc}")
 
     def _start_preview(self):
         if self._preview_worker is not None or self._preview_target is None or self._close_requested:

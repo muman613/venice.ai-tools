@@ -243,6 +243,14 @@ def colorize_markdown(markdown_text, groups, font_family=None, font_size=None, *
     return colorize_text("", text, groups, font_family, font_size, include_frequencies=include_frequencies)
 
 
+def story_html(markdown_text, *, groups=None, include_frequencies=True, font_family=None, font_size=None):
+    """Render a standalone story using the selected groups or the bundled dictionary."""
+    if groups is None:
+        groups = load_config(DEFAULT_DICTIONARY)
+    return colorize_markdown(markdown_text, groups, font_family, font_size,
+                             include_frequencies=include_frequencies)["html"]
+
+
 def colorize_text(title, text, groups, font_family=None, font_size=None, *, include_frequencies=True):
     """Build highlighted HTML and return an empty frequency list when counting is disabled."""
     matches = find_matches(text, groups)

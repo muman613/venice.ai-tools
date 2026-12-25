@@ -102,7 +102,8 @@ class ImageCatalogBrowserTests(unittest.TestCase):
         self.assertEqual(window.database, self.database)
         self.assertEqual(window.count_label.text(), "2 images")
         self.assertEqual(window.filename_label.text(), self.first.name)
-        self.assertEqual(window.description_edit.toPlainText(), "A blue lake at dawn.")
+        self.assertIn("A blue lake at dawn.", window.description_edit.toPlainText())
+        window.frequency_checkbox.setChecked(False)
         self.assertFalse(window.preview.source.isNull())
         self.assertTrue(window.next_button.isEnabled())
 
@@ -132,7 +133,7 @@ class ImageCatalogBrowserTests(unittest.TestCase):
         window.reload_action.trigger()
         self._wait_for_preview(window)
         self.assertEqual(window.search_edit.text(), "IMG_002")
-        self.assertEqual(window.description_edit.toPlainText(), "Orange hills in the afternoon.")
+        self.assertEqual(window.description_edit.toPlainText().strip(), "Orange hills in the afternoon.")
         self.assertTrue(window.preview.source.isNull())
         self.assertIn("Image file is missing", window.preview.text())
         self.assertFalse(window.viewer_button.isEnabled())
@@ -142,7 +143,8 @@ class ImageCatalogBrowserTests(unittest.TestCase):
         source = nested / self.first.name
         source.write_bytes(self.first.read_bytes())
         image_catalog.apply_catalog(self.root, [image_catalog.CatalogSuggestion(
-            source, source.name, "A second lake.", hashlib.sha256(source.read_bytes()).hexdigest(), "vision-model",
+            source, source.name, "A second lake. **Color** and layout.",
+            hashlib.sha256(source.read_bytes()).hexdigest(), "vision-model",
         )])
         window.reload_action.trigger()
         self._wait_for_preview(window)
@@ -150,7 +152,10 @@ class ImageCatalogBrowserTests(unittest.TestCase):
         self._wait_for_preview(window)
         self.assertEqual(window.filename_label.text(), "Trips/Lake/blue-lake.png")
         self.assertFalse(window.preview.source.isNull())
-        self.assertEqual(window.description_edit.toPlainText(), "A second lake.")
+        self.assertEqual(window.description_edit.toPlainText().strip(), "A second lake. Color and layout.")
+        self.assertIn("background-color:#eadcff", window.description_edit.toHtml())
+        window.frequency_checkbox.click()
+        self.assertIn("Matched Word Frequencies", window.description_edit.toPlainText())
 
         invalid = self.root / "invalid.sqlite3"
         invalid.write_text("This is not a SQLite database.")
@@ -179,7 +184,7 @@ class ImageCatalogBrowserTests(unittest.TestCase):
                 self._wait_until(started.is_set)
                 window.next_button.click()
                 self.assertEqual(window.filename_label.text(), self.second.name)
-                self.assertEqual(window.description_edit.toPlainText(), "Orange hills in the afternoon.")
+                self.assertIn("Orange hills in the afternoon.", window.description_edit.toPlainText())
                 self.assertTrue(window.preview.source.isNull())
             finally:
                 release.set()

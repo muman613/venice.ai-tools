@@ -9,10 +9,10 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFontDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
-    QSplitter, QStackedWidget, QTabWidget, QTextEdit, QVBoxLayout, QWidget,
+    QSplitter, QStackedWidget, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from modules.colorizer import DEFAULT_DICTIONARY, colorize_markdown, load_config
+from modules.colorizer import DEFAULT_DICTIONARY, load_config, story_html
 from modules.image_edit import IMAGE_FORMATS
 from modules.image_edit_gui import IMAGE_FILTER, ImagePreview, RequestWorker
 from modules.image_catalog import catalog_image_file
@@ -52,7 +52,7 @@ class ImageToTextWindow(QMainWindow):
         file_menu.addSeparator()
         self.open_action = file_menu.addAction("Open Image…", self._choose_image, "Ctrl+O")
         self.scan_directory_action = file_menu.addAction("Scan Directory…", self._scan_directory)
-        self.save_action = file_menu.addAction("Save Text…", self._save_text, "Ctrl+S")
+        self.save_action = file_menu.addAction("Save HTML…", self._save_html, "Ctrl+S")
         self.save_prompt_action = file_menu.addAction("Save Prompt…", self._save_prompt)
         add_quit_action(self, file_menu)
         self.edit_menu = self.menuBar().addMenu("&Edit")
@@ -121,9 +121,8 @@ class ImageToTextWindow(QMainWindow):
         self.highlight_checkbox.setToolTip(str(self.dictionary_path))
         self.frequency_checkbox = QCheckBox("Word frequency table")
         self.frequency_checkbox.setChecked(True)
-        self.frequency_checkbox.setEnabled(False)
-        self.frequency_checkbox.toggled.connect(self._render_highlights)
-        self.highlighted_response = QTextEdit()
+        self.frequency_checkbox.toggled.connect(self._refresh_story_views)
+        self.highlighted_response = QTextBrowser()
         self.highlighted_response.setAccessibleName("Highlighted description")
         self.highlighted_response.setReadOnly(True)
         self.description_views = QStackedWidget()
@@ -134,7 +133,7 @@ class ImageToTextWindow(QMainWindow):
 
         self.describe_button = QPushButton("Describe Image")
         self.copy_button = QPushButton("Copy Text")
-        self.save_button = QPushButton("Save Text…")
+        self.save_button = QPushButton("Save HTML…")
         self.billing_label = QLabel()
         self.billing_label.setWordWrap(True)
         self.status = QLabel()
@@ -155,7 +154,7 @@ class ImageToTextWindow(QMainWindow):
         self.refresh_button.clicked.connect(self._refresh_models)
         self.describe_button.clicked.connect(self._describe)
         self.copy_button.clicked.connect(self._copy_text)
-        self.save_button.clicked.connect(self._save_text)
+        self.save_button.clicked.connect(self._save_html)
         self._reload_prompts(_DEFAULT_PROMPT_NAME)
         self._update_estimate()
         add_theme_menu(self, self.settings, default="light")
@@ -163,6 +162,7 @@ class ImageToTextWindow(QMainWindow):
         font = QFont()
         if saved_font and font.fromString(saved_font):
             self._apply_description_font(font)
+        self.highlight_checkbox.setChecked(True)
         fit_window_to_available_screen(self, center=True)
 
         if self.key_edit.text().strip():
@@ -283,7 +283,7 @@ class ImageToTextWindow(QMainWindow):
         except (OSError, ValueError) as exc:
             self.status.setText(f"Could not copy to project: {exc}")
             return
-        operation = partial(self.project.copy_catalog_entry, entry)
+        operation = partial(self.project.copy_catalog_entry, entry, render_story=self._story_renderer())
         self._start_request(f"Copying image and description to {self.project.name}…", operation,
                             self._show_project_entry)
 
@@ -346,13 +346,13 @@ class ImageToTextWindow(QMainWindow):
         self.history_instructions.setAccessibleName("Original instructions")
         self.history_instructions.setMaximumHeight(76)
         story_layout.addWidget(self.history_instructions)
-        self.history_response = QPlainTextEdit()
+        self.history_response = QTextBrowser()
         self.history_response.setReadOnly(True)
         self.history_response.setAccessibleName("Saved description")
         story_layout.addWidget(self.history_response, 1)
         buttons = QHBoxLayout()
         self.history_copy_button = QPushButton("Copy Text")
-        self.history_save_button = QPushButton("Save Text")
+        self.history_save_button = QPushButton("Save HTML")
         buttons.addStretch()
         buttons.addWidget(self.history_copy_button)
         buttons.addWidget(self.history_save_button)
@@ -365,13 +365,13 @@ class ImageToTextWindow(QMainWindow):
         self.history_images.currentItemChanged.connect(self._history_image_changed)
         self.history_descriptions.currentItemChanged.connect(self._history_description_changed)
         self.history_open_button.clicked.connect(self._open_history_image)
-        self.history_save_button.clicked.connect(self._save_history_text)
+        self.history_save_button.clicked.connect(self._save_history_html)
         self.history_copy_button.clicked.connect(self._copy_history_text)
 
     def _confirm_pending(self):
         return self._pending_description is None or QMessageBox.question(
             self, "Unrecorded description",
-            "The current description has not been added to the project. Save Project or Save Text retries the archive. Discard it?",
+            "The current description has not been added to the project. Save Project or Save HTML retries the archive. Discard it?",
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
 
     def _choose_project_directory(self, title):
@@ -402,7 +402,7 @@ class ImageToTextWindow(QMainWindow):
                 self.status.setText(f"Could not open project: {exc}")
                 return
             try:
-                restored = project.restore_missing_descriptions()
+                restored = project.restore_missing_descriptions(render_story=self._story_renderer())
             except (OSError, ValueError, RuntimeError) as exc:
                 self._set_project(project)
                 self.status.setText(f"Opened {project.name}, but could not save missing descriptions: {exc}. Save Project to retry.")
@@ -428,7 +428,7 @@ class ImageToTextWindow(QMainWindow):
                 return
             archive_message = self.status.text()
         try:
-            self.project.save(self._current_project_settings())
+            self.project.save(self._current_project_settings(), render_story=self._story_renderer())
         except (OSError, ValueError, RuntimeError) as exc:
             self.status.setText(f"Could not save project: {exc}")
             return
@@ -445,7 +445,8 @@ class ImageToTextWindow(QMainWindow):
         if not accepted:
             return
         settings = self._current_project_settings()
-        operation = partial(self.project.save_as, directory, name, settings=settings)
+        operation = partial(self.project.save_as, directory, name, settings=settings,
+                            render_story=self._story_renderer())
         self._start_request("Saving project copy…", operation, partial(self._show_project_copy, settings=settings))
 
     def _show_project_copy(self, duplicate, *, settings):
@@ -468,7 +469,7 @@ class ImageToTextWindow(QMainWindow):
                 return
             message += f" {self.status.text()}"
             try:
-                duplicate.save(settings)
+                duplicate.save(settings, render_story=self._story_renderer())
             except (OSError, ValueError, RuntimeError) as exc:
                 self.status.setText(f"{message} Could not save generation settings: {exc}")
                 return
@@ -479,7 +480,7 @@ class ImageToTextWindow(QMainWindow):
         project = self.project
         self.project_label.setText(project.name if project else "No project open")
         self.project_label.setToolTip(str(project.root) if project else "")
-        self.save_button.setText("Save Text" if project else "Save Text…")
+        self.save_button.setText("Save HTML" if project else "Save HTML…")
         self.save_action.setText(self.save_button.text())
         self.save_action.setShortcut("Ctrl+Alt+S" if project else "Ctrl+S")
         self.save_project_action.setShortcut("Ctrl+S" if project else "")
@@ -573,7 +574,10 @@ class ImageToTextWindow(QMainWindow):
 
     def _history_description_changed(self, *_args):
         description = self._selected_history_description()
-        self.history_response.setPlainText(description.result.text if description else "")
+        if description:
+            self._render_history()
+        else:
+            self.history_response.clear()
         self.history_instructions.setPlainText(description.prompt if description else "")
         self.history_details.setText(f"{description.model} · {description.result.billing_summary()}".rstrip(" ·")
                                      if description else "")
@@ -588,13 +592,16 @@ class ImageToTextWindow(QMainWindow):
             except (OSError, ValueError) as exc:
                 self.status.setText(f"Could not open project image: {exc}")
 
-    def _save_history_text(self):
+    def _save_history_html(self):
         description = self._selected_history_description()
         if description:
-            self._export_project_text(description.number)
+            self._export_project_html(description.number)
 
     def _copy_history_text(self):
-        QApplication.clipboard().setText(self.history_response.toPlainText())
+        description = self._selected_history_description()
+        if not description:
+            return
+        QApplication.clipboard().setText(description.result.text)
         self.status.setText("Description copied.")
 
     @staticmethod
@@ -893,9 +900,10 @@ class ImageToTextWindow(QMainWindow):
         result, prompt, model, max_tokens, model_name = self._pending_description
         try:
             image, description, warning = self.project.record_description(
-                self.image_path, self.image, result, prompt=prompt, model=model, max_tokens=max_tokens, model_name=model_name)
+                self.image_path, self.image, result, prompt=prompt, model=model, max_tokens=max_tokens,
+                model_name=model_name, render_story=self._story_renderer())
         except (OSError, ValueError, RuntimeError) as exc:
-            self.status.setText(f"Description ready, but project archive failed: {exc}. Save Text to retry, or use Save Project.")
+            self.status.setText(f"Description ready, but project archive failed: {exc}. Save HTML to retry, or use Save Project.")
             return False
         self.image_path = self.project.image_path(image)
         self.image_label.setText(f"{self.image_path.name} ({self.image.width:,} × {self.image.height:,})")
@@ -911,11 +919,11 @@ class ImageToTextWindow(QMainWindow):
         self.status.setText(message)
         return True
 
-    def _export_project_text(self, number, archive_message=""):
+    def _export_project_html(self, number, archive_message=""):
         try:
-            path = self.project.export_description(number)
+            path = self.project.export_description(number, render_story=self._story_renderer())
         except (OSError, ValueError, RuntimeError) as exc:
-            self.status.setText(f"Could not save project text: {exc}")
+            self.status.setText(f"Could not save project HTML: {exc}")
             return
         self._refresh_history()
         message = f"Saved {path.name} in {path.parent.name}."
@@ -947,41 +955,58 @@ class ImageToTextWindow(QMainWindow):
         self.settings.sync()
         self.highlight_checkbox.setToolTip(str(path))
         self.status.setText(f"Highlight dictionary: {path.name}")
-        if self.highlight_checkbox.isChecked():
-            self._highlight_groups = groups
-            self._render_highlights()
+        self._highlight_groups = groups
+        self._refresh_story_views()
 
     def _toggle_highlights(self, enabled):
-        self.frequency_checkbox.setEnabled(enabled)
-        self._highlight_groups = self._load_dictionary(self.dictionary_path) if enabled else None
-        if enabled and self._highlight_groups is None:
-            self.highlight_checkbox.setChecked(False)
-            return
+        if enabled:
+            self._highlight_groups = self._load_dictionary(self.dictionary_path)
+            if self._highlight_groups is None:
+                self.highlight_checkbox.setChecked(False)
+                return
         self._render_highlights()
+
+    def _story_renderer(self):
+        # Snapshot the options on the GUI thread before copying a catalog entry in a worker.
+        font = self.response.font()
+        return partial(story_html, groups=self._highlight_groups, font_family=font.family(),
+                       font_size=font.pointSizeF(), include_frequencies=self.frequency_checkbox.isChecked())
+
+    def _render_history(self):
+        description = self._selected_history_description()
+        if not description:
+            return
+        try:
+            self.history_response.setHtml(self._story_renderer()(description.result.text))
+        except (OSError, ValueError, RecursionError) as exc:
+            self.history_response.setPlainText(description.result.text)
+            self.status.setText(f"Could not render story: {exc}")
+
+    def _refresh_story_views(self):
+        self._render_highlights()
+        self._render_history()
 
     def _render_highlights(self):
         # Keep the original response available for copying, saving and project archival.
         text = self.response.toPlainText()
-        if not self._highlight_groups or not text:
+        if not self.highlight_checkbox.isChecked() or not text:
             self.description_views.setCurrentWidget(self.response)
             self.highlighted_response.clear()
             return
-        font = self.response.font()
         try:
-            report = colorize_markdown(text, self._highlight_groups, font.family(), font.pointSizeF(),
-                                       include_frequencies=self.frequency_checkbox.isChecked())
-        except (ValueError, RecursionError) as exc:
+            document = self._story_renderer()(text)
+        except (OSError, ValueError, RecursionError) as exc:
             self.highlight_checkbox.setChecked(False)
             self.status.setText(f"Could not highlight this description: {exc}")
             return
-        self.highlighted_response.setHtml(report["html"])
+        self.highlighted_response.setHtml(document)
         self.description_views.setCurrentWidget(self.highlighted_response)
 
     def _apply_description_font(self, font):
         self.response.setFont(font)
         self.highlighted_response.setFont(font)
-        self._render_highlights()
         self.history_response.setFont(font)
+        self._refresh_story_views()
         self.catalog.description_edit.setFont(font)
 
     def _choose_description_font(self):
@@ -991,9 +1016,9 @@ class ImageToTextWindow(QMainWindow):
             self.settings.setValue("appearance/description_font", font.toString())
             self.settings.sync()
 
-    def _save_text(self):
+    def _save_html(self):
         if self.tabs.currentIndex() == 1:
-            self._save_history_text()
+            self._save_history_html()
             return
         if self.project:
             archive_message = ""
@@ -1002,25 +1027,29 @@ class ImageToTextWindow(QMainWindow):
                     return
                 archive_message = self.status.text()
             if self.current_description is not None:
-                self._export_project_text(self.current_description, archive_message)
+                self._export_project_html(self.current_description, archive_message)
             return
         directory = Path(self.settings.value("paths/output", str(self.image_path.parent), str))
         if not directory.is_dir():
             directory = self.image_path.parent
-        suggested = str(directory / self.image_path.with_suffix(".txt").name)
-        path, _ = QFileDialog.getSaveFileName(self, "Save Description", suggested, "Text files (*.txt)")
+        suggested = str(directory / self.image_path.with_suffix(".html").name)
+        path, _ = QFileDialog.getSaveFileName(self, "Save Description", suggested, "HTML files (*.html)")
         if not path:
             return
-        if Path(path).suffix.lower() != ".txt":
-            self.status.setText("Choose a filename ending in .txt.")
+        if Path(path).suffix.lower() != ".html":
+            self.status.setText("Choose a filename ending in .html.")
             return
         if Path(path).resolve() == self.image_path.resolve():
             self.status.setText("Choose a different filename from the source image.")
             return
+        try:
+            data = self._story_renderer()(self.response.toPlainText()).encode("utf-8")
+        except (OSError, ValueError, RecursionError) as exc:
+            self.status.setText(f"Could not render story: {exc}")
+            return
         output = QSaveFile(path)
-        data = (self.response.toPlainText() + "\n").encode("utf-8")
         if not output.open(QIODevice.OpenModeFlag.WriteOnly) or output.write(data) != len(data) or not output.commit():
-            self.status.setText(f"Could not save text: {output.errorString()}")
+            self.status.setText(f"Could not save HTML: {output.errorString()}")
         else:
             self.settings.setValue("paths/output", str(Path(path).absolute().parent))
             self.settings.sync()
