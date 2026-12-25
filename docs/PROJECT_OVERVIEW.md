@@ -377,6 +377,12 @@ between the first prompt and the final export.
 
 ## Start creating
 
+Follow the [Creator User Manual](Creator%20User%20Manual.md) to make a
+narrated film from the sample artwork, or use the
+[Programming User Manual](Programming%20User%20Manual.md) to build a local
+catalog and render an editable timeline from Python. Both books are available
+as Markdown and can be [exported to PDF and Word](../README.md#export-the-manuals).
+
 Venice.ai Tools is available on GitHub. The repository includes the Python
 applications, shared dependencies, illustrated user manuals, and a Linux
 installer with a Tkinter front end and a terminal interface. The Debian

@@ -1,5 +1,9 @@
 # Venice.ai Tools and Suno application guide
 
+For a complete illustrated walkthrough, read the [Creator User Manual](Creator%20User%20Manual.md).
+For Python examples, see the [Programming User Manual](Programming%20User%20Manual.md).
+The [export instructions](../README.md#export-the-manuals) cover PDF and Word.
+
 From a [source checkout](../README.md#run-from-a-source-checkout), activate the
 virtual environment and run `python` followed by the script name. For example,
 `python venice-ai-image-browser.py` opens the Image Browser. After

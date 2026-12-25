@@ -23,6 +23,36 @@ subject to the license terms. Independent applications may use the shared
 modules under other licenses if they satisfy the LGPL's conditions.
 Third-party materials retain their respective licenses and rights.
 
+## User manuals
+
+- [Creator User Manual](docs/Creator%20User%20Manual.md) walks through the
+  desktop and command-line tools with screenshots, sample prompts, and
+  [Harbor Light artwork](images/manuals/harbor-light.png) for an offline editing exercise.
+- [Programming User Manual](docs/Programming%20User%20Manual.md) covers the
+  shared Python modules, project formats, service clients, Qt integration and
+  a runnable example that catalogs an image and renders a captioned MP4.
+
+### Export the manuals
+
+From a full source checkout, use Python 3.10 or later and Pandoc 2.9 or
+later with Lua filters. For PDF, also install LibreOffice Writer. On Ubuntu
+or Debian, install the export tools with `sudo apt install pandoc libreoffice-writer fonts-liberation`.
+The scripts use the Markdown and PNGs in the checkout. They run independently
+of the application environment and require no API credentials.
+
+```bash
+python3 docs/export_docx.py
+python3 docs/export_pdf.py
+```
+
+Each command builds both books in `dist/manuals/` by default. The PDF script
+creates its own temporary Word documents and uses an isolated LibreOffice
+profile. Pass `creator` or `programming` to build one book and `--output-dir`
+to choose a destination. For example, `python3 docs/export_pdf.py creator --output-dir ~/Documents`.
+Rebuilding replaces the corresponding output. Chapter links stay inside the
+book. Links to source files and companion guides point to the repository's
+`main` branch, so follow the Markdown links for files in your local checkout.
+
 ## Included tools
 
 See the [application guide](docs/APPLICATIONS.md) for GUI and CLI scripts,
@@ -50,9 +80,7 @@ short descriptions and links to each user manual.
 | Model Listing Helper | `list-models` | Print model metadata matching Wan 2.7 from the Venice models endpoint. |
 | API Keyring | `venice-ai-keyring` | Store and manage a shared, password-protected Venice API key on Linux, Windows and macOS. See the [Keyring user manual](docs/venice-ai-keyring-user-manual.md). |
 
-For Python integration, reusable module APIs and example code, see the
-[Programming User Manual](docs/Programming%20User%20Manual.md). The
-[Character system programmer’s guide](docs/character-system-programmers-guide.md)
+The [Character system programmer’s guide](docs/character-system-programmers-guide.md)
 explains how to create, store and select global and project-local characters.
 
 ## Requirements

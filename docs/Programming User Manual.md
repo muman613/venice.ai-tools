@@ -4,6 +4,12 @@ Venice.ai Tools and Suno Music Project
 
 Programmer reference for the shared Python modules
 
+For a first integration, run the [offline example](#24-build-a-local-catalog-and-video)
+from the repository root. It produces a searchable image catalog, a styled
+HTML report and a video project you can reopen in NLVE. For a specific task,
+start with the [module finder](#where-to-begin). The [Creator User Manual](Creator%20User%20Manual.md)
+shows how the desktop applications use the resulting files.
+
 ## Contents
 
 - [1. Development environment](#1-development-environment)
@@ -29,10 +35,16 @@ Programmer reference for the shared Python modules
 - [21. Image to Text](#21-image-to-text)
 - [22. Venice credential storage](#22-venice-credential-storage)
 - [23. Text Colorizer](#23-text-colorizer)
+- [24. Build a local catalog and video](#24-build-a-local-catalog-and-video)
 
 ## 1. Development environment
 
-This manual documents the shared `modules` package, its locally implemented functions and classes, their method signatures, return values, relevant side effects and example integrations. The desktop entry points are covered in the architecture overview. The task-specific application code and end-user instructions remain available in their respective source files and manuals.
+Import the shared `modules` package from a checkout. For a separate application,
+add the checkout root to your environment's Python search path and install its
+root requirements in the same environment. Keep the package directory intact
+so imports between modules and bundled resources resolve. For example, from
+the checkout root on Linux, run `PYTHONPATH="$PWD" python /path/to/my_tool.py`.
+Use a pinned checkout when you depend on specific signatures or project formats.
 
 The repository requires Python 3.10 or later. The examples in this manual run
 from a source checkout. For desktop shortcuts and commands on `PATH`, see the
@@ -42,7 +54,7 @@ Run these development setup commands from the repository root.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 Install FFmpeg and FFprobe for video, subtitles, and audio duration probing. FFmpeg must include the libass subtitles filter for caption rendering. Demucs and faster-whisper support local stem separation and transcription, and their first use may download model weights. PySide6 provides the desktop interfaces. Requests, Pillow, Beautiful Soup and Markdown handle Venice API calls, image data and text extraction. Suno connectivity uses the MCP client, httpx2 and Pydantic.
@@ -153,7 +165,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Model Listing Helper | [list-models.py](../list-models.py) | Queries Venice models and prints metadata matching Wan 2.7. |
 | API Keyring | [venice-ai-keyring.py](../venice-ai-keyring.py) | `venice_credentials`, `venice_credentials_linux`, `venice_credentials_windows`, `venice_credentials_macos`, `keyring_gui`, `qt_credentials`. |
 
-The diagram shows the principal module relationships.
+The diagram shows the principal module relationships. Each arrow points from a caller to a dependency.
 
 ```mermaid
 flowchart TD
@@ -188,18 +200,32 @@ flowchart TD
 
 ### Where to begin
 
-| Programming task | Start with |
-| --- | --- |
-| Edit an image or keep revisions | `EditImage`, `edit_image()`, `EditSession` |
-| Generate or manage character views | `generate_character_views()`, `load_characters()`, `load_project_characters()`, `update_character()` |
-| Obtain current image pricing | `fetch_edit_models()`, `EditModel.base_price()`, `image_unit_price()` |
-| Synthesize narration | `text_to_mp3()`, `text_file_to_mp3()` |
-| Create portable media projects | `ProjectPaths`, `new_project_paths()`, `SlideshowProject`, `MusicProject` |
-| Align lyrics and generate SRT | `TimedWord`, `align_lyrics_to_words()`, `format_srt()` |
-| Plan video or still durations | `plan_scene_durations()`, `plan_slides()`, `timeline_frames()` |
-| Render a slideshow | `image_plan()`, `generate_still()`, `render_slideshow()` |
-| Generate or resume Suno music | `MusicProject.new_generation()`, `run_generation()` |
-| Add a Qt title preview or theme | `StillTitlePreview`, `theme_palette()` |
+The module names below are relative to `modules`. For example, import
+`Clip` with `from modules.video_editor import Clip`. Use the chapter links
+for argument types, return values, error handling and file ownership.
+
+| Task | Module and entry point | Chapter |
+| --- | --- | --- |
+| Edit a still | `image_edit.EditSession`, `image_edit.edit_image` | [3](#3-image-editing) |
+| Embed a Qt image preview | `image_edit_gui.ImagePreview` | [4](#4-image-editor-gui) |
+| Estimate an image request | `venice_pricing.image_unit_price` | [5](#5-venice-image-pricing) |
+| Narrate a document | `tts.text_file_to_mp3`, `tts_project.TtsProject` | [6](#6-text-to-speech) |
+| Read HTML | `html_text_extractor.extract_text_from_html` | [7](#7-html-text-extraction) |
+| Align lyrics | `music_video.align_lyrics_to_words` | [8](#8-music-video-and-subtitle-processing) |
+| Plan scenes and characters | `video_project.plan_scene_durations`, `character_editor.generate_character_views` | [9](#9-video-project-management) |
+| Create a project wizard | `project_wizard.NewProjectWizard` | [10](#10-video-project-wizard) |
+| Preview a title | `title_preview.StillTitlePreview` | [11](#11-still-title-preview) |
+| Render a slideshow | `slideshow_project.render_slideshow` | [12](#12-slideshow-projects) |
+| Connect to Suno | `suno_mcp.connect_suno` | [13](#13-suno-authorization-and-mcp) |
+| Manage song requests | `suno_music_project.MusicProject` | [14](#14-suno-music-projects) |
+| Prepare a draft | `venice_songwriting.parse_songwriting` | [15](#15-venice-songwriting) |
+| Style Qt windows | `qt_theme.theme_palette` | [16](#16-qt-themes) |
+| Mix audio | `audio_post_processing.AudioProject`, `audio_timeline.TimelineEdit` | [18](#18-audio-post-processing) |
+| Assemble a film | `video_editor.VideoEditorProject`, `video_editor.render_project` | [19](#19-non-linear-video-editing) |
+| Publish a mix | `production_project.ProductionProject` | [20](#20-production-projects) |
+| Describe and catalog images | `image_to_text.describe_image`, `image_catalog.apply_catalog` | [21](#21-image-to-text) |
+| Authenticate a request | `venice_credentials.VeniceRequestAuth` | [22](#22-venice-credential-storage) |
+| Highlight documents | `colorizer.story_html`, `colorizer_project.ColorizerProject` | [23](#23-text-colorizer) |
 
 ## 3. Image editing
 
@@ -2587,3 +2613,102 @@ at a time and saves the result after each worker finishes. The window holds
 a project lock and stores the parent folder under `paths/projects` in
 `QSettings("VeniceAI", "TextColorizer")`.
 See the [Text Colorizer manual](venice-ai-colorizer-user-manual.md).
+
+## 24. Build a local catalog and video
+
+This example uses the [Harbor Light illustration](../images/manuals/harbor-light.png)
+from the creator manual. It runs without a desktop session, credentials or
+network access. Install the Python dependencies in chapter 1 and use FFmpeg
+with libx264 and libass for the render. Run the code from the repository root.
+Each run creates a fresh working directory and prints its path.
+
+### Catalog a copy
+
+The application normally gets a suggestion from Venice. Here a local
+description and the image's SHA-256 digest supply the same inputs. Use a
+copy because `apply_catalog` can rename the source. The catalog stores the
+approved name relative to its database.
+
+```python
+from hashlib import sha256
+from pathlib import Path
+from shutil import copy2
+from tempfile import mkdtemp
+
+from modules.image_catalog import CatalogSuggestion, apply_catalog, read_catalog
+
+root = Path(mkdtemp(prefix="harbor-")).resolve()
+print(root)
+source = root / "draft.png"
+copy2("images/manuals/harbor-light.png", source)
+suggestion = CatalogSuggestion(
+    source=source,
+    filename="harbor-light.png",
+    description="The **light** falls across a red boat.",
+    sha256=sha256(source.read_bytes()).hexdigest(),
+    model="local-example",
+)
+database = apply_catalog(root, [suggestion])
+database, records = read_catalog(database)
+record, = records
+image = record.image_file(database.parent)
+assert image.name == "harbor-light.png"
+```
+
+### Generate a report and render a timeline
+
+Continue in the same interpreter. The colorizer accepts Markdown, whereas a
+subtitle clip takes plain text. Use a small in-memory dictionary so the
+example leaves the user's dictionary selection alone.
+
+```python
+from modules.colorizer import colorize_markdown, compile_config
+from modules.video_editor import (
+    Clip, VideoEditorProject, probe_asset, render_project, seconds_to_frames,
+)
+
+groups = compile_config({"groups": [{
+    "name": "subject",
+    "patterns": [r"\bboat\b"],
+    "style": {"color": "#a03010", "bold": True},
+}]})
+report = colorize_markdown(record.description, groups)
+assert report["frequency_rows"][0]["count"] == 1
+(root / "description.html").write_text(report["html"], encoding="utf-8")
+
+project = VideoEditorProject(width=1280, height=720)
+still = next(track for track in project.tracks if track.kind == "still")
+captions = next(track for track in project.tracks if track.kind == "subtitle")
+asset = project.add_asset(probe_asset(image))
+duration = seconds_to_frames(4)
+project.put_clip(Clip(still.id, 0, duration, asset_id=asset.id))
+project.put_clip(Clip(captions.id, seconds_to_frames(1), seconds_to_frames(2),
+                      text="Who left the boat?"))
+document = root / "harbor.nlve.json"
+project.save(document)
+restored = VideoEditorProject.load(document)
+assert restored.duration == 120
+render_project(restored, root / "harbor.mp4", progress=print)
+```
+
+### Inspect the results
+
+The still covers frames 0 through 119. The caption occupies frames 30
+through 89. The editor uses 30 frames per second and an exclusive end
+position. Audio timeline edits use 44,100 samples per second instead.
+Convert times at the boundary between the two representations.
+
+![The rendered frame at two seconds shows the caption “Who left the boat?” over the harbor.](../images/manuals/harbor-caption.png)
+
+Open `description.html` in a browser and look for the highlighted word
+*boat*. Open the SQLite file in Image Browser and filter for *light*.
+Pass `harbor.nlve.json` to `venice-ai-nlve` to adjust the cue. Play
+`harbor.mp4` to verify the four-second picture, two-second caption and
+silent audio. The editable timeline refers to the approved filename.
+If the catalog later renames that image, relink the asset in NLVE.
+
+For an interactive application, run the render on a worker and pass a
+`threading.Event` as `cancel`. Forward progress to the main thread with
+a Qt signal. Handle `OperationCancelled` from `modules.music_video`
+separately from invalid input and external process errors. Keep the saved
+timeline available for retry.
