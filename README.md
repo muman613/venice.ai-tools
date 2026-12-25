@@ -25,6 +25,9 @@ Third-party materials retain their respective licenses and rights.
 
 ## Included tools
 
+See the [application guide](docs/APPLICATIONS.md) for GUI and CLI scripts,
+short descriptions and links to each user manual.
+
 | Tool | Installed command | Purpose |
 | --- | --- | --- |
 | Production Project | `venice-ai-production` | Import a Suno take and its lyrics, publish Audio Post-Processing mixes, and open portable NLVE timelines. |

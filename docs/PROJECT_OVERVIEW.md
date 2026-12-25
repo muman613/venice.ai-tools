@@ -374,6 +374,7 @@ project.
 
 **[Explore Venice.ai Tools on GitHub](https://github.com/muman613/venice.ai-tools)**
 
+[Application guide](APPLICATIONS.md) ·
 [Installation and tool guide](../README.md#installation) ·
 [Linux installer manual](linux-installer-user-manual.md) ·
 [Suno Music Project manual](suno-ai-music-project-user-manual.md) ·
