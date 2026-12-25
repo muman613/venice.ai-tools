@@ -2,7 +2,6 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -38,3 +37,36 @@ jobs:
 
       - name: Run all tests
         run: python -m unittest discover -s tests -v
+
+  native-credentials:
+    name: Credential storage (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    env:
+      QT_QPA_PLATFORM: offscreen
+      VENICE_NATIVE_KEYRING_TESTS: '1'
+      VENICE_CREDENTIAL_SOURCE: environment
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.10'
+          cache: pip
+
+      - name: Install credential test dependencies
+        run: python -m pip install -c requirements.txt requests cryptography PySide6 Pillow
+
+      - name: Install Windows credential provider
+        if: runner.os == 'Windows'
+        run: python -m pip install -c requirements.txt pywin32
+
+      - name: Run platform credential tests
+        run: python -m unittest discover -s tests -p test_cross_platform_credentials.py -v

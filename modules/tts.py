@@ -10,6 +10,10 @@ from pathlib import Path
 
 import requests
 
+from modules.venice_credentials import (
+    env_file_candidates, get_venice_api_key, keyring_enabled, read_env_file_value,
+)
+
 
 def env_int(name, default):
     """Return a positive integer from the environment or a safe default."""
@@ -90,6 +94,15 @@ class SpeechModel:
     voices: tuple
     response_format: str = "mp3"
     uncensored: bool | None = None
+    supports_custom_voice_id: bool = False
+    voice_cloning: bool = False
+
+    def accepts_voice(self, voice):
+        """Check the catalog or a supported provider-specific voice ID."""
+        if not voice or not voice.strip():
+            return False
+        return (voice in self.voices or self.supports_custom_voice_id
+                or (self.voice_cloning and voice.startswith("vv_") and len(voice) > 3))
 
 
 def parse_speech_models(payload):
@@ -121,55 +134,14 @@ def parse_speech_models(payload):
         label = spec.get("name")
         if not isinstance(label, str) or not label:
             label = model
-        models[model] = SpeechModel(label, voices, response_format, uncensored)
+        models[model] = SpeechModel(
+            label, voices, response_format, uncensored,
+            supports_custom_voice_id=spec.get("supports_custom_voice_id") is True,
+            voice_cloning=bool(spec.get("voice_cloning")),
+        )
     if not models:
         raise TextToSpeechError("No compatible speech models returned by Venice.")
     return models
-
-
-def get_venice_api_key(api_key=None):
-    """Return the Venice API key from an argument, environment, or local env file."""
-    if api_key:
-        return api_key
-
-    api_key = os.environ.get("VENICE_API_KEY")
-    if api_key:
-        return api_key
-
-    for env_file in env_file_candidates():
-        loaded_key = read_env_file_value(env_file, "VENICE_API_KEY")
-        if loaded_key:
-            return loaded_key
-
-    return None
-
-
-def env_file_candidates():
-    """Return likely local env files without requiring python-dotenv."""
-    project_root = Path(__file__).resolve().parent.parent
-    return (
-        Path.cwd() / ".env",
-        Path.cwd() / "venice.env",
-        project_root / ".env",
-        project_root / "venice.env",
-    )
-
-
-def read_env_file_value(env_file, key):
-    """Read one KEY=value setting from a shell-style env file."""
-    if not env_file.is_file():
-        return None
-
-    for line in env_file.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[len("export "):].strip()
-        name, separator, value = line.partition("=")
-        if separator and name.strip() == key:
-            return value.strip().strip("\"'")
-    return None
 
 
 def chunk_text(text, chunk_size=DEFAULT_CHUNK_SIZE):
@@ -389,9 +361,13 @@ def text_to_mp3(
         delay_seconds,
     )
 
-    api_key = get_venice_api_key(api_key)
-    if not api_key:
-        raise TextToSpeechError("VENICE_API_KEY is not set in the process environment or a local .env/venice.env file.")
+    if keyring_enabled():
+        get_venice_api_key()
+        api_key = None
+    else:
+        api_key = get_venice_api_key(api_key)
+        if not api_key:
+            raise TextToSpeechError("VENICE_API_KEY is not set in the process environment or a local .env/venice.env file.")
 
     with output_path.open("wb") as output_file:
         for index, chunk in enumerate(chunks, start=1):

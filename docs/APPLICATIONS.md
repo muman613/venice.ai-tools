@@ -1,0 +1,48 @@
+# Venice.ai Tools and Suno application guide
+
+From a [source checkout](../README.md#run-from-a-source-checkout), activate the
+virtual environment and run `python` followed by the script name. For example,
+`python venice-ai-image-browser.py` opens the Image Browser. After
+[installation](../README.md#installation), use the command without the `.py`
+extension, such as `venice-ai-image-browser`.
+
+## Graphical applications (GUI)
+
+Launch these scripts without arguments to open their windows. Image Editor and
+Image to Text also accept [command-line options](#command-line-applications-cli).
+
+| Application | Script | What it does | User manual |
+| --- | --- | --- | --- |
+| Audio Post-Processing | `venice-ai-audio-post-processing.py` | Arrange recordings, isolate instruments and vocals, edit waveforms and export a WAV mix or individual stems. | [Audio Post-Processing](venice-ai-audio-post-processing-user-manual.md) |
+| Character Editor | `venice-ai-character-editor.py` | Create front, side and back views of a character and save them for use in one project or across projects. | [Character Editor](venice-ai-character-editor-user-manual.md) |
+| Classic Video Generator | `venice-ai-video-classic.py` | Turn a starting image into a one-minute video by joining four 15-second Wan 2.7 clips. | [Classic video workflow](../README.md#classic-one-minute-video-generator) |
+| Image Browser | `venice-ai-image-browser.py` | Browse a local image catalog offline and search by filename or saved description. | [Image Browser](venice-ai-image-browser-user-manual.md) |
+| Image Editor | `venice-ai-image-edit.py` | Apply successive edits with text prompts, compare revisions with the original and export a selected version. | [Image Editor](venice-ai-image-edit-user-manual.md) |
+| Image Generator | `venice-ai-image.py` | Generate image variants from a prompt or reference image with a chosen model, style and size. | [Image Generator](../README.md#image-generator) |
+| Image to Text | `venice-ai-image-to-text.py` | Write captions or transcribe visible text. Review suggested filenames and descriptions for a folder of images. | [Image to Text](venice-ai-image-to-text-user-manual.md) |
+| Music Slideshow | `venice-ai-slideshow-project.py` | Build a slideshow around a WAV or MP3 soundtrack using still images, transitions and timed lyrics. | [Music Slideshow](../README.md#music-slideshow) |
+| Non-linear Video Editor (NLVE) | `venice-ai-nlve.py` | Arrange video, stills, audio and subtitles on a multitrack timeline, mix the audio and export an MP4. | [Non-linear Video Editor](venice-ai-nlve-user-manual.md) |
+| Production Project | `venice-ai-production.py` | Keep a Suno take, its lyrics and saved mixes together. Open a separate editable video timeline for each published mix. | [Production Project](venice-ai-production-user-manual.md) |
+| Story Writer | `venice-ai-story-writer.py` | Draft and revise stories through a conversation with a Venice text model. Export the text or save an MP3 narration. | [Story Writer](../README.md#story-writer) |
+| Suno AI Music Project | `suno-ai-music-project.py` | Draft lyrics and style prompts, generate song takes with Suno and organize the results in a portable project. | [Suno AI Music Project](suno-ai-music-project-user-manual.md) |
+| Text to Speech | `venice-ai-tts.py` | Save and resume narration projects with a model, voice and MP3 output per text, Markdown or HTML document. | [Text to Speech](../README.md#text-to-speech) |
+| Video Generator | `venice-ai-video.py` | Generate a sequence of video clips from text or an image and join them into a video of your chosen length. | [Video Generator](../README.md#video-generator) |
+| Video Project Builder | `venice-ai-video-project.py` | Plan scenes around a song, align lyrics with vocals, preview the sequence and render a captioned music video. | [Video Project Builder](venice-ai-video-project-user-manual.md) |
+
+## Command-line applications (CLI)
+
+| Application | Script | What it does | User manual |
+| --- | --- | --- | --- |
+| Image Editor | `venice-ai-image-edit.py` | List editing models or apply one or more prompts to an image and save the result to a file. | [Command-line editing](venice-ai-image-edit-user-manual.md#8-command-line-operation) |
+| Image to Text | `venice-ai-image-to-text.py` | List vision models, estimate the cost of a request or print an image description for use in a script. | [Command-line descriptions](venice-ai-image-to-text-user-manual.md#command-line) |
+| Model Listing Helper | `list-models.py` | Print JSON metadata for Venice models matching Wan 2.7. | [Model listing helper](../README.md#model-listing-helper) |
+| Suno Library CLI | `suno-library.py` | Search your Suno library, export metadata and lyrics, check download costs and download or play tracks. | [Suno Library CLI](suno-library-user-manual.md) |
+
+## Installation and packaging
+
+Run these tools from the source checkout.
+
+| Tool | Script | What it does | User manual |
+| --- | --- | --- | --- |
+| Linux installer | `install.py` | Install the suite for the current user. Run `python3 install.py --gui` for the graphical installer or `python3 install.py` for the terminal prompt. | [Linux installer](linux-installer-user-manual.md#install-from-a-source-checkout) |
+| Debian package builder | `build-deb.py` | Build a Debian package for system-wide installation. | [Build the Debian package](linux-installer-user-manual.md#build-the-debian-package) |

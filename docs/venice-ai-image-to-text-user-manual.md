@@ -18,8 +18,12 @@ Use **File → New Project…**, **Open Project…**, **Save Project**,
 Use **View → Toggle Full Screen** (`F11`) to enter or leave full-screen mode.
 Use **Settings → Description Font…** to adjust the description display.
 
-Set `VENICE_API_KEY` in your environment or in a local `.env` or `venice.env`
-file. You can also enter it in **Venice API key** in the desktop app.
+Configure the shared [Venice AI API Keyring](venice-ai-keyring-user-manual.md)
+to store the key and unlock it when needed. In keyring mode the **Venice API key**
+field shows the selected source. Choose **Refresh Models** or start a description
+to unlock the keyring when needed. In environment mode, set `VENICE_API_KEY` in
+your environment or in a local `.env` or `venice.env` file, or enter it in the
+desktop app's masked field.
 
 ## Change the interface language
 
@@ -29,7 +33,7 @@ languages and falls back to English. You can also choose **English**,
 **Español**, **Deutsch**, **简体中文**, **繁體中文**, or **עברית** directly.
 The preference is shared across Venice AI Tools. Image to Text is the first
 app that uses it. Hebrew displays the interface right to left.
-The shared suite menus and the controls inside Directory Catalog use English.
+The shared suite menus, keyring hints and controls inside Directory Catalog use English.
 The app keeps the original text of saved prompts across languages.
 
 ![Image to Text in Hebrew, with the image preview on the right and the description on the left](../images/image-to-text-he.png)

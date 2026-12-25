@@ -46,6 +46,8 @@ from modules.tts import (
     text_to_mp3,
     voices_for_model,
 )
+from modules.qt_credentials import api_key_field
+from modules.venice_credentials import has_venice_credentials, require_venice_api_key, CredentialError
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
@@ -508,7 +510,7 @@ class VeniceChatWorker(QObject):
             response = requests.post(
                 API_URL,
                 headers={
-                    "Authorization": f"Bearer {self.api_key}",
+                    "Authorization": f"Bearer {require_venice_api_key(self.api_key)}",
                     "Content-Type": "application/json",
                 },
                 json={
@@ -525,7 +527,7 @@ class VeniceChatWorker(QObject):
             content = choice["message"]["content"].strip()
             finish_reason = choice.get("finish_reason") or "unknown"
             self.finished.emit(content, finish_reason, data.get("usage"))
-        except (KeyError, IndexError, requests.RequestException, ValueError) as exc:
+        except (KeyError, IndexError, requests.RequestException, ValueError, CredentialError) as exc:
             self.failed.emit(str(exc))
 
     def messages(self):
@@ -549,7 +551,7 @@ class VeniceChatModelsWorker(QObject):
             response = requests.get(
                 MODELS_URL,
                 headers={
-                    "Authorization": f"Bearer {self.api_key}",
+                    "Authorization": f"Bearer {require_venice_api_key(self.api_key)}",
                     "Accept": "application/json",
                 },
                 params={"type": "text"},
@@ -591,7 +593,7 @@ class StorySpeechWorker(QObject):
                 progress_callback=self.progress_changed.emit,
                 source_description="story response",
             )
-        except (OSError, TextToSpeechError) as exc:
+        except (OSError, TextToSpeechError, CredentialError) as exc:
             self.failed.emit(str(exc))
             return
         self.finished.emit(str(output_path))
@@ -711,9 +713,7 @@ class StoryWriterWindow(QMainWindow):
         add_about_menu(self, "Venice AI Story Writer",
                        "Write and revise stories with Venice text models, export documents and create narration.")
 
-        self.api_key_edit = QLineEdit(get_venice_api_key() or "")
-        self.api_key_edit.setEchoMode(QLineEdit.Password)
-        self.api_key_edit.setPlaceholderText("VENICE_API_KEY")
+        self.api_key_edit = api_key_field(get_venice_api_key)
 
         self.model_combo = QComboBox()
         self.model_options = {}
@@ -1073,7 +1073,7 @@ class StoryWriterWindow(QMainWindow):
             return
 
         api_key = self.api_key_edit.text().strip()
-        if not api_key:
+        if not has_venice_credentials(api_key):
             QMessageBox.warning(self, "Missing API key", "Enter your Venice AI API key first.")
             return
 
@@ -1137,7 +1137,7 @@ class StoryWriterWindow(QMainWindow):
         if not prompt:
             self.status_label.setText("Enter a prompt first.")
             return
-        if not api_key:
+        if not has_venice_credentials(api_key):
             QMessageBox.warning(self, "Missing API key", "Enter your Venice AI API key first.")
             return
 
@@ -1628,7 +1628,7 @@ class StoryWriterWindow(QMainWindow):
             return
 
         api_key = self.api_key_edit.text().strip()
-        if not api_key:
+        if not has_venice_credentials(api_key):
             QMessageBox.warning(self, "Missing API key", "Enter your Venice AI API key first.")
             return
 

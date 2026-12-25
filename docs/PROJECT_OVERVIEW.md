@@ -27,6 +27,14 @@ File menu also provides Light and Dark themes, with the selected appearance
 remembered for each application. The project editors use the File menu to
 create and open their native projects.
 
+The tools can share one Venice API credential through a dedicated,
+password-protected native credential store. The **Venice AI API Keyring** manager
+handles storing, migration, replacement, locking and unlocking through GNOME
+Keyring on Linux, encrypted credentials in Windows Credential Manager, and a
+dedicated macOS Keychain. Applications can request unlock when they need Venice access.
+Local production workflows can continue with the credential store locked. See the
+[Keyring user manual](venice-ai-keyring-user-manual.md) for setup and automation.
+
 ## Turn a song idea into a complete music video
 
 Music is one of the most powerful examples of how the tools work together. An
@@ -286,13 +294,16 @@ dedicated, fixed one-minute image-to-video workflow using four Wan 2.7 clips.
 
 ### Give written content a voice
 
-The **Text-to-Speech** application turns plain text, Markdown, and HTML documents
-into spoken audio. It loads Venice’s current speech models and their voices,
-shows the reported uncensored status, and converts WAV responses to MP3 with
-FFmpeg. Queue multiple files, review text extracted from HTML, and play
-completed MP3s in the application.
-Long documents are automatically divided into manageable requests and
-reassembled into one audio file per document.
+The **Text-to-Speech** application turns plain text, Markdown and HTML documents
+into spoken audio. Add individual files or scan a directory tree, then assign
+a Venice model and one of its voices to each document. A project saves the
+ordered queue, source paths, narration settings and MP3 destinations in JSON.
+Open the project folder and select its JSON file to resume work.
+
+**Convert Queue** starts narration. The app splits long documents into manageable
+requests and combines the results into one MP3 per document. FFmpeg converts
+WAV responses locally. Select a completed row to listen to its recording.
+[Text to Speech workflow](../README.md#text-to-speech)
 
 Use it to create narrated stories, audio articles, spoken educational material,
 or voice tracks for illustrated videos. A written piece from the Story Writer
@@ -318,7 +329,7 @@ between the first prompt and the final export.
   remain the same. Suno Music Projects retain song requests and support resuming
   interrupted generation and download operations. Keeping completed work
   available can save time and avoid unnecessary generation charges.
-- **Projects you can return to.** Music, video, and slideshow project documents
+- **Projects you can return to.** Music, video, slideshow and narration projects
   record creative settings and track their files. Organized project directories
   make it easier to revisit a production, archive it, or bring its assets into
   another application.
@@ -369,6 +380,7 @@ project.
 
 **[Explore Venice.ai Tools on GitHub](https://github.com/muman613/venice.ai-tools)**
 
+[Application guide](APPLICATIONS.md) ·
 [Installation and tool guide](../README.md#installation) ·
 [Linux installer manual](linux-installer-user-manual.md) ·
 [Suno Music Project manual](suno-ai-music-project-user-manual.md) ·

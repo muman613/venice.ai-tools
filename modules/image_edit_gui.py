@@ -8,12 +8,14 @@ from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSettings, Qt, QThrea
 from PySide6.QtGui import QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox,
-    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
+    QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
     QMessageBox, QProgressBar, QPushButton, QSizePolicy, QSplitter, QTextEdit,
     QVBoxLayout, QWidget,
 )
 
 from modules.image_edit import DEFAULT_MODEL, EditImage, EditModel, EditSession, edit_image, fetch_edit_models
+from modules.qt_credentials import api_key_field
+from modules.venice_credentials import has_venice_credentials
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
@@ -108,9 +110,7 @@ class ImageEditorWindow(QMainWindow):
         self.worker = None
         self.request_callback = None
 
-        self.api_key_edit = QLineEdit(get_venice_api_key() or "")
-        self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.api_key_edit.setPlaceholderText("VENICE_API_KEY")
+        self.api_key_edit = api_key_field(get_venice_api_key)
         self.model_combo = QComboBox()
         self.model_combo.setEditable(True)
         self.model_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
@@ -252,7 +252,7 @@ class ImageEditorWindow(QMainWindow):
     def refresh_models(self):
         """Retrieve the current list of editing models with live pricing."""
         key = self.api_key_edit.text().strip()
-        if not key or self.worker:
+        if not has_venice_credentials(key) or self.worker:
             return
         self.start_request(partial(fetch_edit_models, api_key=key), self.models_loaded, "Loading edit models…")
 
@@ -305,7 +305,7 @@ class ImageEditorWindow(QMainWindow):
         """Enable controls according to the current session and request state."""
         ready = self.worker is None
         has_image = self.session is not None
-        has_key = bool(self.api_key_edit.text().strip())
+        has_key = has_venice_credentials(self.api_key_edit.text().strip())
         model = self.selected_model()
         prompt_length = len(self.prompt_edit.toPlainText().strip())
         self.prompt_count.setText(f"{prompt_length:,} / {model.prompt_limit:,} characters")

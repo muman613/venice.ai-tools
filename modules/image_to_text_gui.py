@@ -7,7 +7,7 @@ import sys
 from PySide6.QtCore import QEvent, QIODevice, QSaveFile, QSettings, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFontDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QApplication, QComboBox, QFileDialog, QFontDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel,
     QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
     QSplitter, QTabWidget, QVBoxLayout, QWidget,
 )
@@ -23,6 +23,8 @@ from modules.qt_locale import (
     INTERFACE_LANGUAGES, install_translations, interface_language, set_interface_language,
 )
 from modules.image_to_text_project import ImageToTextProject, ProjectSettings
+from modules.qt_credentials import api_key_field
+from modules.venice_credentials import has_venice_credentials
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
@@ -73,9 +75,7 @@ class ImageToTextWindow(QMainWindow):
         self.language_combo.setCurrentIndex(self.language_combo.findData(interface_language()))
         self.language_combo.setToolTip(self.tr("Shared by Venice AI Tools. Restart to apply."))
 
-        self.key_edit = QLineEdit(get_venice_api_key() or "")
-        self.key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.key_edit.setPlaceholderText("VENICE_API_KEY")
+        self.key_edit = api_key_field(get_venice_api_key)
 
         self.model_combo = QComboBox()
         self.model_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -704,7 +704,7 @@ class ImageToTextWindow(QMainWindow):
 
     def _refresh_models(self):
         key = self.key_edit.text().strip()
-        if key and self.worker is None and not self.catalog.busy:
+        if has_venice_credentials(key) and self.worker is None and not self.catalog.busy:
             self._start_request(
                 self.tr("Loading vision models and pricing…"),
                 partial(fetch_vision_models, api_key=key), self._set_models,
@@ -778,7 +778,7 @@ class ImageToTextWindow(QMainWindow):
 
     def _update_controls(self):
         idle = self.worker is None and not self.catalog.busy
-        has_key = bool(self.key_edit.text().strip())
+        has_key = has_venice_credentials(self.key_edit.text().strip())
         self.catalog.set_available(self.worker is None, has_key)
         drop_enabled = idle and self.project is not None
         if self.preview.acceptDrops() != drop_enabled:
