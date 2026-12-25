@@ -779,6 +779,10 @@ Important constants are `APP_DATA_DIR` (under the user's local application data 
 
 ### Character library
 
+The [Character system programmer’s guide](character-system-programmers-guide.md)
+walks through library selection, project paths, copying and a runnable example
+with two characters of the same name.
+
 | Signature | Behavior |
 | --- | --- |
 | `load_characters(path=CHARACTERS_PATH)` | Reads character records and resolves their reference images to absolute paths. Imports available legacy external references into the library's image directory when needed. Returns a list of `Character` values, or an empty list for a missing library. |
@@ -836,10 +840,12 @@ from modules.video_project import Character, update_character, load_project_char
 
 paths = ProjectPaths(Path("/path/to/project"))
 character = update_character(
-    None, Character("Mara", "Red expedition coat", generation_prompt="Graphic novel style"),
+    None,
+    Character("Mara", "Red expedition coat", generation_prompt="Graphic novel style", scope="project"),
     paths.character_library,
 )
 cast = load_project_characters(paths)
+assert character.selection_key == "project:Mara"
 ```
 
 ### Media probing and scene planning

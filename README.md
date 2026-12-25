@@ -50,7 +50,9 @@ short descriptions and links to each user manual.
 | API Keyring | `venice-ai-keyring` | Store and manage a shared, password-protected Venice API key on Linux, Windows and macOS. See the [Keyring user manual](docs/venice-ai-keyring-user-manual.md). |
 
 For Python integration, reusable module APIs and example code, see the
-[Programming User Manual](docs/Programming%20User%20Manual.md).
+[Programming User Manual](docs/Programming%20User%20Manual.md). The
+[Character system programmer’s guide](docs/character-system-programmers-guide.md)
+explains how to create, store and select global and project-local characters.
 
 ## Requirements
 

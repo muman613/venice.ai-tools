@@ -402,4 +402,5 @@ project.
 [Image Editor manual](venice-ai-image-edit-user-manual.md) ·
 [Image to Text manual](venice-ai-image-to-text-user-manual.md) ·
 [Image Browser manual](venice-ai-image-browser-user-manual.md) ·
-[Character Editor manual](venice-ai-character-editor-user-manual.md)
+[Character Editor manual](venice-ai-character-editor-user-manual.md) ·
+[Character system programmer’s guide](character-system-programmers-guide.md)
