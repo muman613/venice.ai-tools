@@ -14,10 +14,10 @@ from PIL import Image
 from PySide6.QtCore import QMimeData, QPoint, QPointF, QSettings, Qt, QUrl
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QFont
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QFileDialog, QFontDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QFontDialog, QInputDialog, QMessageBox
 from requests import Response
 
-from modules import colorizer, image_to_text, image_to_text_gui, image_to_text_project
+from modules import colorizer, dictionary_menu, image_to_text, image_to_text_gui, image_to_text_project
 
 
 def response(data, status=200):
@@ -76,14 +76,14 @@ class ImageToTextTests(unittest.TestCase):
                 "--max-tokens", "100", "--estimate-only",
             ])
         self.assertEqual(exit_code, 0)
-        self.assertIn("$0.000526 USD", output.getvalue())
-        self.assertIn("~13 input tokens", output.getvalue())
+        self.assertIn("$0.000570 USD", output.getvalue())
+        self.assertIn("~35 input tokens", output.getvalue())
         post.assert_not_called()
 
     def test_cli_sends_selected_model_and_prints_only_description_to_stdout(self):
         """Build one chat message with the selected model and original local image bytes."""
         answer = {
-            "choices": [{"message": {"content": "A blue rectangle."}, "finish_reason": "length"}],
+            "choices": [{"message": {"content": "A **blue** rectangle."}, "finish_reason": "length"}],
             "cost": {"usd": 0.0003, "diem": 0},
         }
         with (
@@ -99,7 +99,7 @@ class ImageToTextTests(unittest.TestCase):
                 "--max-tokens", "700",
             ])
         self.assertEqual(exit_code, 0)
-        self.assertEqual(output.getvalue(), "A blue rectangle.\n")
+        self.assertEqual(output.getvalue(), "A **blue** rectangle.\n")
         self.assertIn("Estimated cost", status.getvalue())
         self.assertIn("Venice reported: $0.000300 USD", status.getvalue())
         self.assertIn("token limit", status.getvalue())
@@ -110,7 +110,7 @@ class ImageToTextTests(unittest.TestCase):
         self.assertEqual(payload["messages"], [{
             "role": "user",
             "content": [
-                {"type": "text", "text": "Name the color."},
+                {"type": "text", "text": "Name the color.\n\n" + image_to_text.MARKDOWN_INSTRUCTION},
                 {"type": "image_url", "image_url": {"url": "data:image/png;base64,"
                                                     + base64.b64encode(self.image_path.read_bytes()).decode("ascii")}},
             ],
@@ -157,6 +157,9 @@ class ImageToTextDesktopTests(unittest.TestCase):
             path.parent.mkdir()
             Image.new("RGB", (32, 32), "steelblue").save(path)
         for mock in (
+            patch.dict(os.environ, {"XDG_DATA_HOME": str(root / "data")}),
+            patch.object(dictionary_menu, "QSettings", return_value=QSettings(
+                str(root / "preferences.ini"), QSettings.IniFormat)),
             patch.object(image_to_text_gui, "get_venice_api_key", return_value=""),
             patch.object(image_to_text_gui, "QSettings", side_effect=lambda *_: QSettings(
                 str(root / "preferences.ini"), QSettings.IniFormat)),
@@ -263,7 +266,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
             request.call_args.args[2](image_to_text.ImageDescription("A blue square.", False))
         self.assertFalse(self.first.exists())
         self.assertEqual(window.image_path.name, "Drop Project-001-r01.png")
-        self.assertEqual((window.project.root / "descriptions" / "Drop Project-001.txt").read_text(), "A blue square.\n")
+        self.assertIn("A blue square.", (window.project.root / "descriptions" / "Drop Project-001.html").read_text())
         self.assertTrue(window.preview.acceptDrops())
         self.assertEqual(drag_and_drop([second_url])[:2], (True, True))
         self.assertTrue(self.second.exists())
@@ -272,14 +275,12 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(drag_and_drop([second_url])[:2], (False, False))
 
     def test_highlight_markdown_and_preserve_original_text(self):
-        """Render the dictionary report on demand and keep Markdown for copy and export."""
+        """Render colorized HTML for the preview and export while copying the original Markdown."""
         window = self._window()
         window.open_image(self.first)
-        story = "**Ready** &amp; ready.\n\nA [color](https://example.com) appears."
+        story = "**Ready** &amp; ready.\n\nA [color](https://example.com) appears. <script>unsafe()</script>"
         window._show_description(image_to_text.ImageDescription(story, False))
         window._update_controls()
-        self.assertIs(window.description_views.currentWidget(), window.response)
-        window.highlight_checkbox.click()
         view = window.highlighted_response
         self.assertIs(window.description_views.currentWidget(), view)
         self.assertIn("Ready & ready.\n\nA color appears.", view.toPlainText())
@@ -299,14 +300,26 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertIn("Matched Word Frequencies", view.toPlainText())
         window.copy_button.click()
         self.assertEqual(QApplication.clipboard().text(), story)
-        output = self.destination / "story.txt"
+        output = self.destination / "story.html"
         with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")):
             window.save_button.click()
-        self.assertEqual(output.read_text(), story + "\n")
+        document = output.read_text()
+        self.assertIn("<!doctype html>", document)
+        self.assertIn("Matched Word Frequencies", document)
+        self.assertIn('class="match-positive-', document)
+        self.assertNotIn("**Ready**", document)
+        self.assertNotIn("<script>", document)
+        self.assertNotIn("https://example.com", document)
         window.highlight_checkbox.click()
         self.assertIs(window.description_views.currentWidget(), window.response)
-        self.assertFalse(window.frequency_checkbox.isEnabled())
+        self.assertTrue(window.frequency_checkbox.isEnabled())
         self.assertEqual(window.response.toPlainText(), story)
+        window.frequency_checkbox.click()
+        with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")):
+            window.save_button.click()
+        document = output.read_text()
+        self.assertIn('class="match-positive-', document)
+        self.assertNotIn("Matched Word Frequencies", document)
         window.highlight_checkbox.click()
         window.open_image(self.second)
         self.assertFalse(view.toPlainText())
@@ -314,40 +327,100 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertIn("background-color:#ffd8bf", view.toHtml())
 
     def test_highlight_dictionary_selection_and_recovery(self):
-        """Apply a custom dictionary immediately, retain it across restarts and handle errors."""
+        """Import, rename, select and delete managed dictionaries without changing the source."""
         window = self._window()
         window.response.setPlainText("Blue sky, blue. Bluebird.")
-        window.highlight_checkbox.click()
         dictionary = self.destination / "words.json"
         dictionary.write_text(json.dumps({"groups": [
             {"name": "Sky", "style": {"color": "#123456"}, "patterns": ["blue sky"]},
             {"name": "Blue", "style": {"color": "#987654"}, "patterns": [{"type": "word", "value": "blue"}]},
         ]}))
-        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(dictionary), "")):
-            window.dictionary_action.trigger()
+        menu = window.dictionary_menu
+        with (patch.object(QFileDialog, "getOpenFileName", return_value=(str(dictionary), "")),
+              patch.object(dictionary_menu.DictionaryEditor, "exec", return_value=QDialog.Accepted)):
+            menu.import_action.trigger()
+        imported = menu.active
+        self.assertEqual(imported.name, "words")
+        self.assertNotEqual(Path(imported.path), dictionary)
+        self.assertEqual(json.loads(Path(imported.path).read_text()), json.loads(dictionary.read_text()))
         view = window.highlighted_response
         self.assertIn("color:#123456;\">Blue sky</span>", view.toHtml())
         self.assertIn("color:#987654;\">blue</span>", view.toHtml())
         self.assertNotIn("color:#987654;\">Bluebird", view.toHtml())
         invalid = self.destination / "invalid.json"
         invalid.write_text('{"groups": [{"name": "Bad", "patterns": ["["]}]}')
-        with patch.object(QFileDialog, "getOpenFileName", return_value=(str(invalid), "")):
-            window.dictionary_action.trigger()
-        self.assertIn("Invalid regex", window.status.text())
-        self.assertEqual(window.dictionary_path, dictionary)
+        with (patch.object(QFileDialog, "getOpenFileName", return_value=(str(invalid), "")),
+              patch.object(QMessageBox, "warning") as warning):
+            menu.import_action.trigger()
+        self.assertIn("Invalid regex", warning.call_args.args[2])
+        self.assertEqual(menu.active, imported)
+
+        def rename(dialog):
+            dialog.name.setText("Sky words")
+            dialog.comment.setText("Landscape descriptions")
+            return QDialog.Accepted
+
+        with (patch.object(QInputDialog, "getItem", return_value=(imported.name, True)),
+              patch.object(dictionary_menu.DictionaryEditor, "exec", rename)):
+            menu.edit_action.trigger()
+        self.assertEqual(menu.active.uuid, imported.uuid)
+        self.assertEqual(menu.active.path, imported.path)
+        self.assertEqual(menu.active.comment, "Landscape descriptions")
         window.close()
         reopened = self._window()
-        self.assertEqual(reopened.dictionary_path, dictionary)
-        dictionary.unlink()
-        reopened.response.setPlainText("Ready.")
-        reopened.highlight_checkbox.click()
-        self.assertFalse(reopened.highlight_checkbox.isChecked())
-        self.assertIn("Could not load", reopened.status.text())
-        self.assertEqual(reopened.response.toPlainText(), "Ready.")
-        next(action for action in reopened.settings_menu.actions()
-             if action.text() == "Use Sample Dictionary").trigger()
-        reopened.highlight_checkbox.click()
+        menu = reopened.dictionary_menu
+        self.assertEqual(menu.active.name, "Sky words")
+        reopened.response.setPlainText("Blue sky, ready.")
+        self.assertIn("color:#123456", reopened.highlighted_response.toHtml())
+        menu.use_menu.actions()[0].trigger()
         self.assertIn("background-color:#c8f7d4", reopened.highlighted_response.toHtml())
+        menu.use_menu.actions()[1].trigger()
+        self.assertEqual(menu.active.uuid, imported.uuid)
+        with (patch.object(QInputDialog, "getItem", return_value=("Sky words", True)),
+              patch.object(QMessageBox, "question", side_effect=[QMessageBox.No, QMessageBox.Yes])):
+            menu.delete_action.trigger()
+            self.assertTrue(Path(imported.path).exists())
+            menu.delete_action.trigger()
+        self.assertFalse(Path(imported.path).exists())
+        self.assertTrue(dictionary.exists())
+        self.assertEqual(menu.active.name, "Sample")
+        self.assertIn("background-color:#c8f7d4", reopened.highlighted_response.toHtml())
+
+    def test_new_dictionary_and_legacy_preference(self):
+        """Migrate the old path once and keep distinct UUIDs for new dictionaries."""
+        source = self.destination / "legacy.json"
+        source.write_text('{"groups":[{"name":"Blue","patterns":["blue"]}]}')
+        settings = dictionary_menu.QSettings("VeniceAI", "ImageToText")
+        settings.setValue("paths/highlight_dictionary", str(source))
+        window = self._window()
+        menu = window.dictionary_menu
+        legacy = menu.active
+        self.assertEqual(legacy.name, "legacy")
+        self.assertFalse(settings.contains("paths/highlight_dictionary"))
+        source.unlink()
+
+        def create(dialog):
+            dialog.name.setText("Places")
+            dialog.name_edit.setText("landscape")
+            dialog._add_pattern()
+            dialog.pattern_table.item(0, 0).setText(r"\blake\b")
+            dialog.sample_text.setPlainText("Lake, lakes, lake.")
+            self.assertEqual(dialog.regex_results.text(), "Matches: 2")
+            self.assertIn("background-color:#ffff99", dialog.regex_preview.toHtml())
+            self.assertTrue(dialog._validate())
+            return QDialog.Accepted
+
+        with patch.object(dictionary_menu.DictionaryEditor, "exec", create):
+            menu.new_action.trigger()
+        self.assertEqual(menu.active.name, "Places")
+        self.assertNotEqual(menu.active.uuid, legacy.uuid)
+        manifest = json.loads(menu.library.manifest.read_text())
+        self.assertEqual(manifest["active_uuid"], menu.active.uuid)
+        self.assertEqual(len(manifest["dictionaries"]), 3)
+        self.assertEqual(set(manifest["dictionaries"][-1]), {"name", "uuid", "path", "comment"})
+        menu.use_menu.actions()[1].trigger()
+        self.assertEqual(menu.active, legacy)
+        self.assertEqual(self._window().dictionary_menu.active, legacy)
 
     def test_save_reuses_successful_destination_and_current_image_name(self):
         """Remember the last export directory through image changes and relaunches."""
@@ -355,17 +428,17 @@ class ImageToTextDesktopTests(unittest.TestCase):
         window.open_image(self.first)
         window.response.setPlainText("First description.")
         window._update_controls()
-        output = self.destination / "custom-name.txt"
+        output = self.destination / "custom-name.html"
         with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")) as dialog:
             window.save_action.trigger()
-            self.assertEqual(dialog.call_args.args[2], str(self.first.with_suffix(".txt")))
-        self.assertEqual(output.read_text(), "First description.\n")
+            self.assertEqual(dialog.call_args.args[2], str(self.first.with_suffix(".html")))
+        self.assertIn("First description.", output.read_text())
 
         window.open_image(self.second)
         window.response.setPlainText("Second description.")
         window._update_controls()
-        suggested = self.destination / "second.txt"
-        failed = self.first.parent / "missing-folder" / "failed.txt"
+        suggested = self.destination / "second.html"
+        failed = self.first.parent / "missing-folder" / "failed.html"
         for selection in ("", str(self.first.with_suffix(".csv")), str(failed)):
             with patch.object(QFileDialog, "getSaveFileName", return_value=(selection, "")) as dialog:
                 window.save_button.click()
@@ -380,7 +453,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         with patch.object(QFileDialog, "getSaveFileName", return_value=(str(suggested), "")) as dialog:
             reopened.save_action.trigger()
             self.assertEqual(dialog.call_args.args[2], str(suggested))
-        self.assertEqual(suggested.read_text(), "Second description.\n")
+        self.assertIn("Second description.", suggested.read_text())
 
     def test_named_prompts_persist_and_can_be_selected_for_description(self):
         """Save separate named multiline prompts and reuse one in a new window."""
@@ -486,15 +559,14 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(window.image_path, root / "images" / "Cedar Lake-001-r01.png")
         self.assertEqual(window.image_path.read_bytes(), first_bytes)
         self.assertEqual(window.history_images.count(), 1)
-        self.assertEqual((root / "descriptions" / "Cedar Lake-001.txt").read_text(), "First description\n")
+        self.assertIn("First description", (root / "descriptions" / "Cedar Lake-001.html").read_text())
         window.save_action.trigger()
-        self.assertEqual(len(list((root / "descriptions").glob("*.txt"))), 1)
+        self.assertEqual(len(list((root / "descriptions").glob("*.html"))), 1)
 
         # A second request for the same archived image creates a separate story.
         describe("Another description of the first image")
         self.assertEqual(len(window.project.images), 1)
-        self.assertEqual((root / "descriptions" / "Cedar Lake-002.txt").read_text(),
-                         "Another description of the first image\n")
+        self.assertIn("Another description of the first image", (root / "descriptions" / "Cedar Lake-002.html").read_text())
         start, _ = self._select_image(window.open_action.trigger, self.second)
         self.assertEqual(start, str(self.first.parent))
         model = image_to_text.VisionModel("other-vision", "Other Vision", 1, 2)
@@ -505,14 +577,14 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertFalse(self.second.exists())
         self.assertEqual(window.image_path, root / "images" / "Cedar Lake-002-r01.png")
         self.assertEqual(window.history_images.count(), 2)
-        self.assertEqual((root / "descriptions" / "Cedar Lake-003.txt").read_text(), "Second image\n")
+        self.assertIn("Second image", (root / "descriptions" / "Cedar Lake-003.html").read_text())
         project_file = window.project.file
         window.close()
 
         # Simulate an older record with no export, and a missing previously exported file.
-        (root / "descriptions" / "Cedar Lake-002.txt").unlink()
-        (root / "descriptions" / "Cedar Lake-003.txt").unlink()
-        (root / "descriptions" / "Cedar Lake-001.txt").write_text("User-edited text")
+        (root / "descriptions" / "Cedar Lake-002.html").unlink()
+        (root / "descriptions" / "Cedar Lake-003.html").unlink()
+        (root / "descriptions" / "Cedar Lake-001.html").write_text("User-edited text")
         payload = json.loads(project_file.read_text(encoding="utf-8"))
         payload["descriptions"][2]["export_path"] = ""
         project_file.write_text(json.dumps(payload), encoding="utf-8")
@@ -527,18 +599,17 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(reopened.max_tokens.value(), 2048)
         self.assertEqual(reopened.tabs.currentIndex(), 1)
         self.assertIn("Restored 2 description file", reopened.status.text())
-        self.assertEqual((root / "descriptions" / "Cedar Lake-001.txt").read_text(), "User-edited text")
-        self.assertEqual((root / "descriptions" / "Cedar Lake-002.txt").read_text(),
-                         "Another description of the first image\n")
-        self.assertEqual((root / "descriptions" / "Cedar Lake-003.txt").read_text(), "Second image\n")
+        self.assertEqual((root / "descriptions" / "Cedar Lake-001.html").read_text(), "User-edited text")
+        self.assertIn("Another description of the first image", (root / "descriptions" / "Cedar Lake-002.html").read_text())
+        self.assertIn("Second image", (root / "descriptions" / "Cedar Lake-003.html").read_text())
         reopened.history_images.setCurrentRow(0)
         self.assertEqual(reopened.history_descriptions.count(), 2)
         reopened.history_descriptions.setCurrentRow(1)
-        self.assertEqual(reopened.history_response.toPlainText(), "Another description of the first image")
+        self.assertIn("Another description of the first image", reopened.history_response.toPlainText())
         reopened.history_images.setCurrentRow(1)
-        self.assertEqual(reopened.history_response.toPlainText(), "Second image")
+        self.assertIn("Second image", reopened.history_response.toPlainText())
         reopened.save_action.trigger()
-        self.assertEqual((root / "descriptions" / "Cedar Lake-003.txt").read_text(), "Second image\n")
+        self.assertIn("Second image", (root / "descriptions" / "Cedar Lake-003.html").read_text())
         reopened.history_open_button.click()
         self.assertEqual(reopened.tabs.currentIndex(), 0)
         self.assertEqual(reopened.image_path, root / "images" / "Cedar Lake-002-r01.png")
@@ -575,12 +646,14 @@ class ImageToTextDesktopTests(unittest.TestCase):
                 wait_for_request()
         self.assertTrue(self.first.exists())
         self.assertEqual(window.response.toPlainText(), result.text)
-        self.assertIn("Save Text to retry", window.status.text())
+        self.assertIn("Save HTML to retry", window.status.text())
         with patch.object(image_to_text_gui, "describe_image") as request:
             window.save_button.click()
             request.assert_not_called()
         self.assertFalse(self.first.exists())
-        self.assertEqual((root / "descriptions" / "Retry Project-001.txt").read_text(), result.text + "\n")
+        document = (root / "descriptions" / "Retry Project-001.html").read_text()
+        self.assertIn('class="match-positive-', document)
+        self.assertEqual(window.project.descriptions[0].result, result)
 
     def test_new_project_name_is_requested_only_after_directory_selection(self):
         """Cancel either wizard step without creating anything and preserve an existing project."""
@@ -715,8 +788,8 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(reopened.image_path, reopened.project.root / "images" / "Duplicate-001-r01.png")
         self.assertEqual(reopened.image_path.read_bytes(), original_file.read_bytes())
         self.assertEqual(reopened.response.toPlainText(), "Generated text")
-        self.assertEqual((reopened.project.root / "descriptions" / "Duplicate-001.txt").read_text(), "Generated text\n")
-        self.assertEqual((original.root / "descriptions" / "Original-001.txt").read_text(), "Generated text\n")
+        self.assertIn("Generated text", (reopened.project.root / "descriptions" / "Duplicate-001.html").read_text())
+        self.assertIn("Generated text", (original.root / "descriptions" / "Original-001.html").read_text())
         self.assertEqual(reopened.project.settings.prompt, "Copy-only draft")
         self.assertEqual(reopened.project.settings.max_tokens, 4000)
         self.assertEqual(image_to_text_project.ImageToTextProject.load(original.root).settings.max_tokens, 3000)
@@ -756,15 +829,15 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertFalse(self.source.exists())
         self.assertEqual(image.path, "images/My Project-001-r01.jpg")
         self.assertEqual(description.image_number, image.number)
-        self.assertEqual(description.export_path, "descriptions/My Project-001.txt")
-        self.assertEqual((self.project.root / description.export_path).read_text(), self.result.text + "\n")
+        self.assertEqual(description.export_path, "descriptions/My Project-001.html")
+        self.assertIn(self.result.text, (self.project.root / description.export_path).read_text())
 
-    def test_failed_text_write_preserves_source_and_allows_retry(self):
+    def test_failed_html_write_preserves_source_and_allows_retry(self):
         """If story export fails, roll back the new image and leave the source safe."""
         write = image_to_text_project._write_new_file
 
         def fail_text(path, data):
-            if path.suffix == ".txt":
+            if path.suffix == ".html":
                 raise OSError("Cannot write descriptions")
             write(path, data)
 
@@ -776,7 +849,7 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertEqual(list((self.project.root / "descriptions").iterdir()), [])
         self.assertEqual(self.project.descriptions, ())
         _, description, _ = self._record()
-        self.assertEqual((self.project.root / description.export_path).read_text(), self.result.text + "\n")
+        self.assertIn(self.result.text, (self.project.root / description.export_path).read_text())
 
     def test_named_project_creation_validates_name_and_rolls_back_empty_folder(self):
         """Reject path escapes and clean up an unsuccessful creation attempt."""
@@ -793,7 +866,7 @@ class ImageToTextProjectTests(unittest.TestCase):
         """Archive the exact described snapshot and skip colliding project names."""
         existing = self.project.root / "images" / "My Project-001-r01.jpg"
         existing.write_bytes(b"existing image")
-        existing_text = self.project.root / "descriptions" / "My Project-001.txt"
+        existing_text = self.project.root / "descriptions" / "My Project-001.html"
         existing_text.write_text("Keep this")
         Image.new("RGB", (64, 64), "tomato").save(self.source)
         changed = self.source.read_bytes()
@@ -805,7 +878,7 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertEqual(self.project.image_path(image).read_bytes(), self.image.data)
         exported = self.project.export_description(description.number)
         self.assertEqual(existing_text.read_text(), "Keep this")
-        self.assertEqual(exported.name, "My Project-002.txt")
+        self.assertEqual(exported.name, "My Project-002.html")
         self.assertEqual(self.project.export_description(description.number), exported)
 
     def test_save_restores_missing_description_files_in_existing_project(self):
@@ -827,11 +900,29 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertEqual(restored.file.read_bytes(), before)
         restored.save()
         for item in restored.descriptions:
-            self.assertEqual((restored.root / item.export_path).read_text(), self.result.text + "\n")
+            self.assertIn(self.result.text, (restored.root / item.export_path).read_text())
         changed = restored.root / restored.descriptions[0].export_path
         changed.write_text("User-edited text")
         self.assertEqual(restored.restore_missing_descriptions(), 0)
         self.assertEqual(changed.read_text(), "User-edited text")
+
+    def test_legacy_text_story_exports_to_html_without_overwriting_the_original(self):
+        """Keep the original TXT resource while publishing an HTML story from manifest text."""
+        _, description, _ = self._record()
+        (self.project.root / description.export_path).unlink()
+        legacy = self.project.root / "descriptions/My Project-001.txt"
+        legacy.write_text("Locally edited story")
+        payload = json.loads(self.project.file.read_text())
+        payload["descriptions"][0]["export_path"] = "descriptions/My Project-001.txt"
+        self.project.file.write_text(json.dumps(payload))
+        reopened = image_to_text_project.ImageToTextProject.load(self.project.root)
+        self.assertEqual(reopened.restore_missing_descriptions(), 0)
+        output = reopened.export_description(description.number)
+        self.assertEqual(output.suffix, ".html")
+        self.assertIn(self.result.text, output.read_text())
+        self.assertEqual(legacy.read_text(), "Locally edited story")
+        self.assertEqual(image_to_text_project.ImageToTextProject.load(reopened.root).descriptions[0].export_path,
+                         "descriptions/My Project-001.html")
 
     def test_project_can_be_moved_and_reopened(self):
         """Keep image and description links relative to the project directory."""
@@ -847,11 +938,11 @@ class ImageToTextProjectTests(unittest.TestCase):
 
     def test_save_as_copies_all_recorded_content_and_preserves_source(self):
         """Copy project files under the new name and retain generated-but-unexported stories."""
-        existing = self.project.root / "descriptions" / "My Project-001.txt"
+        existing = self.project.root / "descriptions" / "My Project-001.html"
         existing.write_text("Unrelated existing story")
         image, description, _ = self._record()
         exported = self.project.export_description(description.number)
-        self.assertEqual(exported.name, "My Project-002.txt")
+        self.assertEqual(exported.name, "My Project-002.html")
         _, legacy, _ = self.project.record_description(self.project.image_path(image), self.image, self.result,
                                                        prompt="Second prompt", model="vision", max_tokens=2048)
         (self.project.root / legacy.export_path).unlink()
@@ -864,10 +955,10 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertEqual(self.project.file.read_bytes(), original_manifest)
         self.assertEqual(duplicate.images[0].path, "images/Copy-001-r01.jpg")
         self.assertEqual(duplicate.image_path(duplicate.images[0]).read_bytes(), self.image.data)
-        self.assertEqual(duplicate.descriptions[0].export_path, "descriptions/Copy-002.txt")
+        self.assertEqual(duplicate.descriptions[0].export_path, "descriptions/Copy-002.html")
         self.assertEqual((duplicate.root / duplicate.descriptions[0].export_path).read_bytes(), exported.read_bytes())
-        self.assertEqual(duplicate.descriptions[1].export_path, "descriptions/Copy-003.txt")
-        self.assertEqual((duplicate.root / duplicate.descriptions[1].export_path).read_text(), self.result.text + "\n")
+        self.assertEqual(duplicate.descriptions[1].export_path, "descriptions/Copy-003.html")
+        self.assertIn(self.result.text, (duplicate.root / duplicate.descriptions[1].export_path).read_text())
         self.assertEqual(duplicate.descriptions[1].result, self.result)
         self.assertEqual(duplicate.settings, settings)
         self.assertEqual(image_to_text_project.ImageToTextProject.load(duplicate.root).settings, settings)

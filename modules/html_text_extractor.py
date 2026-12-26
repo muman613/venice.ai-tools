@@ -20,7 +20,7 @@ def format_text(text, width=80, indent='    '):
     return '\n\n'.join(formatted)
 
 
-def extract_text_from_html(html, source=None):
+def extract_text_from_html(html, source=None, *, body_only=False):
     """Extract formatted visible text from an HTML string or readable stream."""
     with warnings.catch_warnings(record=True) as caught_warnings:
         warnings.simplefilter("always", XMLParsedAsHTMLWarning)
@@ -33,6 +33,14 @@ def extract_text_from_html(html, source=None):
                 f"Warning: parsed XML-looking document as HTML: {label}",
                 file=sys.stderr,
             )
+    if body_only:
+        soup = soup.body or soup
+        for element in soup.find_all(["head", "title", "script", "style", "template", "noscript"]):
+            element.decompose()
+        for block in soup.find_all(["h1", "h2", "h3", "h4", "h5", "h6", "div", "li", "pre", "tr"]):
+            block.append("\n\n")
+        for cell in soup.find_all(["th", "td"]):
+            cell.append(" ")
     for br in soup.find_all("br"):
         br.replace_with("\n")
     for paragraph in soup.find_all("p"):
@@ -40,7 +48,7 @@ def extract_text_from_html(html, source=None):
     return format_text(soup.get_text())
 
 
-def extract_text(filename):
+def extract_text(filename, *, body_only=False):
     """Extract formatted visible text from an HTML file path."""
     with open(filename, "rb") as f:
         content = f.read()
@@ -55,7 +63,7 @@ def extract_text(filename):
         )
         html = content.decode("cp1252", errors="replace")
 
-    return extract_text_from_html(html, source=filename)
+    return extract_text_from_html(html, source=filename, body_only=body_only)
 
 
 def dump_text(filename):

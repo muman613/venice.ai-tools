@@ -201,6 +201,15 @@ Export writing in TXT, Markdown, or HTML, save an entire session for reference,
 or turn the latest response into an MP3 narration. This is particularly useful
 for creators who want to work in both written and spoken formats.
 
+### Highlight documents in batches
+
+**Text Colorizer** scans a directory tree or accepts individual text, Markdown
+and HTML documents. Pick a dictionary from the same library used by Image to
+Text and Image Browser. The project keeps its own selection and queue. Each
+document produces a standalone HTML report with highlighted terms and an
+optional frequency table. The conversion runs locally and saves progress
+after each document. [Text Colorizer manual](venice-ai-colorizer-user-manual.md)
+
 ### Build and refine a visual library
 
 The **Image Generator** makes it easy to explore creative directions through
@@ -243,7 +252,7 @@ together. Screenshot from an offline demonstration.*
 caption, alt text, or transcription. Choose from available Venice vision
 models, edit the instructions, and compare estimated costs before sending the
 image. The tool starts with Venice Uncensored 1.2 and supports both desktop
-and command-line use. The desktop app remembers image and text export
+and command-line use. The desktop app remembers image and HTML export
 directories across sessions, preselects the current image in the file picker,
 and lets you save and reuse named custom prompts. An optional project archives
 successfully described images under numbered project filenames starting at
@@ -252,14 +261,15 @@ named folder in the selected parent directory. The desktop app remembers the
 vision model and completion token limit. Save the project's current instructions
 and generation settings, or copy the project with **Save Project As…**.
 An open project also enables drag and drop onto the image preview.
-Each successful description is automatically saved as a numbered TXT file. Revisit images,
+Each successful project description is automatically saved as a numbered HTML file. Revisit images,
 instructions, and results in **Project History**.
 The Settings menu provides a persistent description font and size preference.
-On **Describe**, **Highlight words** converts the response from Markdown to
-plain text and displays an HTML report with styled matches. The **Word frequency
-table** checkbox controls whether the app counts and displays matches.
-The app includes the converter, colorizer and sample dictionary. Choose a
-custom JSON dictionary through **Settings → Highlight Dictionary…**.
+The app requests Markdown and displays it as colorized HTML in **Describe**
+and **Project History**. Clear **Highlight words** in **Describe** to inspect
+the Markdown. **Word frequency table** controls counts in previews and exports.
+The **Dictionary** menu in Image to Text, Image Browser and Text Colorizer manages a shared
+per-user library. Import JSON files or create dictionaries in the editor.
+The active selection uses a UUID so renaming a dictionary preserves its identity.
 The preview runs locally and the project stores the original response.
 
 The **Directory Catalog** tab loads the folder's SQLite catalog before scanning
@@ -401,4 +411,6 @@ project.
 [Image Editor manual](venice-ai-image-edit-user-manual.md) ·
 [Image to Text manual](venice-ai-image-to-text-user-manual.md) ·
 [Image Browser manual](venice-ai-image-browser-user-manual.md) ·
-[Character Editor manual](venice-ai-character-editor-user-manual.md)
+[Text Colorizer manual](venice-ai-colorizer-user-manual.md) ·
+[Character Editor manual](venice-ai-character-editor-user-manual.md) ·
+[Character system programmer’s guide](character-system-programmers-guide.md)

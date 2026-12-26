@@ -1,0 +1,357 @@
+"""Desktop queue for converting local documents to dictionary-highlighted HTML."""
+
+from collections import deque
+from pathlib import Path
+
+from PySide6.QtCore import QLockFile, QSettings, QThread, Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QKeySequence
+from PySide6.QtWidgets import (
+    QCheckBox, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMainWindow,
+    QMessageBox, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QToolButton,
+    QVBoxLayout, QWidget,
+)
+
+from modules.colorizer_project import ColorizerProject
+from modules.dictionary_menu import DictionaryMenu
+from modules.document_queue import stored_path
+from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_theme import add_theme_menu
+from modules.qt_window import fit_window_to_available_screen
+
+
+class ColorizerWorker(QThread):
+    """Render one document off the GUI thread, leaving queue updates to the window."""
+
+    def __init__(self, job, groups, frequencies, parent):
+        super().__init__(parent)
+        self.job = job
+        self.groups = groups
+        self.frequencies = frequencies
+        self.error = ""
+
+    def run(self):
+        """Render the report or retain the error for the failed queue row."""
+        try:
+            self.job.render(self.groups, include_frequencies=self.frequencies)
+        except Exception as exc:
+            self.error = str(exc) or type(exc).__name__
+
+
+class ColorizerWindow(QMainWindow):
+    """Create, resume and process a Text Colorizer project."""
+
+    def __init__(self):
+        super().__init__()
+        self.settings = QSettings("VeniceAI", "TextColorizer")
+        self.project = None
+        self.project_path = None
+        self._lock = None
+        self._worker = None
+        self._pending = deque()
+        self._groups = None
+        self._dirty = False
+        self.setWindowTitle("Venice AI Text Colorizer")
+        self.resize(960, 580)
+        menu = self.menuBar().addMenu("&File")
+        self.new_action = menu.addAction("&New Project…", self.new_project, QKeySequence.New)
+        self.open_action = menu.addAction("&Open Project…", self.open_project, QKeySequence.Open)
+        self.save_action = menu.addAction("&Save Project", self.save_project, QKeySequence.Save)
+        add_quit_action(self, menu)
+        add_theme_menu(self, self.settings)
+        self.dictionary_menu = DictionaryMenu(self, project_selection=True)
+        add_full_screen_menu(self)
+        add_about_menu(self, "Venice AI Text Colorizer",
+                       "Highlight words and expressions in local documents and export HTML reports.")
+        self._build_layout()
+        self.dictionary_menu.changed.connect(self._dictionary_changed)
+        self._dictionary_changed()
+        self.statusBar().showMessage("Create or open a project to add documents.")
+        fit_window_to_available_screen(self)
+
+    def _build_layout(self):
+        container = QWidget()
+        self.setCentralWidget(container)
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(16, 14, 16, 12)
+        layout.setSpacing(12)
+        self.project_label = QLabel("No project open")
+        self.project_label.setTextFormat(Qt.PlainText)
+        layout.addWidget(self.project_label)
+        options = QHBoxLayout()
+        self.add_button = QPushButton("Add Files…", clicked=self.choose_files)
+        self.directory_button = QPushButton("Add Directory…", clicked=self.choose_directory)
+        options.addWidget(self.add_button)
+        options.addWidget(self.directory_button)
+        options.addStretch()
+        options.addWidget(QLabel("Dictionary"))
+        self.dictionary_button = QToolButton()
+        self.dictionary_button.setPopupMode(QToolButton.InstantPopup)
+        self.dictionary_button.setMenu(self.dictionary_menu.use_menu)
+        options.addWidget(self.dictionary_button)
+        self.frequencies = QCheckBox("Word frequency table")
+        self.frequencies.setChecked(True)
+        self.frequencies.toggled.connect(self._settings_changed)
+        options.addWidget(self.frequencies)
+        layout.addLayout(options)
+
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Source", "HTML output", "Status", "Details"])
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.ElideMiddle)
+        self.table.verticalHeader().hide()
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.Stretch)
+        self.table.setColumnWidth(1, 180)
+        self.table.setColumnWidth(2, 100)
+        self.table.itemSelectionChanged.connect(self._update_controls)
+        self.table.cellDoubleClicked.connect(self._open_report)
+        layout.addWidget(self.table)
+
+        actions = QHBoxLayout()
+        self.remove_button = QPushButton("Remove", clicked=self._remove)
+        self.requeue_button = QPushButton("Requeue", clicked=self._requeue)
+        self.report_button = QPushButton("Open HTML", clicked=self._open_report)
+        self.output_button = QPushButton("Open Output Directory", clicked=self._open_output)
+        for button in (self.remove_button, self.requeue_button, self.report_button, self.output_button):
+            actions.addWidget(button)
+        actions.addStretch()
+        self.progress = QProgressBar()
+        self.progress.hide()
+        actions.addWidget(self.progress)
+        self.stop_button = QPushButton("Stop", clicked=self._stop)
+        self.start_button = QPushButton("Convert Queue", clicked=self.start_conversion)
+        actions.addWidget(self.stop_button)
+        actions.addWidget(self.start_button)
+        layout.addLayout(actions)
+
+    def _project_directory(self):
+        return self.settings.value("paths/projects", str(Path.home()), str)
+
+    def new_project(self):
+        """Create a project in a named folder and select the shared default dictionary."""
+        parent = QFileDialog.getExistingDirectory(self, "Choose Project Parent Directory",
+                                                  self._project_directory())
+        if not parent:
+            return
+        name, accepted = QInputDialog.getText(self, "New Project", "Project name")
+        if not accepted or (self._dirty and not self.save_project()):
+            return
+        try:
+            project, path = ColorizerProject.create(parent, name)
+            self._activate(project, path, new=True)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "New Project", str(exc))
+
+    def open_project(self):
+        """Open a saved queue without running it."""
+        filename, _ = QFileDialog.getOpenFileName(
+            self, "Open Text Colorizer Project", self._project_directory(),
+            "Text Colorizer projects (*.venice-colorizer-project.json);;JSON files (*.json)")
+        if not filename or (self._dirty and not self.save_project()):
+            return
+        try:
+            path = Path(filename).resolve(strict=True)
+            if path != self.project_path:
+                self._activate(ColorizerProject.load(path), path)
+        except (OSError, ValueError, RuntimeError) as exc:
+            QMessageBox.critical(self, "Open Project", str(exc))
+
+    def _activate(self, project, path, *, new=False):
+        lock = QLockFile(str(path) + ".lock")
+        lock.setStaleLockTime(0)
+        if not lock.tryLock(0):
+            raise OSError("This project is already open or its folder is read-only.")
+        if self._lock:
+            self._lock.unlock()
+        self._lock = lock
+        self.project = project
+        self.project_path = path
+        self.settings.setValue("paths/projects", str(path.parent.parent))
+        self.project_label.setText(f"{path.parent.name}    •    {project.output_dir}")
+        self._groups = None
+        self.frequencies.blockSignals(True)
+        self.frequencies.setChecked(project.include_frequencies)
+        self.frequencies.blockSignals(False)
+        self.dictionary_menu.set_project_dictionary(None if new else project.dictionary_uuid)
+
+    def save_project(self):
+        """Save the current queue, retaining unsaved changes in memory on failure."""
+        self._dirty = True
+        try:
+            self.project.save(self.project_path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Save Project", str(exc))
+            return False
+        self._dirty = False
+        return True
+
+    def _dictionary_changed(self):
+        entry = self.dictionary_menu.active
+        self.dictionary_button.setText(entry.name if entry else "Choose dictionary…")
+        self._settings_changed()
+
+    def _settings_changed(self):
+        entry = self.dictionary_menu.active
+        if self.project and not self._worker:
+            if entry:
+                groups = self.dictionary_menu.groups
+                rules_changed = self._groups is not None and groups != self._groups
+                self._groups = groups
+                self.project.configure(entry.uuid, self.frequencies.isChecked(), rules_changed=rules_changed)
+            self._populate()
+            self.save_project()
+        self._update_controls()
+
+    def choose_files(self):
+        """Append individually selected text, Markdown and HTML files."""
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Add Files", str(self.project_path.parent),
+            "Documents (*.md *.txt *.html *.htm);;All files (*)")
+        if paths:
+            self._add(self.project.add_files, paths)
+
+    def choose_directory(self):
+        """Append documents found recursively in the selected folder."""
+        directory = QFileDialog.getExistingDirectory(self, "Add Directory", str(self.project_path.parent))
+        if directory:
+            self._add(self.project.add_directory, directory)
+
+    def _add(self, add, paths):
+        try:
+            count = add(paths)
+        except (OSError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(self, "Add Documents", str(exc))
+            return
+        self._populate()
+        self.save_project()
+        self.statusBar().showMessage(f"Added {count} documents. {len(self.project.jobs)} in project.")
+
+    def _populate(self):
+        self.table.setRowCount(len(self.project.jobs))
+        for row in range(len(self.project.jobs)):
+            self._update_row(row)
+        self._update_controls()
+
+    def _update_row(self, row):
+        job = self.project.jobs[row]
+        status = job.status.capitalize()
+        if not job.source.is_file() and job.status != "done":
+            status = "Missing file"
+        source = stored_path(job.source, self.project_path.parent)
+        for column, text in enumerate((source, job.output.name, status, job.error)):
+            item = QTableWidgetItem(text)
+            item.setToolTip((str(job.source), str(job.output), status, job.error)[column])
+            self.table.setItem(row, column, item)
+
+    def _selected_rows(self):
+        return [index.row() for index in self.table.selectionModel().selectedRows()]
+
+    def _update_controls(self):
+        idle = self._worker is None
+        ready = idle and self.project is not None
+        selected = self._selected_rows()
+        self.new_action.setEnabled(idle)
+        self.open_action.setEnabled(idle)
+        self.save_action.setEnabled(ready)
+        self.dictionary_menu.setEnabled(idle)
+        self.dictionary_button.setEnabled(ready)
+        self.frequencies.setEnabled(ready)
+        self.add_button.setEnabled(ready)
+        self.directory_button.setEnabled(ready)
+        self.remove_button.setEnabled(ready and bool(selected))
+        self.requeue_button.setEnabled(ready and bool(selected))
+        self.report_button.setEnabled(len(selected) == 1 and self.project.jobs[selected[0]].output.is_file())
+        self.output_button.setEnabled(self.project is not None)
+        self.start_button.setEnabled(ready and self.dictionary_menu.active is not None
+                                     and any(job.status != "done" for job in self.project.jobs))
+        self.stop_button.setEnabled(not idle and bool(self._pending))
+
+    def _remove(self):
+        for row in sorted(self._selected_rows(), reverse=True):
+            del self.project.jobs[row]
+            self.table.removeRow(row)
+        self.save_project()
+        self._update_controls()
+
+    def _requeue(self):
+        for row in self._selected_rows():
+            self.project.jobs[row].requeue()
+            self._update_row(row)
+        self.save_project()
+        self._update_controls()
+
+    def _open_report(self):
+        rows = self._selected_rows()
+        if len(rows) == 1:
+            path = self.project.jobs[rows[0]].output
+            if path.is_file():
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def _open_output(self):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.project.output_dir)))
+
+    def start_conversion(self):
+        """Process queued and failed rows in order with a fixed dictionary for this run."""
+        if not self.start_button.isEnabled() or not self.save_project():
+            return
+        self._pending = deque(row for row, job in enumerate(self.project.jobs) if job.status != "done")
+        self.progress.setRange(0, len(self._pending))
+        self.progress.setValue(0)
+        self.progress.show()
+        self._start_next()
+
+    def _start_next(self):
+        self._row = self._pending.popleft()
+        job = self.project.jobs[self._row]
+        job.status = "running"
+        job.error = ""
+        self._worker = ColorizerWorker(job, self._groups, self.project.include_frequencies, self)
+        self._worker.finished.connect(self._finished)
+        self._update_row(self._row)
+        self._update_controls()
+        self.statusBar().showMessage(f"Converting {job.source.name}")
+        self._worker.start()
+
+    def _stop(self):
+        self._pending.clear()
+        self.stop_button.setEnabled(False)
+        self.statusBar().showMessage("Stopping after the current document.")
+
+    def _finished(self):
+        job = self._worker.job
+        job.error = self._worker.error
+        job.status = "failed" if job.error else "done"
+        self._worker.deleteLater()
+        self._update_row(self._row)
+        self.progress.setValue(self.progress.value() + 1)
+        if self.save_project() and self._pending:
+            self._start_next()
+            return
+        self._pending.clear()
+        self._worker = None
+        self.progress.hide()
+        if self._groups != self.dictionary_menu.groups:
+            self._settings_changed()
+        self._update_controls()
+        done = sum(job.status == "done" for job in self.project.jobs)
+        failed = sum(job.status == "failed" for job in self.project.jobs)
+        queued = len(self.project.jobs) - done - failed
+        self.statusBar().showMessage(f"{done} completed, {failed} failed, {queued} queued.")
+
+    def closeEvent(self, event):
+        """Keep the window open while a report is being written or a save needs retrying."""
+        if self._worker:
+            self._stop()
+            event.ignore()
+            return
+        if self._dirty and not self.save_project():
+            event.ignore()
+            return
+        if self._lock:
+            self._lock.unlock()
+            self._lock = None
+        super().closeEvent(event)

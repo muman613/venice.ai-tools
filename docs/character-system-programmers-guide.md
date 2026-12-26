@@ -1,0 +1,194 @@
+# Character system programmer’s guide
+
+The Character Editor, Video Project Builder and Music Slideshow share the
+character library code in [modules/video_project.py](../modules/video_project.py).
+A character can be a reusable identity for the current user or a cast member
+owned by one project. Both libraries can contain a character named Mara.
+
+| Decision | Global Mara | Project Mara |
+| --- | --- | --- |
+| Where to save | `CHARACTERS_PATH` | `paths.character_library` |
+| Runtime `Character.scope` | `"global"` | `"project"` |
+| Display label | Mara | Mara (Project) |
+| Key in `Scene.character_names` or `Slide.character_names` | `"Mara"` | `"project:Mara"` |
+
+**The library path controls storage.** The `scope` field controls the display
+label and selection key in memory. Set both when creating a project character.
+Passing only `scope="project"` to `update_character()` still writes to the
+default global library.
+
+## How the editor chooses a library
+
+The [Character Editor](../modules/character_editor_gui.py) starts in
+**Global Library** when launched without a project. Passing a project JSON
+file at startup or choosing **Open Project…** selects the project library,
+shown as `Project: <folder name>`.
+The user can switch libraries before choosing **New Character**.
+
+1. `CharacterEditorWindow._new_character()` starts a draft with the selected
+   scope. The name is required at save time. The description, generation
+   prompt and three reference views are optional.
+2. **Save Character** calls `update_character(self.original, self._draft(), self.library_path)`.
+   For a new draft, `self.original` is `None`. The `library_path` property
+   chooses the destination from the active library.
+3. The editor reloads that library and selects the saved name. To refresh
+   the cast in an open video project, choose **Reload** on **Scenes & Characters**.
+   In a slideshow, choose **Reload Character Library** on **Slides**.
+
+The [Video Project Builder](../venice-ai-video-project.py) also has a
+`CharacterDialog` for creating characters directly. Its **Library** selector
+defaults to **Global** and offers **Project** when a project file is open.
+Editing an existing character fixes the selector to its current library.
+
+## Finding the project library
+
+Use `character_project_paths(project_file)` from
+[modules/character_editor.py](../modules/character_editor.py) when starting
+with a project document. It returns a
+[`ProjectPaths`](../modules/music_video.py) instance.
+
+- A video project uses its `output_directory` as the root. Relative paths
+  start at the JSON file’s parent. An empty or absent value uses that parent.
+- Slideshow (`venice-slideshow`) and Suno music (`suno-music`) projects use
+  the JSON file’s parent.
+
+Each library stores a JSON array alongside its own reference images.
+
+| Library | Definitions | Reference images |
+| --- | --- | --- |
+| Global | `~/.local/share/venice-ai-video/characters.json` | `~/.local/share/venice-ai-video/images/` |
+| Project | `<root>/characters/characters.json` | `<root>/characters/images/` |
+
+The first save creates the library file. A missing library loads as an empty
+list. Moving a project with its `characters/` directory preserves local
+references. For video projects, check that `output_directory` points to the
+new root. Global selections still require the corresponding entries in the
+destination user’s global library.
+
+## Create and select both versions in Python
+
+Run this example from the repository root in the application’s Python
+environment. It uses temporary directories for both libraries and makes
+no service requests. In an application, use `CHARACTERS_PATH` for the global
+file and `character_project_paths(project_file)` for the project paths.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from modules.music_video import ProjectPaths
+from modules.video_project import (
+    Character, Scene, build_scene_prompt, load_characters,
+    load_project_characters, update_character,
+)
+
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    global_file = root / "shared" / "characters.json"
+    paths = ProjectPaths(root / "expedition")
+
+    shared = update_character(None, Character("Mara", "Yellow coat"), global_file)
+    local = update_character(
+        None, Character("Mara", "Red expedition coat", scope="project"),
+        paths.character_library,
+    )
+
+    cast = load_project_characters(
+        paths, global_characters=load_characters(global_file),
+    )
+    scene = Scene(1, 10, "Mara crosses the bridge.", [local.selection_key])
+    prompt = build_scene_prompt("", scene, cast, model_id="example")
+
+    assert shared.selection_key == "Mara"
+    assert scene.character_names == ["project:Mara"]
+    assert "Red expedition coat" in prompt
+    assert "Yellow coat" not in prompt
+```
+
+In production, `load_project_characters(paths)` reads the default global
+library first, then appends the current project’s records with
+`scope="project"`. Use the optional `global_characters` argument to supply
+an already loaded list or isolate a test.
+
+## What gets saved
+
+Both libraries use the same record format. A project character with a
+single front view might look like this in `characters.json`.
+
+```json
+[
+  {
+    "name": "Mara",
+    "description": "Red expedition coat",
+    "image_path": "images/mara-front.png",
+    "generation_prompt": "Watercolor illustration",
+    "side_image_path": "",
+    "back_image_path": ""
+  }
+]
+```
+
+The JSON omits `scope`. `Character.from_dict()` accepts
+older records with just one reference and defaults missing fields to empty
+strings. `load_characters(path)` resolves image paths to absolute paths and
+returns records with the default global scope, even for a project file.
+Use `load_project_characters()` when building a scene or slide selection.
+
+On save, the library copies available external images into its `images/`
+directory. It reuses identical files with the same name and adds a numeric
+suffix for different files with a conflicting name. Loading can also import
+legacy external images and rewrite the JSON. Missing image paths are retained
+for repair in the editor.
+
+## Editing, copying and deleting
+
+Use `update_character(original, updated, path)` for one record at a time.
+Keep the original snapshot intact and use `dataclasses.replace()` to make
+an edited copy. Pass `None` as `updated` to delete. The function locks the
+library, checks the original against the latest record and atomically
+replaces the JSON. A stale snapshot raises `RuntimeError`. Reload the
+library before retrying. Deleting a record leaves its image files on disk.
+
+Names must be nonempty and unique within a library, ignoring case.
+Selection keys match exactly. Reserve the `project:` prefix for local keys.
+A global character literally named `project:Mara` would collide with the
+local Mara and cause `load_project_characters()` to raise `ValueError`.
+
+**Copy to Other Library** opens a new draft from the selected saved record.
+Saving creates an independent entry in the destination library. Existing
+scenes and slides continue to use their original keys. To use the copy,
+select it in the project.
+
+A rename changes the selection key. The Video Project Builder updates
+matching keys in its current scenes when it renames or deletes a character
+directly. The standalone editor updates the library alone. After a rename
+or deletion there, reload affected projects and repair selections marked
+**(missing)**. The video builder checks for missing keys before generation,
+and `slide_inputs()` raises `ValueError` for an unresolved key. The lower-level
+`build_scene_prompt()` skips unknown keys, so validate selections before
+calling it directly.
+
+## How generation uses a character
+
+The Character Editor uses the name, description and `generation_prompt`
+to design reference views. Scene and slide prompts use the selected
+character’s name and description. For reference-based requests,
+`Character.reference_image()` returns one path per character.
+
+- With no views, it returns `None`. The description can still guide generation.
+- With one view, it returns the original image path.
+- With multiple views, it builds a JPEG sheet in front, side, back order,
+  omitting absent views. The cache under `images/.reference-sheets/` uses
+  the view names and image contents, so changing a source produces a new sheet.
+- A configured file that is missing raises `FileNotFoundError`.
+
+The video builder adds image tags when the request uses references.
+[`slide_inputs()`](../modules/slideshow_project.py) uses available references
+in automatic mode, requires one in reference mode and uses only text in
+text mode. The standalone [Image Generator](../venice-ai-image.py) uses
+the global library for **Add Character…**.
+
+For the desktop workflow, see the [Character Editor user manual](venice-ai-character-editor-user-manual.md).
+For API signatures, see the [Programming User Manual](Programming%20User%20Manual.md).
+The [offline character tests](../tests/test_character_editor.py) cover
+same-name selection, project relocation, reference sheets and concurrent edits.

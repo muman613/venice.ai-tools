@@ -29,10 +29,25 @@ def css_bool(value):
 
 
 def load_config(config_file):
-    """Load, validate, compile, and length-sort a JSON group/pattern configuration."""
+    """Load a UTF-8 dictionary and compile its highlighting rules."""
     with open(config_file, "r", encoding="utf-8") as f:
-        config = json.load(f)
+        return compile_config(json.load(f))
 
+
+def pattern_expression(pattern):
+    """Return a regex string, escaping the value of a legacy whole-word pattern."""
+    if isinstance(pattern, str):
+        return pattern
+    if isinstance(pattern, dict) and isinstance(pattern.get("value"), str):
+        value = pattern["value"]
+        if pattern.get("type") == "word" and value:
+            return rf"\b{re.escape(value)}\b"
+        return value
+    raise ValueError("Expected a regex string or a pattern object with a text value.")
+
+
+def compile_config(config):
+    """Validate, compile and length-sort the groups in an in-memory dictionary."""
     groups = config.get("groups") if isinstance(config, dict) else None
     if not isinstance(groups, list) or not groups:
         raise ValueError("Config must contain a non-empty 'groups' list.")
@@ -61,14 +76,7 @@ def load_config(config_file):
 
         compiled_patterns = []
         for pattern_index, pattern in enumerate(patterns):
-            if isinstance(pattern, str):
-                value = pattern
-            elif isinstance(pattern, dict):
-                value = pattern.get("value")
-                if pattern.get("type") == "word" and isinstance(value, str):
-                    value = rf"\b{re.escape(value)}\b"
-            else:
-                raise ValueError(f"Pattern {pattern_index + 1} in group '{name}' must be a regex string.")
+            value = pattern_expression(pattern)
             if not isinstance(value, str) or not value:
                 raise ValueError(f"Pattern {pattern_index + 1} in group '{name}' must have a value.")
 
@@ -241,6 +249,14 @@ def colorize_markdown(markdown_text, groups, font_family=None, font_size=None, *
     document = markdown_to_html(markdown_text, title="")
     text = extract_text_from_html(document)
     return colorize_text("", text, groups, font_family, font_size, include_frequencies=include_frequencies)
+
+
+def story_html(markdown_text, *, groups=None, include_frequencies=True, font_family=None, font_size=None):
+    """Render a standalone story using the selected groups or the bundled dictionary."""
+    if groups is None:
+        groups = load_config(DEFAULT_DICTIONARY)
+    return colorize_markdown(markdown_text, groups, font_family, font_size,
+                             include_frequencies=include_frequencies)["html"]
 
 
 def colorize_text(title, text, groups, font_family=None, font_size=None, *, include_frequencies=True):

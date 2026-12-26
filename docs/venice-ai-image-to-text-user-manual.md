@@ -13,7 +13,7 @@ checkout, activate the shared Python environment and run
 
 Use **File → New Project…**, **Open Project…**, **Save Project**,
 **Save Project As…**, **Close Project**,
-**Open Image…**, **Scan Directory…**, **Save Text…**, **Save Prompt…**, or **Quit**. Use
+**Open Image…**, **Scan Directory…**, **Save HTML…**, **Save Prompt…**, or **Quit**. Use
 **Help → About Venice AI Image to Text…** for the application information.
 Use **View → Toggle Full Screen** (`F11`) to enter or leave full-screen mode.
 Use **Settings → Description Font…** to adjust the description display.
@@ -36,7 +36,8 @@ desktop app's masked field.
    vision model and token limit across restarts.
 5. Select **Describe Image** to send the image and instructions to Venice.
    A project saves each result automatically. In standalone mode, use
-   **Copy Text** or **Save Text…** to keep the result.
+   **Copy Text** to copy the original Markdown or **Save HTML…** to export a
+   standalone colorized story you can open in a web browser.
 
 ![Describe showing color and layout highlighted in the Cedar Lake description with a frequency table](../images/image-to-text.png)
 
@@ -44,23 +45,65 @@ desktop app's masked field.
 
 ### Highlight words in a story
 
-Check **Highlight words** beside **Description** before or after generating
-a story. The app reads the response as Markdown and highlights matches in the
-visible text. **Word frequency table** starts checked and shows counts below the
-story. Uncheck it to skip counting and keep the highlights. Uncheck **Highlight
-words** to see the original response. This preview runs locally
-and starts off each time you launch the app. **Copy Text**, **Save Text**
-and project archives use the original response, including any Markdown.
+The app asks Venice to format each reply as Markdown, including when you use
+a saved prompt. It converts the reply locally to colorized HTML and displays it
+in **Describe**. Clear **Highlight words** to inspect the original Markdown.
+The app still saves colorized HTML when you view the source.
 
-The [sample dictionary](../modules/sample-patterns.json) highlights terms
-such as *color* and *layout*. To use a dictionary from text-analysis-tool,
-choose **Settings → Highlight Dictionary…** and open its word-pattern JSON
-file. The app remembers the path and updates an active preview immediately.
-Hover over **Highlight words** to see the path. Toggle the checkbox off and
-back on to reload an edited file. Use **Settings → Use Sample Dictionary**
-to return to the bundled file.
+**Word frequency table** starts checked and adds counts below the story.
+Clear it to skip counting and omit the table from new HTML files. **Copy Text**
+copies the original Markdown. The project manifest also keeps this source.
 
-To create a dictionary, save a UTF-8 JSON file with a nonempty `groups` list.
+### Manage dictionaries
+
+Image to Text and Image Browser share a per-user dictionary library and an
+active selection. [Text Colorizer](venice-ai-colorizer-user-manual.md) uses
+the same library and stores a selection for each project.
+The [sample dictionary](../modules/sample-patterns.json)
+highlights terms such as *color* and *layout*. Hover over **Highlight words**
+to see the selected name.
+
+![Dictionary menu with creation, import, editing, deletion and selection actions](../images/image-to-text-dictionary-menu.png)
+
+- **New Dictionary…** starts with an empty group. Enter a unique short name,
+  add an optional comment and define the group's patterns.
+- **Import Dictionary…** opens a UTF-8 JSON file in the editor. Review the
+  name, comment and rules before saving a managed copy. The original file
+  can then be moved or removed.
+- **Edit Dictionary…** lets you change the name, comment or rules. A rename
+  keeps the dictionary's UUID and file path.
+- **Use Dictionary** selects a dictionary and refreshes open previews.
+  Creating or importing a dictionary also selects it.
+- **Delete Dictionary…** asks for confirmation before removing a managed copy.
+  Deleting the active dictionary selects **Sample**. The bundled sample is
+  available for selection only.
+
+#### Edit groups and patterns
+
+![Dictionary editor showing group styles and two matches for the selected lake pattern](../images/image-to-text-dictionary-editor.png)
+
+1. Select a group or choose **Add Group**. The **Name** identifies the group
+   and the **Label** appears in the frequency table. Use **Pick** to choose
+   text and background colors. **Preview** shows how the style looks with
+   **Bold**, **Italic** and **Underline**.
+2. Choose **Add Pattern** and enter a regular expression in the table. For
+   example, `\blake\b` matches “lake” and “Lake” as whole words. Select one or
+   more rows and choose **Delete Pattern** to remove them.
+3. Select a row and type or paste sample text under **Regex Test**. The preview
+   highlights matches as you type. **Test Selected Regex** runs the check
+   again. Hover over the match count to see the matched text and offsets.
+4. Choose **Validate** to check group names, empty patterns, regex syntax and
+   duplicate patterns. **Save** validates and applies the draft. **Cancel**
+   discards the edits, including any group deletions.
+
+The library lives in `~/.local/share/venice-ai-tools/dictionaries/` or under
+`$XDG_DATA_HOME/venice-ai-tools/dictionaries/` when that variable is an
+absolute path. The `manifest.json` file records the active UUID and each
+dictionary's name, UUID, path and comment. On first use, the app imports
+the previous custom dictionary if its file is available. Changes apply to
+new exports. Previously saved HTML files retain their original styling.
+
+Imported JSON must contain a nonempty `groups` list.
 Each group needs a name and one or more patterns. A word object matches a
 whole word, and a string is a regular expression. Matching ignores case
 and gives longer matches priority when they overlap. This example highlights
@@ -80,8 +123,8 @@ and gives longer matches priority when they overlap. This example highlights
 
 Styles can include named or hex colors and the Boolean flags `bold`,
 `italic` and `underline`. If a file fails validation, the app reports the
-problem and retains the previous selection. If the selected file is missing
-when you enable highlighting, choose another file or restore the sample.
+problem and retains the previous selection. Correct the source file before
+importing it again.
 
 ### Work with a project
 
@@ -108,8 +151,8 @@ when you enable highlighting, choose another file or restore the sample.
    Failed requests leave the source in place. If a source changes while a request
    is running, the app archives the described snapshot and keeps the changed file.
 3. After each successful description, the app automatically saves a numbered
-   story such as `Cedar Lake-001.txt` in the project's `descriptions/` directory.
-   Each new description gets its own number. **Save Text** can save a copy again
+   story such as `Cedar Lake-001.html` in the project's `descriptions/` directory.
+   Each new description gets its own number. **Save HTML** can save a copy again
    or restore a missing file. It reuses the existing file when the contents match.
 4. Continue opening images from your source directory. The app moves and names
    each described image in the same project. Describing an archived image again
@@ -118,30 +161,31 @@ when you enable highlighting, choose another file or restore the sample.
 Choose **Project History** to select a previously archived image, preview it,
 and select any of its descriptions. The browser shows the model, the result,
 its numbered story name, and the original instructions when available.
-Use **Copy Text**, **Save Text**, or **Open in Describe** to work with that
+Use **Copy Text**, **Save HTML**, or **Open in Describe** to work with that
 image again. The project manifest also stores the full description text.
 
 ![Project History displaying a numbered image and its generated stories](../images/image-to-text-project-history.png)
 
 Use **File → Save Project** (`Ctrl+S`) to save the current vision model,
 token limit, and instructions in the project manifest. Successful descriptions
-also update these settings automatically. **Save Text** (`Ctrl+Alt+S` while
-a project is open) exports the selected description as a numbered TXT file.
+also update these settings automatically. **Save HTML** (`Ctrl+Alt+S` while
+a project is open) exports the selected description as a numbered HTML file.
 
 Choose **File → Save Project As…** (`Ctrl+Shift+S`), select the destination
 parent directory, and enter a name for the copy. The app creates an independent
 project directory containing the recorded history, images, and exported stories,
 renames copied files using the new project name, and switches to the copy.
 
-![File menu showing Save Project, Save Project As and Save Text](../images/image-to-text-project-menu.png)
+![File menu showing Save Project, Save Project As and Save HTML](../images/image-to-text-project-menu.png)
 
 Use **Open Project…** to reopen its directory and continue working. Missing
-description text files from older projects are restored automatically from the
-saved history. **Save Project** also restores missing text files. The saved
+story files are restored as HTML from the saved history. **Save Project** also
+restores missing files. Existing TXT stories from older projects stay in place.
+Use **Save HTML** to create an HTML version from the manifest. The saved
 vision model, token limit, and instructions are restored when available. The whole
 project directory is portable and contains the manifest, archived images, and
 exported stories. Use **Close Project** to return to the standalone workflow.
-If project archiving fails after a successful description, **Save Project** or **Save Text** retries
+If project archiving fails after a successful description, **Save Project** or **Save HTML** retries
 the local archive using the current result without making another Venice request.
 
 ### Save custom prompts
@@ -177,13 +221,13 @@ restarting the app, the picker opens in the remembered source directory.
 
 ![Open Image dialog with the loaded cedar-lake-poster.png selected](../images/image-to-text-open-dialog.png)
 
-Outside a project, **Save Text…** initially suggests a `.txt` file beside the source image. After
+Outside a project, **Save HTML…** initially suggests an `.html` file beside the source image. After
 you save a description, subsequent saves suggest the current image's name in
 the last successful export directory, even after restarting the app. You can
 choose a different directory whenever you save. Canceling or encountering a
 file error keeps your previous directory preference.
 
-![Save Description dialog returning to the descriptions directory and suggesting forest-trail.txt](../images/image-to-text-save-dialog.png)
+![Save Description dialog returning to the descriptions directory and suggesting forest-trail.html](../images/image-to-text-save-dialog.png)
 
 ### Cost and billing
 
@@ -213,7 +257,7 @@ the estimate is unavailable. Requests can still run with the selected model.
    instructions** to request a filename convention or a description style. For
    example, enter “Start filenames with `museum-` and describe the image in two
    sentences.” The app appends this text to the built-in prompt, which requests
-   a JSON filename and description. Leave the field blank to use the built-in
+   a JSON object with a filename and a Markdown description. Leave the field blank to use the built-in
    instructions alone. Check the images to include and click **Generate Suggestions**.
    The app sends a separate Venice request for each included unfinished image
    using the instructions in effect when you start the batch. The queue displays the
@@ -274,7 +318,7 @@ the estimate is unavailable. Requests can still run with the selected model.
    image from an earlier scan.
 
    The app checks the image fingerprint, copies the image into `images/`,
-   writes the approved description as a numbered TXT file in `descriptions/`,
+   writes the approved description as a numbered HTML file in `descriptions/`,
    and saves the project manifest. It then switches to **Describe** and shows
    the project copy and description. The original stays in the catalog folder.
    Use **Highlight words** to review the copied description and its word counts.
@@ -315,10 +359,10 @@ venice-ai-image-to-text --list-models
 venice-ai-image-to-text ./reference.png --model venice-uncensored-1-2 \
     --prompt "Write concise alt text." --max-tokens 1024 --estimate-only
 venice-ai-image-to-text ./reference.png --model venice-uncensored-1-2 \
-    --prompt "Write concise alt text." --max-tokens 1024 > description.txt
+    --prompt "Write concise alt text." --max-tokens 1024 > description.md
 ```
 
 Use the same model, prompt, and token limit on both commands to estimate a
 particular request. During generation, the CLI sends the estimate, charges
 reported by Venice, and any warnings to standard error. Standard output
-contains the description, so it can be piped or redirected.
+contains the original Markdown, so it can be piped or redirected.

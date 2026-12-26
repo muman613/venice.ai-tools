@@ -1,0 +1,141 @@
+"""Manage a resumable queue of local documents and render colorized HTML reports."""
+
+from dataclasses import dataclass, field
+import json
+from pathlib import Path
+from uuid import UUID
+
+from PySide6.QtCore import QIODevice, QSaveFile
+
+from modules.colorizer import colorize_text
+from modules.dictionary_library import SAMPLE_UUID
+from modules.document_queue import (
+    SOURCE_SUFFIXES, add_documents, create_project, read_path, scan_directory, stored_path,
+)
+from modules.html_text_extractor import extract_text, extract_text_from_html
+from modules.markdown_converter import markdown_to_html
+
+
+PROJECT_FILE = "project.venice-colorizer-project.json"
+
+
+def _write(path, text):
+    file = QSaveFile(str(path))
+    data = text.encode("utf-8")
+    if not file.open(QIODevice.WriteOnly) or file.write(data) != len(data) or not file.commit():
+        raise OSError(file.errorString())
+
+
+@dataclass
+class ColorizerJob:
+    """A source document, its assigned HTML file and the latest conversion state."""
+
+    source: Path
+    output: Path
+    status: str = "queued"
+    error: str = ""
+
+    def requeue(self):
+        """Schedule a fresh conversion using the same output name."""
+        self.status = "queued"
+        self.error = ""
+
+    def render(self, groups, *, include_frequencies=True):
+        """Extract readable text and atomically publish a standalone HTML report."""
+        if self.source.suffix.lower() in {".html", ".htm"}:
+            text = extract_text(self.source, body_only=True)
+        else:
+            text = self.source.read_text(encoding="utf-8-sig")
+            if self.source.suffix.lower() == ".md":
+                text = extract_text_from_html(markdown_to_html(text), body_only=True)
+        report = colorize_text(self.source.name, text, groups, include_frequencies=include_frequencies)
+        if self.output.parent.is_symlink() or self.output.is_symlink():
+            raise ValueError("The output directory and file must be local to the project.")
+        self.output.parent.mkdir(exist_ok=True)
+        _write(self.output, report["html"])
+
+
+@dataclass
+class ColorizerProject:
+    """An ordered document queue with one dictionary and frequency setting per project."""
+
+    output_dir: Path
+    dictionary_uuid: str = SAMPLE_UUID
+    include_frequencies: bool = True
+    jobs: list[ColorizerJob] = field(default_factory=list)
+
+    @classmethod
+    def create(cls, parent, name):
+        """Create a named project with an output folder and return it and its manifest path."""
+        return create_project(cls, parent, name, "output", PROJECT_FILE)
+
+    def add_files(self, files):
+        """Append supported documents once, excluding the output folder, and return the count."""
+        return add_documents(self, files, ".html", ColorizerJob, exclude_output=True)
+
+    def add_directory(self, directory):
+        """Scan a directory recursively in path order and return the number of new documents."""
+        return self.add_files(scan_directory(directory, exclude=self.output_dir))
+
+    def configure(self, dictionary_uuid, include_frequencies, *, rules_changed=False):
+        """Queue all documents again when the dictionary, its rules or report settings change."""
+        if (rules_changed or dictionary_uuid != self.dictionary_uuid
+                or include_frequencies != self.include_frequencies):
+            self.dictionary_uuid = dictionary_uuid
+            self.include_frequencies = include_frequencies
+            for job in self.jobs:
+                job.requeue()
+
+    def save(self, filename):
+        """Atomically save the queue and options without copying the source documents."""
+        path = Path(filename).absolute()
+        data = {
+            "project_type": "venice-colorizer",
+            "version": 1,
+            "dictionary_uuid": self.dictionary_uuid,
+            "include_frequencies": self.include_frequencies,
+            "files": [
+                {"source": stored_path(job.source, path.parent), "output": job.output.name,
+                 "status": job.status, "error": job.error}
+                for job in self.jobs
+            ],
+        }
+        _write(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+    @classmethod
+    def load(cls, filename):
+        """Validate a project and restore interrupted jobs and missing results as queued."""
+        path = Path(filename).resolve(strict=True)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if (not isinstance(data, dict) or data.get("project_type") != "venice-colorizer"
+                or type(data.get("version")) is not int or data["version"] != 1
+                or not isinstance(data.get("files"), list)
+                or type(data.get("include_frequencies")) is not bool
+                or not isinstance(data.get("dictionary_uuid"), str)
+                or str(UUID(data["dictionary_uuid"])) != data["dictionary_uuid"]):
+            raise ValueError("Choose a version 1 Text Colorizer project.")
+        project = cls(path.parent / "output", data["dictionary_uuid"], data["include_frequencies"])
+        if project.output_dir.is_symlink():
+            raise ValueError("The output directory must be local to the project.")
+        sources = set()
+        outputs = set()
+        for index, row in enumerate(data["files"], 1):
+            if (not isinstance(row, dict) or row.get("status") not in ("queued", "running", "done", "failed")
+                    or not isinstance(row.get("error"), str) or not isinstance(row.get("output"), str)):
+                raise ValueError(f"Invalid queue entry {index}.")
+            source = read_path(row.get("source"), path.parent)
+            name = row["output"]
+            output = project.output_dir / name
+            if (source.suffix.lower() not in SOURCE_SUFFIXES or source in sources
+                    or source.resolve().is_relative_to(project.output_dir)
+                    or Path(name).name != name or not name.lower().endswith(".html")
+                    or "\\" in name or "\0" in name or name.casefold() in outputs
+                    or output.is_symlink()):
+                raise ValueError(f"Invalid or duplicate input or output for file {index}.")
+            sources.add(source)
+            outputs.add(name.casefold())
+            job = ColorizerJob(source, output, row["status"], row["error"])
+            if job.status == "running" or (job.status == "done" and not output.is_file()):
+                job.requeue()
+            project.jobs.append(job)
+        return project

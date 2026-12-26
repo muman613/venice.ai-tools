@@ -28,6 +28,7 @@ Programmer reference for the shared Python modules
 - [20. Production projects](#20-production-projects)
 - [21. Image to Text](#21-image-to-text)
 - [22. Venice credential storage](#22-venice-credential-storage)
+- [23. Text Colorizer](#23-text-colorizer)
 
 ## 1. Development environment
 
@@ -147,6 +148,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Suno Music Project | [suno-ai-music-project.py](../suno-ai-music-project.py) | `suno_mcp`, `suno_music_project`, `venice_songwriting`, `tts`, `qt_theme`. |
 | Audio Post-Processing | [venice-ai-audio-post-processing.py](../venice-ai-audio-post-processing.py) | `audio_post_processing`, `audio_timeline`, `audio_timeline_gui`, `audio_post_processing_gui`, `music_video`, `qt_theme`. |
 | Classic Video Generator | [venice-ai-video-classic.py](../venice-ai-video-classic.py) | Contains its fixed-length video workflow and worker in the script. |
+| Text Colorizer | [venice-ai-colorizer.py](../venice-ai-colorizer.py) | `colorizer_gui`, `colorizer_project`, `document_queue`, `dictionary_menu`, `colorizer` and `html_text_extractor`. |
 | Text to Speech | [venice-ai-tts.py](../venice-ai-tts.py) | `tts`, `tts_project` and `html_text_extractor`. |
 | Model Listing Helper | [list-models.py](../list-models.py) | Queries Venice models and prints metadata matching Wan 2.7. |
 | API Keyring | [venice-ai-keyring.py](../venice-ai-keyring.py) | `venice_credentials`, `venice_credentials_linux`, `venice_credentials_windows`, `venice_credentials_macos`, `keyring_gui`, `qt_credentials`. |
@@ -580,11 +582,13 @@ This module extracts readable text from HTML using Beautiful Soup. It is useful 
 | Signature | Behavior |
 | --- | --- |
 | `format_text(text, width=80, indent="    ")` | Joins lines within paragraphs and preserves blank-line paragraph breaks. The width and indent arguments are reserved for compatibility. |
-| `extract_text_from_html(html, source=None)` | Parses HTML text or a readable stream, preserving paragraph boundaries. Uses the optional source label in warnings. Returns a string. |
-| `extract_text(filename)` | Reads a file as UTF-8 with a Windows-1252 fallback and a warning when necessary. Returns extracted text. |
+| `extract_text_from_html(html, source=None, *, body_only=False)` | Parses HTML text or a readable stream, preserving paragraph boundaries. Uses the optional source label in warnings. Returns a string. |
+| `extract_text(filename, *, body_only=False)` | Reads a file as UTF-8 with a Windows-1252 fallback and a warning when necessary. Returns extracted text. |
 | `dump_text(filename)` | Prints the result of `extract_text()` to standard output. |
 
-The extraction uses the HTML parser's text content and performs general-purpose paragraph normalization.
+Both extractors normalize paragraphs. With `body_only=True`, they use the body
+when present, skip metadata, scripts, styles and templates, and add breaks
+between headings, list entries, table rows and other blocks.
 
 ### Example — extract paragraphs
 
@@ -779,6 +783,10 @@ Important constants are `APP_DATA_DIR` (under the user's local application data 
 
 ### Character library
 
+The [Character system programmer’s guide](character-system-programmers-guide.md)
+walks through library selection, project paths, copying and a runnable example
+with two characters of the same name.
+
 | Signature | Behavior |
 | --- | --- |
 | `load_characters(path=CHARACTERS_PATH)` | Reads character records and resolves their reference images to absolute paths. Imports available legacy external references into the library's image directory when needed. Returns a list of `Character` values, or an empty list for a missing library. |
@@ -836,10 +844,12 @@ from modules.video_project import Character, update_character, load_project_char
 
 paths = ProjectPaths(Path("/path/to/project"))
 character = update_character(
-    None, Character("Mara", "Red expedition coat", generation_prompt="Graphic novel style"),
+    None,
+    Character("Mara", "Red expedition coat", generation_prompt="Graphic novel style", scope="project"),
     paths.character_library,
 )
 cast = load_project_characters(paths)
+assert character.selection_key == "project:Mara"
 ```
 
 ### Media probing and scene planning
@@ -1549,7 +1559,7 @@ print(draft["style"])
 
 Source file [modules/qt_theme.py](../modules/qt_theme.py).
 
-`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 15 graphical applications use the shared palette.
+`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 17 graphical applications use the shared palette.
 
 After creating the File menu with `modules.qt_menus.add_quit_action`, call
 `add_theme_menu(window, settings, default="dark", on_change=None)` to insert
@@ -2123,7 +2133,7 @@ Qt. For a desktop interface, use
 `open_image(path, *, remember_source=True)` loads and previews the source, resets the previous
 description, and persists the directory in `QSettings("VeniceAI", "ImageToText")`
 under `paths/input` when `remember_source` is true. Invalid images raise an error without replacing the open
-image or its saved directory. Successful text exports persist `paths/output`
+image or its saved directory. Successful HTML exports persist `paths/output`
 in the same settings when working outside a project. Each value is an independent absolute directory path.
 The main preview accepts a single local PNG, JPEG, or WebP file from Qt drag and
 drop while a project is open and idle. The drop handler uses `open_image(path)`
@@ -2138,12 +2148,45 @@ as a `QFont.toString()` value. The GUI restores it to the main, history, and
 directory catalog description widgets and updates them through Settings → Description Font.
 
 The Describe tab keeps the source in `response` and displays the report in
-`highlighted_response` when `highlight_checkbox` is checked. The checkbox
-starts unchecked. The `frequency_checkbox` starts checked and is available
-while highlighting is active. It controls whether the report includes counts.
-The absolute path to a selected JSON dictionary is stored
-under `paths/highlight_dictionary`. Both installers include the default
-`modules/sample-patterns.json` beside the Python modules.
+`highlighted_response` when `highlight_checkbox` is checked.
+The `frequency_checkbox` controls counts in the preview,
+project history, and HTML exports. Both checkboxes start checked. The raw
+Markdown remains available through **Copy Text** and in the manifest.
+Both installers include `modules/sample-patterns.json` beside the Python
+modules. The two windows use `modules.dictionary_menu.DictionaryMenu(window, *, project_selection=False)`
+to select a shared dictionary. The menu exposes compiled `groups` and emits
+`changed` after a selection or library change. A Qt file watcher refreshes
+other open windows when the manifest is replaced.
+
+Text Colorizer passes `project_selection=True` and calls
+`menu.set_project_dictionary(identifier)` with a saved UUID or `None` to
+start with the shared choice. Selecting an existing dictionary in this mode
+changes the project selection. A missing UUID leaves `menu.active` unset
+until the user selects a replacement.
+
+`modules.dictionary_library.DictionaryLibrary(directory=None)` manages
+`manifest.json` under `~/.local/share/venice-ai-tools/dictionaries/`, using
+an absolute `XDG_DATA_HOME` in place of `~/.local/share` when configured.
+The version 1 manifest contains `active_uuid` and a `dictionaries` list of
+`DictionaryEntry(name, uuid, path, comment)` records. Each path points to
+a managed `<uuid>.json` file. The menu imports a valid custom path from the
+old `paths/highlight_dictionary` preference and clears it after migration.
+
+| Library API | Behavior |
+| --- | --- |
+| `library.snapshot()` | Return the entries and selected entry. Initialize the library with the protected sample on first use. |
+| `library.store(name, comment, text, *, identifier=None)` | Validate the JSON text and save a new dictionary or edit the specified UUID. New entries become active. Return the saved entry. |
+| `library.select(identifier)` | Select the dictionary by UUID for both applications. |
+| `library.delete(identifier)` | Remove a custom dictionary and select the sample if the deleted entry was active. |
+
+`modules.dictionary_editor.DictionaryEditor(parent, name, comment, config=None)`
+adapts the text-analysis-tool Word List Editor as a modal Qt dialog. The menu
+passes a draft configuration and saves it only after acceptance. The editor
+uses `pattern_expression(pattern)` to display whole-word objects as escaped
+regular expressions and retains untouched objects in the draft. **Validate**
+checks every group, including duplicate expressions across groups. The live
+test compiles the selected pattern with its group style and uses the story
+renderer to highlight matching ranges in the sample text.
 
 The local [colorizer](../modules/colorizer.py) and
 [Markdown converter](../modules/markdown_converter.py) adapt the in-memory
@@ -2160,7 +2203,8 @@ html_document = report["html"]
 counts = report["frequency_rows"]
 ```
 
-`load_config(config_file)` reads a UTF-8 JSON path and returns compiled groups
+`load_config(config_file)` reads a UTF-8 JSON path and passes the decoded
+object to `compile_config(config)`. Both return compiled groups
 sorted by pattern length. Each group contains its name, label, style, CSS
 class, pattern list, sort length and original index. Invalid configurations
 raise `ValueError` and file errors raise `OSError`.
@@ -2173,6 +2217,10 @@ Both return a dictionary with a complete CSS-styled HTML string and a list
 of frequency rows containing `found_text`, `group_name`, `group_label` and
 `count`. Font sizes are in points. With `include_frequencies=False`, both
 skip counting and return an empty frequency list with no table in the HTML.
+`story_html(markdown_text, *, groups=None, include_frequencies=True, font_family=None, font_size=None)`
+returns the standalone HTML document. It loads the bundled dictionary when
+`groups` is omitted. The colorizer escapes extracted text before inserting
+highlight spans, so a response cannot inject its own HTML into the export.
 
 `find_matches(text, groups)` returns non-overlapping matches in text order.
 Each match includes start and end offsets, text, group, pattern, indices,
@@ -2192,15 +2240,15 @@ in a named directory created beneath the selected parent directory. The name
 entered in the New Project dialog becomes the project name, and
 `images/` and `descriptions/` contain numbered project-named assets. New images
 use the filename `<project>-<image number>-r01.<extension>` and story exports
-use `<project>-<description number>.txt`. Existing image paths without the
+use `<project>-<description number>.html`. Existing image paths without the
 revision suffix remain valid. The manifest
 stores image numbers, original filenames, SHA-256 digests and relative paths,
 plus description numbers, image references, prompts, model IDs, token limits,
-`ImageDescription` values and exported text paths (which may be empty in older projects). The entire directory
+`ImageDescription` values and exported story paths (which may be empty in older projects). The entire directory
 can be relocated without changing its links. Project writes use a lock and an
 atomic JSON update. For a new description generated in **Describe**, the app
 removes the original image only after its exact bytes,
-numbered UTF-8 story file, and description record have been saved successfully.
+numbered UTF-8 HTML story, and description record have been saved successfully.
 
 The optional `settings` object in the version 1 manifest contains the current
 `ProjectSettings(model, max_tokens, prompt, model_name="")`. The GUI initializes
@@ -2213,14 +2261,20 @@ when available.
 | --- | --- |
 | `ImageToTextProject.create(directory, name=None, *, settings=None)` | Create the named project folder beneath an existing parent, immediately including the manifest and resource directories. With `name=None`, initialize the supplied existing directory. Existing projects are protected from replacement. |
 | `ImageToTextProject.load(directory)` | Load and validate the manifest and internal file references. |
-| `project.save(settings=None)` | Atomically save the `ProjectSettings` and existing history and restore missing description files. |
-| `project.restore_missing_descriptions()` | Restore missing or previously unexported story files from recorded descriptions, preserve existing text files, and return the number of files restored. The GUI invokes this on project open. |
-| `project.save_as(directory, name, *, settings=None)` | Create an independent named copy of a project with recorded images, descriptions, and text exports. Keep the record numbers and rename assets and relative links for the copy. Return the new `ImageToTextProject`. |
-| `project.record_description(source, image, result, *, prompt, model, max_tokens, model_name="")` | Archive an `EditImage` snapshot, automatically create a numbered story TXT file, record an `ImageDescription`, and update the project settings. Return `(ProjectImage, ProjectDescription, warning)` where the warning describes any retained or changed original. |
-| `project.copy_catalog_entry(suggestion)` | Load the approved `CatalogSuggestion.source` file, verify its SHA-256 digest, copy the image and description into numbered assets, and save the manifest. Return `(ProjectImage, ProjectDescription, EditImage)` with the loaded snapshot. Preserve the source and project settings. Reject empty descriptions or changed images with `ValueError`. |
+| `project.save(settings=None, *, render_story=story_html)` | Atomically save the `ProjectSettings` and existing history and restore missing description files. |
+| `project.restore_missing_descriptions(*, render_story=story_html)` | Restore missing or previously unexported story files from recorded descriptions, preserve existing story files, and return the number of files restored. The GUI invokes this on project open. |
+| `project.save_as(directory, name, *, settings=None, render_story=story_html)` | Create an independent named copy of a project with recorded images, descriptions, and HTML exports. Keep the record numbers and rename assets and relative links for the copy. Return the new `ImageToTextProject`. |
+| `project.record_description(source, image, result, *, prompt, model, max_tokens, model_name="", render_story=story_html)` | Archive an `EditImage` snapshot, automatically create a numbered HTML story, record an `ImageDescription`, and update the project settings. Return `(ProjectImage, ProjectDescription, warning)` where the warning describes any retained or changed original. |
+| `project.copy_catalog_entry(suggestion, *, render_story=story_html)` | Load the approved `CatalogSuggestion.source` file, verify its SHA-256 digest, copy the image and description into numbered assets, and save the manifest. Return `(ProjectImage, ProjectDescription, EditImage)` with the loaded snapshot. Preserve the source and project settings. Reject empty descriptions or changed images with `ValueError`. |
 | `project.image_path(image)` | Resolve a `ProjectImage` within the project image directory. |
 | `project.story_name(description)` | Return the numbered story name for its generated or exported description. |
-| `project.export_description(number)` | Save a generated record to a numbered UTF-8 TXT file in `descriptions/`, returning its path and preserving existing unrelated files. |
+| `project.export_description(number, *, render_story=story_html)` | Save a generated record to a numbered UTF-8 HTML file in `descriptions/`, returning its path and preserving existing unrelated files. |
+
+The optional `render_story` callable accepts the saved Markdown and returns
+an HTML string. The GUI passes the selected dictionary, font and frequency
+setting. Existing TXT files stay in place. Explicit export creates an HTML
+version and updates the manifest link. Missing stories are rebuilt from
+`ImageDescription.text`.
 
 `paths/project` remembers the parent directory used by the project's directory chooser.
 The GUI persists the selected model ID, display name, and completion token
@@ -2237,8 +2291,9 @@ immutable dataclass containing `source` (`Path`), `filename` and `description`
 Constants `CATALOG_PROMPT` and `DATABASE_NAME` define the structured vision
 instruction and the default SQLite filename, respectively. `CATALOG_PROMPT`
 uses `image_to_text.DEFAULT_PROMPT` for the JSON `description` field, combining
-the standard plain-text image description instructions with the catalog's
-filename and JSON format requirements.
+the standard image description instructions with the catalog's
+filename and JSON format requirements. The description string uses Markdown.
+`suggest_image` passes `markdown=False` to keep the outer reply in JSON.
 
 | Directory catalog API | Behavior |
 | --- | --- |
@@ -2321,6 +2376,9 @@ stores the current `database` and `records`, and remembers the chooser directory
 in `VeniceAI/ImageCatalogBrowser` under `paths/catalog_directory`. Its initial
 chooser location falls back to `VeniceAI/ImageToText` under `paths/catalog`.
 A Qt proxy model filters the current paths, original filenames and descriptions.
+The browser renders the selected record as colorized HTML in a `QTextBrowser`.
+It uses the shared dictionary library and selects the sample by default.
+Its **Word frequency table** checkbox controls the current preview.
 A separate worker decodes the selected image with EXIF orientation and a maximum preview
 dimension of 1920 pixels. Rapid selection changes retain only the latest
 pending preview. `closeEvent(event)` defers closing until active reads finish.
@@ -2331,9 +2389,9 @@ and returns its exit status.
 | --- | --- |
 | `load_image(path)` | Load a local PNG, JPEG, or WebP into an `EditImage`. Raises `OSError` for file errors and `ValueError` for unsupported, invalid, or oversized images. |
 | `fetch_vision_models(*, api_key=None)` | GET `/models?type=text` and return online vision-enabled models as a list of `VisionModel` values. Each contains `model_id`, `name`, and optional USD rates `input_price` and `output_price` per million tokens. |
-| `estimate_cost(model, image, prompt=DEFAULT_PROMPT, *, max_tokens=DEFAULT_MAX_TOKENS)` | Return `(estimated_usd, estimated_input_tokens)` or `None` if pricing is missing. The image approximation uses one token per 32×32 pixel patch, plus prompt tokens. The output estimate uses the full completion limit. |
+| `estimate_cost(model, image, prompt=DEFAULT_PROMPT, *, max_tokens=DEFAULT_MAX_TOKENS)` | Return `(estimated_usd, estimated_input_tokens)` or `None` if pricing is missing. The image approximation uses one token per 32×32 pixel patch, plus prompt tokens, including the Markdown instruction. The output estimate uses the full completion limit. |
 | `format_estimate(estimate, max_tokens)` | Format an estimate or missing-price message for display. |
-| `describe_image(image, prompt=DEFAULT_PROMPT, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS)` | Send one `EditImage` as an inline data URL to `POST /chat/completions`. Return an `ImageDescription` with `text`, `truncated`, and optional `billed_usd` and `billed_diem` fields. `billing_summary()` formats the reported charge. |
+| `describe_image(image, prompt=DEFAULT_PROMPT, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS, markdown=True)` | Send one `EditImage` as an inline data URL to `POST /chat/completions`. Append `MARKDOWN_INSTRUCTION` unless `markdown=False`. Return an `ImageDescription` with `text`, `truncated`, and optional `billed_usd` and `billed_diem` fields. `billing_summary()` formats the reported charge. |
 | `main(argv=None)` | Run CLI model listing, cost estimation, or image description and return an exit status. |
 
 `DEFAULT_MODEL` is `venice-uncensored-1-2` and `DEFAULT_MAX_TOKENS` is 1024.
@@ -2467,3 +2525,65 @@ touching the user's saved credential. The Windows and macOS CI jobs also enable
 record names and a disposable keychain file. These fixtures use programmatic
 authentication. To exercise the actual interactive password prompts, run the
 manager separately on the target platform using a test credential.
+
+## 23. Text Colorizer
+
+[modules/colorizer_project.py](../modules/colorizer_project.py) manages a
+version 1 `venice-colorizer` project. Its `project.venice-colorizer-project.json`
+manifest stores a dictionary UUID, the frequency option and an ordered list
+of source paths, output filenames, statuses and errors. The `output/` directory
+is relative to the manifest. Internal source paths are relative and external
+paths are absolute.
+
+| API | Behavior |
+| --- | --- |
+| `ColorizerProject(output_dir, dictionary_uuid=SAMPLE_UUID, include_frequencies=True, jobs=[])` | Hold the project options and an independent list of jobs. |
+| `ColorizerProject.create(parent, name)` | Create the named folder and return the project and manifest path. |
+| `project.add_files(files)` / `project.add_directory(directory)` | Append distinct documents from paths or a recursive scan, skipping the output folder. Return the added count. |
+| `project.configure(dictionary_uuid, include_frequencies, *, rules_changed=False)` | Update the options and requeue all jobs when either option changes or the rules have been edited. |
+| `project.save(filename)` / `ColorizerProject.load(filename)` | Atomically save or validate and restore the project. Interrupted jobs and missing completed outputs return to the queue. |
+| `ColorizerJob(source, output, status="queued", error="")` | Hold source and report paths, a status and a diagnostic string. |
+| `job.requeue()` | Set the status to `queued` and clear the error. |
+| `job.render(groups, *, include_frequencies=True)` | Extract readable text and atomically write a standalone HTML report. Raises on failure. The caller tracks job status. |
+
+[modules/document_queue.py](../modules/document_queue.py) provides shared
+helpers for Text to Speech and Text Colorizer. `scan_directory(directory, *, exclude=None)`
+returns sorted paths for `.txt`, `.md`, `.html` and `.htm` files, skipping
+symlinks and the optional excluded tree. `stored_path(path, root)` and
+`read_path(value, root)` convert between filesystem paths and manifest strings.
+`create_project(project_class, parent, name, directory, filename)` creates a
+project with its output folder and returns the project and manifest path.
+`add_documents(project, files, extension, make_job, *, exclude_output=False)`
+calls `make_job(source, output)` for each new document and returns the count.
+
+This offline example creates a fresh project and renders its documents with
+the sample dictionary.
+
+```python
+from pathlib import Path
+from modules.colorizer import DEFAULT_DICTIONARY, load_config
+from modules.colorizer_project import ColorizerProject
+
+project, manifest = ColorizerProject.create(Path.cwd(), "Editorial review")
+project.add_directory("documents")
+groups = load_config(DEFAULT_DICTIONARY)
+for job in project.jobs:
+    try:
+        job.render(groups, include_frequencies=project.include_frequencies)
+    except (OSError, ValueError) as exc:
+        job.status, job.error = "failed", str(exc)
+    else:
+        job.status = "done"
+    project.save(manifest)
+```
+
+The desktop entry point is `python venice-ai-colorizer.py`.
+[modules/colorizer_gui.py](../modules/colorizer_gui.py) provides
+`ColorizerWindow()` for a running `QApplication`. Its `new_project()` and
+`open_project()` methods show pickers. `choose_files()` and `choose_directory()`
+append to the queue. `save_project()` returns a success flag.
+`start_conversion()` runs one `ColorizerWorker(job, groups, frequencies, parent)`
+at a time and saves the result after each worker finishes. The window holds
+a project lock and stores the parent folder under `paths/projects` in
+`QSettings("VeniceAI", "TextColorizer")`.
+See the [Text Colorizer manual](venice-ai-colorizer-user-manual.md).

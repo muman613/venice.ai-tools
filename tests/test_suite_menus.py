@@ -27,6 +27,7 @@ def desktop_window_specs():
     specifications = (
         ("venice-ai-keyring", "modules.keyring_gui", "KeyringWindow", None),
         ("venice-ai-story-writer", None, "StoryWriterWindow", None),
+        ("venice-ai-colorizer", "modules.colorizer_gui", "ColorizerWindow", ("new_project", "open_project")),
         ("venice-ai-image", None, "ImageGenerationWindow", ("new_project", "open_project")),
         ("venice-ai-image-edit", "modules.image_edit_gui", "ImageEditorWindow", None),
         ("venice-ai-image-to-text", "modules.image_to_text_gui", "ImageToTextWindow", ("_new_project", "_open_project")),

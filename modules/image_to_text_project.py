@@ -9,6 +9,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QLockFile
 
+from modules.colorizer import story_html
 from modules.image_to_text import ImageDescription, load_image
 from modules.video_project import save_project
 
@@ -30,7 +31,7 @@ class ProjectImage:
 
 @dataclass(frozen=True)
 class ProjectDescription:
-    """An image description, its available request settings, and optional text export."""
+    """An image description, its available request settings, and optional story export."""
 
     number: int
     image_number: int
@@ -222,21 +223,21 @@ class ImageToTextProject:
         finally:
             lock.unlock()
 
-    def save(self, settings=None):
-        """Atomically save settings and restore any missing description text files."""
+    def save(self, settings=None, *, render_story=story_html):
+        """Atomically save settings and restore any missing HTML stories."""
         with self._locked() as current:
             if settings is not None:
                 current.settings = settings
-            current._save_missing_exports(force=True)
+            current._save_missing_exports(force=True, render_story=render_story)
 
-    def restore_missing_descriptions(self):
+    def restore_missing_descriptions(self, *, render_story=story_html):
         """Write missing story files from saved history and return the number restored."""
         if not any(self._needs_export(item) for item in self.descriptions):
             return 0
         with self._locked() as current:
-            return current._save_missing_exports()
+            return current._save_missing_exports(render_story=render_story)
 
-    def save_as(self, directory, name, *, settings=None):
+    def save_as(self, directory, name, *, settings=None, render_story=story_html):
         """Create an independently named project copy, retaining all recorded images and stories."""
         if name is None:
             raise ValueError("Enter a name for the project copy.")
@@ -259,14 +260,16 @@ class ImageToTextProject:
                     duplicate.images += (replace(image, path=target.relative_to(root).as_posix()),)
                 for description in current.descriptions:
                     number = description.number
-                    data = (description.result.text + "\n").encode("utf-8")
+                    data = None
                     if description.export_path:
                         source = current._asset(description.export_path, "descriptions")
                         number_text = source.stem.removeprefix(f"{current.name}-")
                         number = int(number_text) if number_text.isdecimal() and int(number_text) > 0 else description.number
-                        if source.is_file():
+                        if source.suffix.lower() == ".html" and source.is_file():
                             data = source.read_bytes()
-                    _, target = duplicate._next_file("descriptions", number, ".txt")
+                    if data is None:
+                        data = render_story(description.result.text).encode("utf-8")
+                    _, target = duplicate._next_file("descriptions", number, ".html")
                     _write_new_file(target, data)
                     created_files.append(target)
                     duplicate.descriptions += (replace(description, export_path=target.relative_to(root).as_posix()),)
@@ -296,7 +299,7 @@ class ImageToTextProject:
                 return number, path
             number += 1
 
-    def copy_catalog_entry(self, suggestion):
+    def copy_catalog_entry(self, suggestion, *, render_story=story_html):
         """Copy a catalog image and description into the project without changing its source.
 
         The suggestion must point to the current image file. Return the project image,
@@ -312,14 +315,16 @@ class ImageToTextProject:
         result = ImageDescription(suggestion.description, False)
         with self._locked() as current:
             archived, description = current._store_description(
-                suggestion.source, image, digest, result, prompt="", model=suggestion.model, max_tokens=None)
+                suggestion.source, image, digest, result, prompt="", model=suggestion.model, max_tokens=None,
+                render_story=render_story)
         return archived, description, image
 
-    def _store_description(self, source, image, digest, result, *, prompt, model, max_tokens, archived=None):
+    def _store_description(self, source, image, digest, result, *, prompt, model, max_tokens, render_story, archived=None):
         """Write the assets and manifest together while holding the project lock."""
         description_number = max((item.number for item in self.descriptions), default=0) + 1
         reserved = {Path(item.export_path).name for item in self.descriptions if item.export_path}
-        description_number, export_path = self._next_file("descriptions", description_number, ".txt", reserved)
+        description_number, export_path = self._next_file("descriptions", description_number, ".html", reserved)
+        data = render_story(result.text).encode("utf-8")
         created_files = []
         try:
             if archived is None:
@@ -329,7 +334,7 @@ class ImageToTextProject:
                 created_files.append(new_path)
                 archived = ProjectImage(number, new_path.relative_to(self.root).as_posix(), source.name, digest)
                 self.images += (archived,)
-            _write_new_file(export_path, (result.text + "\n").encode("utf-8"))
+            _write_new_file(export_path, data)
             created_files.append(export_path)
             description = ProjectDescription(description_number, archived.number, prompt, model, max_tokens,
                                              result, export_path.relative_to(self.root).as_posix())
@@ -341,8 +346,9 @@ class ImageToTextProject:
             raise
         return archived, description
 
-    def record_description(self, source, image, result, *, prompt, model, max_tokens, model_name=""):
-        """Archive the described image and numbered text file before removing the original.
+    def record_description(self, source, image, result, *, prompt, model, max_tokens, model_name="",
+                           render_story=story_html):
+        """Archive the described image and numbered HTML story before removing the original.
 
         Return the image record, description record, and a warning if an original
         could not safely be removed. An existing archived image can have many descriptions.
@@ -358,8 +364,9 @@ class ImageToTextProject:
             archived = existing if existing and existing.sha256 == digest and matches else None
             current.settings = settings
             archived, description = current._store_description(
-                source, image, digest, result, prompt=prompt, model=model, max_tokens=max_tokens, archived=archived)
-            # Remove the original only after its image, text file, and manifest have been saved.
+                source, image, digest, result, prompt=prompt, model=model, max_tokens=max_tokens,
+                render_story=render_story, archived=archived)
+            # Remove the original only after its image, HTML story, and manifest have been saved.
             if existing is None:
                 if matches and _source_matches(source, image.data):
                     try:
@@ -375,30 +382,31 @@ class ImageToTextProject:
     def _needs_export(self, description):
         return not description.export_path or not self._asset(description.export_path, "descriptions").is_file()
 
-    def _write_description_file(self, description):
-        data = (description.result.text + "\n").encode("utf-8")
-        if description.export_path:
+    def _write_description_file(self, description, render_story=story_html):
+        data = render_story(description.result.text).encode("utf-8")
+        if description.export_path and Path(description.export_path).suffix.lower() == ".html":
             path = self._asset(description.export_path, "descriptions")
             if path.is_file() and path.read_bytes() == data:
                 return path, description, False
         else:
-            path = self._directory("descriptions") / f"{self.name}-{description.number:03d}.txt"
+            # Leave legacy text files on disk and create a separate HTML export.
+            path = self._directory("descriptions") / f"{self.name}-{description.number:03d}.html"
         self._directory("descriptions").mkdir(exist_ok=True)
         reserved = {Path(item.export_path).name for item in self.descriptions
                     if item.export_path and item.number != description.number}
         if path.exists() or path.is_symlink() or path.name in reserved:
             next_number = max(item.number for item in self.descriptions) + 1
-            _, path = self._next_file("descriptions", next_number, ".txt", reserved)
+            _, path = self._next_file("descriptions", next_number, ".html", reserved)
         _write_new_file(path, data)
         return path, replace(description, export_path=path.relative_to(self.root).as_posix()), True
 
-    def _save_missing_exports(self, *, force=False):
+    def _save_missing_exports(self, *, force=False, render_story):
         created_files = []
         descriptions = []
         try:
             for description in self.descriptions:
                 if self._needs_export(description):
-                    path, description, created = self._write_description_file(description)
+                    path, description, created = self._write_description_file(description, render_story)
                     if created:
                         created_files.append(path)
                 descriptions.append(description)
@@ -411,13 +419,13 @@ class ImageToTextProject:
             raise
         return len(created_files)
 
-    def export_description(self, number):
-        """Save a generated story as numbered UTF-8 text, preserving existing files."""
+    def export_description(self, number, *, render_story=story_html):
+        """Save a numbered HTML story, preserving existing files and the original Markdown."""
         with self._locked() as current:
             description = next((item for item in current.descriptions if item.number == number), None)
             if description is None:
                 raise ValueError("This description no longer exists in the project.")
-            path, updated, created = current._write_description_file(description)
+            path, updated, created = current._write_description_file(description, render_story)
             if not created:
                 return path
             current.descriptions = tuple(updated if item.number == number else item for item in current.descriptions)
