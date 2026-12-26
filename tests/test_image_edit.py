@@ -2,14 +2,19 @@
 
 import base64
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PIL import Image
+from PIL import Image, ImageDraw
+from PySide6.QtCore import QSettings
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QMessageBox
 
-from modules.image_edit import EditImage, EditSession, ImageEditError, fetch_edit_models, main
+from modules.image_edit import EditImage, EditModel, EditSession, ImageEditError, fetch_edit_models, main
+from modules.image_edit_gui import ImageEditorWindow
 
 
 def make_image(color):
@@ -55,6 +60,60 @@ class ImageEditTests(unittest.TestCase):
         self.assertEqual(model.base_price(), 0.04)
         self.assertEqual(model.base_price("2K"), 0.10)
         self.assertEqual(model.aspect_ratios, ("auto", "16:9"))
+
+    @patch.dict(os.environ, {"VENICE_CREDENTIAL_SOURCE": "environment"})
+    def test_desktop_safe_mode_and_blank_results(self):
+        """Send both switch states and preserve the last useful revision after a blank response."""
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = QSettings(str(root / "settings.ini"), QSettings.IniFormat)
+            with (patch("modules.image_edit_gui.QSettings", return_value=settings),
+                  patch("modules.image_edit_gui.get_venice_api_key", return_value="")):
+                window = ImageEditorWindow()
+            window.show()
+            window.api_key_edit.setText("test-key")
+            window.load_image(make_image("white").save(root / "original.png"))
+            model = EditModel("test-edit", "Test", {"resolutions": {"2K": 0.10}},
+                              {"aspectRatios": ["16:9"]}, uncensored=True)
+            window.models_loaded([model])
+            window.resolution_combo.setCurrentText("2K")
+            window.ratio_combo.setCurrentText("16:9")
+            window.models_loaded([model])
+            self.assertIn("$0.1000", window.cost_label.text())
+            window.prompt_edit.setPlainText("Draw a paperclip")
+            picture = Image.new("RGB", (128, 128), "white")
+            ImageDraw.Draw(picture).ellipse((10, 20, 90, 100), outline="black", width=3)
+            data = io.BytesIO()
+            picture.save(data, format="PNG")
+            responses = [
+                Mock(ok=True, headers={}, content=data.getvalue()),
+                Mock(ok=True, headers={"x-venice-is-blurred": "true"}, content=make_image("tan").data),
+            ]
+            with (patch("modules.image_edit.requests.post", side_effect=responses) as post,
+                  patch.object(QMessageBox, "warning") as warning):
+                for checked in (False, True):
+                    window.safe_mode_check.setChecked(checked)
+                    window.apply_button.click()
+                    self.assertFalse(window.safe_mode_check.isEnabled())
+                    for _ in range(200):
+                        app.processEvents()
+                        if window.worker is None:
+                            break
+                        QTest.qWait(10)
+                    self.assertIsNone(window.worker)
+                    payload = post.call_args.kwargs["json"]
+                    self.assertIs(payload["safe_mode"], checked)
+                    self.assertEqual(payload["model"], "test-edit")
+                    self.assertEqual(payload["prompt"], "Draw a paperclip")
+                    self.assertEqual(payload["resolution"], "2K")
+                    self.assertEqual(payload["aspect_ratio"], "16:9")
+            self.assertIn("blurred", warning.call_args.args[2])
+            self.assertEqual(len(window.session.revisions), 2)
+            self.assertEqual(window.session.current.image.data, data.getvalue())
+            window.saved_revisions.add(1)
+            self.assertTrue(window.close())
+            self.assertTrue(settings.value("safe_mode", type=bool))
 
     def test_cli_chains_images_and_keeps_last_success_on_failure(self):
         """Use actual API payloads and preserve a completed image after an HTTP error."""

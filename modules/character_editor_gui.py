@@ -10,14 +10,19 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, QSignalBlocker, Qt, Signal, Slot
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
+    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit,
     QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget,
 )
 
-from modules.character_editor import VIEWS, character_project_paths, generate_character_view, generate_character_views
+from modules.character_editor import (
+    VIEWS, character_image_has_detail, character_project_paths, estimate_character_costs,
+    generate_character_view, generate_character_views,
+)
 from modules.image_edit import EditImage, EditModel
-from modules.image_edit_gui import IMAGE_FILTER, ImageEditorWindow, ImagePreview, RequestWorker
+from modules.image_edit_gui import (
+    IMAGE_FILTER, ImageEditorWindow, ImagePreview, RequestWorker, populate_image_models, selected_image_model,
+)
 from modules.qt_credentials import api_key_field
 from modules.venice_credentials import has_venice_credentials
 from modules.qt_window import fit_window_to_available_screen
@@ -38,10 +43,12 @@ class CharacterViewEditor(ImageEditorWindow):
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setWindowTitle(f"Edit Character — {view} View")
         self.on_accept = on_accept
+        self.safe_mode_check.setChecked(parent.safe_mode.isChecked())
+        self.safe_mode_check.toggled.connect(parent.safe_mode.setChecked)
         if not self.api_key_edit.isReadOnly():
             self.api_key_edit.setText(api_key)
-        self.model_combo.clear()
-        self.model_combo.addItem(model.model_id, model)
+        populate_image_models(self.model_combo, [model], model.model_id)
+        self.model_changed()
         self.open_button.hide()
         self.open_action.setVisible(False)
         self.open_action.setShortcut("")
@@ -51,6 +58,9 @@ class CharacterViewEditor(ImageEditorWindow):
 
     def save_image(self):
         """Return the selected revision to the character draft and close the editor."""
+        if not character_image_has_detail(self.session.current.image):
+            QMessageBox.warning(self, "Use This View", "This image has no visible detail. Choose another revision.")
+            return
         if self.on_accept(self.session.current.image):
             # The user explicitly selected which revision to retain in the character.
             self.saved_revisions.update(range(len(self.session.revisions)))
@@ -155,30 +165,60 @@ class CharacterEditorWindow(QMainWindow):
             model_id = self.preferences.value(f"models/{default}", default, str)
             combo.addItem(model_id, cls(model_id, model_id))
             combo.currentTextChanged.connect(self._update_controls)
-        self.refresh_models_button = QPushButton("Refresh Venice Models")
+        self.refresh_models_button = QPushButton("Refresh Models")
+        self.refresh_models_button.setToolTip("Reload both lists. [Uncensored] indicates a flag reported by Venice.")
         self.refresh_models_button.clicked.connect(self._refresh_models)
         self.aspect = QComboBox()
         self.aspect.addItems(["9:16", "2:3", "3:4", "1:1", "16:9"])
         self.aspect.setCurrentText(self.preferences.value("aspect", "9:16", str))
+        self.aspect.currentTextChanged.connect(self._update_controls)
+        self.resolution = QComboBox()
+        self.resolution.addItem("Model default", None)
+        for tier in ("1K", "2K", "4K"):
+            self.resolution.addItem(tier, tier)
+        self.resolution.setCurrentText(self.preferences.value("resolution", "Model default", str))
+        self.resolution.currentTextChanged.connect(self._update_controls)
+        self.text_model.currentTextChanged.connect(self._update_resolutions)
+        self.safe_mode = QCheckBox("Safe mode")
+        self.safe_mode.setChecked(self.preferences.value("safe_mode", False, bool))
+        self.safe_mode.setToolTip("Ask Venice to blur images it classifies as adult content.")
+        self.verbatim_prompt = QCheckBox("Use front prompt as written")
+        self.verbatim_prompt.setToolTip("Send only the Generation prompt for the front, without added pose instructions.")
+        self.verbatim_prompt.toggled.connect(self._update_controls)
+        self.cost_label = QLabel()
+        self.cost_label.setWordWrap(True)
+        self.cost_label.setToolTip(
+            "Base prices from Refresh Models. Each side or back view uses one edit. "
+            "Extra input charges and retries are excluded."
+        )
         self.api_key_edit.textChanged.connect(self._update_controls)
         options = QFormLayout()
-        options.addRow("API key", self.api_key_edit)
+        credentials = QHBoxLayout()
+        credentials.addWidget(self.api_key_edit, 1)
+        credentials.addWidget(self.refresh_models_button)
+        options.addRow("API key", credentials)
         options.addRow("Text-to-image model", self.text_model)
         options.addRow("Image-to-image model", self.edit_model)
-        model_actions = QHBoxLayout()
-        model_actions.addWidget(QLabel("Aspect ratio"))
-        model_actions.addWidget(self.aspect)
-        model_actions.addStretch()
-        model_actions.addWidget(self.refresh_models_button)
-        options.addRow(model_actions)
+        framing = QHBoxLayout()
+        framing.addWidget(self.aspect)
+        framing.addWidget(QLabel("Front resolution"))
+        framing.addWidget(self.resolution)
+        framing.addWidget(self.safe_mode)
+        framing.addWidget(self.verbatim_prompt)
+        framing.addStretch()
+        options.addRow("Aspect ratio", framing)
+        options.addRow("Estimated cost (USD)", self.cost_label)
         generation = QGroupBox("View generation")
         generation.setLayout(options)
 
         self.previews = {}
+        self.blank_views = set()
+        self.view_groups = {}
         self.view_actions = {}
         view_layout = QHBoxLayout()
         for view in VIEWS:
-            group = QGroupBox(view + " view" + (" — primary reference" if view == "Front" else ""))
+            group = QGroupBox()
+            self.view_groups[view] = group
             layout = QVBoxLayout(group)
             preview = ImagePreview("No image")
             preview.setMinimumHeight(230)
@@ -191,14 +231,23 @@ class CharacterEditorWindow(QMainWindow):
                 button.clicked.connect(partial(callback, view))
                 actions.addWidget(button)
                 buttons.append(button)
+            full_screen_button = QPushButton("Full Screen")
+            full_screen_button.setToolTip(f"View the {view.lower()} image full screen. Press Esc to return.")
+            full_screen_button.clicked.connect(partial(self._show_full_screen, view))
             reference_button = QPushButton("Generate from Image…")
             reference_button.setToolTip(f"Generate the {view.lower()} view from an existing view or image file.")
             reference_button.clicked.connect(partial(self._generate_from_image, view))
-            layout.addWidget(reference_button)
-            self.view_actions[view] = [*buttons, reference_button]
+            view_buttons = QHBoxLayout()
+            view_buttons.addWidget(full_screen_button)
+            view_buttons.addWidget(reference_button, 1)
+            layout.addLayout(view_buttons)
+            self.view_actions[view] = [*buttons, reference_button, full_screen_button]
             layout.addLayout(actions)
             view_layout.addWidget(group, 1)
 
+        self.generate_front_button = QPushButton("Generate Front")
+        self.generate_front_button.setToolTip("Generate only the front from the current description and prompt.")
+        self.generate_front_button.clicked.connect(partial(self._generate, False, front_only=True))
         self.generate_button = QPushButton("Generate All 3 Views")
         self.generate_button.clicked.connect(partial(self._generate, False))
         self.complete_button = QPushButton("Generate Missing Views")
@@ -206,6 +255,7 @@ class CharacterEditorWindow(QMainWindow):
         self.save_button = QPushButton("Save Character")
         self.save_button.clicked.connect(self._save)
         actions = QHBoxLayout()
+        actions.addWidget(self.generate_front_button)
         actions.addWidget(self.generate_button)
         actions.addWidget(self.complete_button)
         actions.addStretch()
@@ -395,6 +445,33 @@ class CharacterEditorWindow(QMainWindow):
                 preview.placeholder = "Missing or unreadable image"
         preview.set_image(image)
         preview.setToolTip(path)
+        suffix = " — primary reference" if view == "Front" else ""
+        self.blank_views.discard(view)
+        if image is not None and not character_image_has_detail(image):
+            self.blank_views.add(view)
+            suffix = " — no visible detail"
+            preview.setToolTip(f"{path}\nImport or regenerate this view to replace the image.")
+        self.view_groups[view].setTitle(f"{view} view{suffix}")
+
+    def _show_full_screen(self, view):
+        source = self.previews[view].source
+        if source.isNull():
+            return
+        # GNOME confines dialog-type windows to the work area even in full screen.
+        # Keep QDialog's Escape handling but request a normal top-level window.
+        dialog = QDialog(self, Qt.Window | Qt.FramelessWindowHint)
+        dialog.setWindowTitle(f"{view} view — Esc to return")
+        dialog.setWindowModality(Qt.WindowModal)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.setScreen(self.screen())
+        dialog.setGeometry(self.screen().geometry())
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(0, 0, 0, 0)
+        preview = ImagePreview("")
+        preview.setStyleSheet("background: black;")
+        preview.set_pixmap(source)
+        layout.addWidget(preview)
+        dialog.showFullScreen()
 
     def _stage_image(self, view, image):
         try:
@@ -448,8 +525,8 @@ class CharacterEditorWindow(QMainWindow):
             QMessageBox.warning(self, "Reference image", str(exc))
             return
         operation = partial(generate_character_view, self._draft(), view, reference,
-                            self._model(self.edit_model, EditModel), self.api_key_edit.text().strip(),
-                            aspect_ratio=self.aspect.currentText())
+                            selected_image_model(self.edit_model, EditModel), self.api_key_edit.text().strip(),
+                            aspect_ratio=self.aspect.currentText(), safe_mode=self.safe_mode.isChecked())
         self._start_request(operation, partial(self._single_view_finished, view),
                             f"Generating {view.lower()} view from reference image…")
 
@@ -463,8 +540,9 @@ class CharacterEditorWindow(QMainWindow):
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Edit view", str(exc))
             return
+        model = selected_image_model(self.edit_model, EditModel)
         self.view_editor = CharacterViewEditor(self, view, self.paths[view], self.api_key_edit.text().strip(),
-                                               self._model(self.edit_model, EditModel), partial(self._accept_view, view))
+                                               model, partial(self._accept_view, view))
         self.view_editor.destroyed.connect(self._view_editor_closed)
         self.view_editor.show()
         self._update_controls()
@@ -481,46 +559,64 @@ class CharacterEditorWindow(QMainWindow):
         self.view_editor = None
         self._update_controls()
 
-    def _model(self, combo, cls):
-        value = combo.currentText().strip()
-        model = combo.currentData()
-        return model if isinstance(model, cls) and model.model_id == value else cls(value, value)
-
     def _refresh_models(self):
         self._start_request(partial(fetch_image_models, self.api_key_edit.text().strip()), self._models_loaded,
                             "Loading Venice image models…")
 
     def _models_loaded(self, result):
-        for combo, models in zip((self.text_model, self.edit_model), result):
-            previous = combo.currentText()
-            with QSignalBlocker(combo):
-                combo.clear()
-                for model in models:
-                    combo.addItem(model.model_id, model)
-                    combo.setItemData(combo.count() - 1, model.name, Qt.ToolTipRole)
-                if combo.findText(previous) >= 0:
-                    combo.setCurrentText(previous)
-        self.statusBar().showMessage("Venice models refreshed.")
+        text_models, edit_models = result
+        text_id = selected_image_model(self.text_model, TextImageModel).model_id
+        edit_id = selected_image_model(self.edit_model, EditModel).model_id
+        populate_image_models(self.text_model, text_models, text_id)
+        populate_image_models(self.edit_model, edit_models, edit_id)
+        self._update_resolutions()
+        self.statusBar().showMessage(
+            f"Loaded {len(text_models)} text-to-image and {len(edit_models)} image-to-image models."
+        )
 
-    def _generate(self, missing_only):
-        if not missing_only and any(self.paths.values()):
+    def _update_resolutions(self):
+        model = selected_image_model(self.text_model, TextImageModel)
+        tiers = (model.constraints.get("resolutions") or model.pricing.get("resolutions")
+                 or model.pricing.get("quality") or ())
+        if not model.constraints and not model.pricing:
+            tiers = ("1K", "2K", "4K")
+        previous = self.resolution.currentText()
+        with QSignalBlocker(self.resolution):
+            self.resolution.clear()
+            self.resolution.addItem("Model default", None)
+            for tier in tiers:
+                self.resolution.addItem(tier, tier)
+            self.resolution.setCurrentIndex(max(0, self.resolution.findText(previous)))
+        self._update_controls()
+
+    def _missing_views(self):
+        return {view for view, preview in self.previews.items() if preview.source.isNull()} | self.blank_views
+
+    def _generate(self, missing_only, *, front_only=False):
+        if not missing_only and not front_only and any(self.paths.values()):
             if QMessageBox.question(self, "Regenerate turnaround", "Generate a new front, side and back view? "
                                     "Save the character after reviewing the new images.") != QMessageBox.Yes:
                 return
         existing = {}
         if missing_only:
+            missing = self._missing_views()
             for view, path in self.paths.items():
-                if path:
+                if view not in missing:
                     try:
                         existing[view] = EditImage.from_file(path)
                     except (OSError, ValueError):
                         continue
-        self.replace_turnaround = not missing_only
+        self.replace_turnaround = not missing_only and not front_only
         self.failed_staging = False
-        operation = partial(generate_character_views, self._draft(), self._model(self.text_model, TextImageModel),
-                            self._model(self.edit_model, EditModel), self.api_key_edit.text().strip(),
-                            aspect_ratio=self.aspect.currentText(), existing=existing, on_view=self.generated_view.emit)
-        self._start_request(operation, self._generation_finished, "Generating character views…")
+        text_model = selected_image_model(self.text_model, TextImageModel)
+        edit_model = selected_image_model(self.edit_model, EditModel)
+        front_prompt = self.prompt_edit.toPlainText() if self.verbatim_prompt.isChecked() else None
+        operation = partial(generate_character_views, self._draft(), text_model, edit_model, self.api_key_edit.text().strip(),
+                            aspect_ratio=self.aspect.currentText(), existing=existing, front_only=front_only,
+                            resolution=self.resolution.currentData(), safe_mode=self.safe_mode.isChecked(),
+                            front_prompt=front_prompt, on_view=self.generated_view.emit)
+        message = "Generating front view…" if front_only else "Generating character views…"
+        self._start_request(operation, self._generation_finished, message)
 
     @Slot(str, object)
     def _received_view(self, view, image):
@@ -533,11 +629,13 @@ class CharacterEditorWindow(QMainWindow):
             self.failed_staging = True
             QMessageBox.warning(self, "Store generated view", str(exc))
             return
-        self.statusBar().showMessage(f"{view} view generated. Working on remaining views…")
+        self.statusBar().showMessage(f"{view} view generated.")
 
-    def _generation_finished(self, _result):
+    def _generation_finished(self, result):
         if self.failed_staging:
             self.statusBar().showMessage("Some generated views could not be stored. Review the available images.")
+        elif result.keys() == {"Front"}:
+            self.statusBar().showMessage("Review the front view. Generate again, complete missing views, or save.")
         else:
             self.statusBar().showMessage("Generation complete. Review the views and Save Character.")
 
@@ -560,7 +658,10 @@ class CharacterEditorWindow(QMainWindow):
 
     @Slot(str)
     def _request_failed(self, message):
-        self.statusBar().showMessage("Request failed. Completed views can still be saved or used to generate missing views.")
+        if self.request_callback == self._models_loaded:
+            self.statusBar().showMessage("Model refresh failed. The previous model lists are still available.")
+        else:
+            self.statusBar().showMessage("Generation stopped. Review the available views before continuing.")
         QMessageBox.warning(self, "Venice request failed", message)
 
     @Slot()
@@ -577,7 +678,8 @@ class CharacterEditorWindow(QMainWindow):
         ready = self.worker is None and self.view_editor is None
         active = ready and self.draft_active
         for widget in (self.library_combo, self.project_button, self.character_list, self.new_button, self.reload_button,
-                       self.new_action, self.open_action, self.api_key_edit, self.text_model, self.edit_model, self.aspect):
+                       self.new_action, self.open_action, self.api_key_edit, self.text_model, self.edit_model, self.aspect,
+                       self.resolution, self.safe_mode, self.verbatim_prompt):
             widget.setEnabled(ready)
         for widget in (self.name_edit, self.description_edit, self.prompt_edit):
             widget.setEnabled(active)
@@ -587,29 +689,49 @@ class CharacterEditorWindow(QMainWindow):
         self.save_action.setEnabled(self.save_button.isEnabled())
         has_key = has_venice_credentials(self.api_key_edit.text().strip())
         self.refresh_models_button.setEnabled(ready and has_key)
-        can_generate_from_text = (active and has_key and bool(self.name_edit.text().strip())
-                                  and bool(self.description_edit.toPlainText().strip() or self.prompt_edit.toPlainText().strip())
-                                  and bool(self.text_model.currentText().strip()))
+        has_prompt = bool(self.prompt_edit.toPlainText().strip())
+        if not self.verbatim_prompt.isChecked():
+            has_prompt = bool(self.name_edit.text().strip() and (has_prompt or self.description_edit.toPlainText().strip()))
+        can_generate_from_text = active and has_key and has_prompt and bool(self.text_model.currentText().strip())
         can_generate_from_image = active and has_key and bool(self.edit_model.currentText().strip())
+        self.generate_front_button.setEnabled(can_generate_from_text)
         self.generate_button.setEnabled(can_generate_from_text and can_generate_from_image)
-        missing = {view for view in VIEWS if self.previews[view].source.isNull()}
+        missing = self._missing_views()
+        self._update_cost(missing)
         self.complete_button.setEnabled(active and has_key and bool(missing)
                                         and ("Front" not in missing or can_generate_from_text)
                                         and (not missing.intersection(("Side", "Back")) or can_generate_from_image))
-        for view, (import_button, edit_button, clear_button, reference_button) in self.view_actions.items():
+        for view, (import_button, edit_button, clear_button, reference_button, full_screen_button) in self.view_actions.items():
+            has_image = active and not self.previews[view].source.isNull()
             import_button.setEnabled(active)
-            edit_button.setEnabled(active and not self.previews[view].source.isNull())
+            edit_button.setEnabled(has_image)
+            full_screen_button.setEnabled(has_image)
             clear_button.setEnabled(active and bool(self.paths[view]))
             reference_button.setEnabled(can_generate_from_image)
+
+    def _update_cost(self, missing):
+        text_model = selected_image_model(self.text_model, TextImageModel)
+        edit_model = selected_image_model(self.edit_model, EditModel)
+        if not text_model.pricing and not edit_model.pricing:
+            self.cost_label.setText("Select Refresh Models to load prices.")
+            return
+        costs = estimate_character_costs(text_model, edit_model, self.aspect.currentText(), missing,
+                                         resolution=self.resolution.currentData())
+        prices = [f"${cost:.4f}" if cost is not None else "unavailable" for cost in costs]
+        self.cost_label.setText(f"Front {prices[0]}   ·   All 3 {prices[1]}   ·   Missing {prices[2]}")
 
     def closeEvent(self, event):
         """Allow closing after generation and unsaved changes have been resolved."""
         if self.worker or self.view_editor or not self._confirm_leave():
             event.ignore()
             return
-        self.preferences.setValue(f"models/{DEFAULT_TEXT_MODEL}", self.text_model.currentText())
-        self.preferences.setValue(f"models/{DEFAULT_REFERENCE_MODEL}", self.edit_model.currentText())
+        text_id = selected_image_model(self.text_model, TextImageModel).model_id
+        edit_id = selected_image_model(self.edit_model, EditModel).model_id
+        self.preferences.setValue(f"models/{DEFAULT_TEXT_MODEL}", text_id)
+        self.preferences.setValue(f"models/{DEFAULT_REFERENCE_MODEL}", edit_id)
         self.preferences.setValue("aspect", self.aspect.currentText())
+        self.preferences.setValue("resolution", self.resolution.currentText())
+        self.preferences.setValue("safe_mode", self.safe_mode.isChecked())
         self.temporary.cleanup()
         super().closeEvent(event)
 

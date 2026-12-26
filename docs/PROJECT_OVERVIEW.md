@@ -197,7 +197,10 @@ Venice chat models. Choose a model, define reusable genre instructions, and
 develop material through a continuing conversation. Manuscripts, scripts,
 treatments, narration, and visual concepts can all begin here.
 
-Export writing in TXT, Markdown, or HTML, save an entire session for reference,
+Story projects keep submitted prompts, responses, the current draft and the
+export directory. Reopen a project to continue the conversation. Each response
+has a number and a Markdown file, an HTML file or both in the project's
+`output/` folder. Export writing in TXT, Markdown, or HTML, save an entire session for reference,
 or turn the latest response into an MP3 narration. This is particularly useful
 for creators who want to work in both written and spoken formats.
 
@@ -224,7 +227,9 @@ cover art, backgrounds, title cards, or opening frames.
 
 The **Image Editor** extends that process with natural-language revisions. View
 each edit alongside the original or previous result, step back through the
-history, and explore alternative directions from an earlier revision. This is a
+history, and explore alternative directions from an earlier revision. **Safe mode**
+controls Venice's blur setting. The editor keeps the previous revision selected
+if the result has no visible detail. This is a
 particularly valuable way to fine-tune an image's mood, lighting, composition,
 and details before committing it to a larger production.
 
@@ -235,7 +240,13 @@ selected image. Screenshot from the application's offline demonstration.*
 
 The **Character Editor** provides a dedicated workspace to establish a cast's
 visual identity. Describe each character, generate three turnaround views from
-text or a reference image, and refine individual views using the Image Editor's revision workflow. Keep
+text or a reference image, and refine individual views using the Image Editor's revision workflow.
+**Refresh Models** updates both image model lists and marks models Venice
+identifies as uncensored with **[Uncensored]**. The editor estimates the cost
+of each generation option. Choose the front resolution and use **Generate Front** to review a design before
+creating the other views. Each image has a **Full Screen** preview. Press
+**Esc** to return to the draft. The editor flags views with
+no visible detail and stops generation when the front image is blank. Keep
 widely reusable characters in the shared global library or save characters
 within a particular project's own directory. The video and slideshow tools
 use the selected character's description and available views, combining multiple
@@ -303,11 +314,18 @@ See the [Image Browser user manual](venice-ai-image-browser-user-manual.md).
 
 ### Give images motion
 
-The standalone **Video Generator** turns a single overall creative prompt into
-a longer sequence of generated clips. It can start from an image or work from
-text alone, using model-supported clip durations to plan the requested output.
-The application coordinates segment prompts, generation, media validation, and
-assembly into one MP4.
+The standalone **Video Generator** saves a prompt, model, media paths,
+character selections and output directory in a reusable JSON project.
+**Uncensored models only** filters the current video catalog using Venice’s
+model metadata. Select a model from the filtered list to use it for the render.
+Characters from the shared or project library supply descriptions for all
+clips and reference images for compatible models. Choose the output aspect ratio
+when the selected model offers one. **Model Settings…** provides resolution and
+other model-specific controls. Choose a supported clip length
+and multiplier or let the app plan clips for a total duration. The generator
+creates the clips in order and assembles one MP4 per render, using the
+project name and render number. The project keeps each video's prompt and
+clip plan for later comparison.
 
 It is well suited to concept films, short promos, atmospheric footage, and quick
 experiments with video models. A Classic Video Generator also provides a
@@ -376,6 +394,12 @@ between the first prompt and the final export.
 | A library of reusable visual assets | Experiment with image models, save successful prompts, refine selected images, and reuse character references across productions. |
 
 ## Start creating
+
+Follow the [Creator User Manual](Creator%20User%20Manual.md) to make a
+narrated film from the sample artwork, or use the
+[Programming User Manual](Programming%20User%20Manual.md) to build a local
+catalog and render an editable timeline from Python. Both books are available
+as Markdown and can be [exported to PDF and Word](../README.md#export-the-manuals).
 
 Venice.ai Tools is available on GitHub. The repository includes the Python
 applications, shared dependencies, illustrated user manuals, and a Linux

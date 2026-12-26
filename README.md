@@ -23,6 +23,36 @@ subject to the license terms. Independent applications may use the shared
 modules under other licenses if they satisfy the LGPL's conditions.
 Third-party materials retain their respective licenses and rights.
 
+## User manuals
+
+- [Creator User Manual](docs/Creator%20User%20Manual.md) walks through the
+  desktop and command-line tools with screenshots, sample prompts, and
+  [Harbor Light artwork](images/manuals/harbor-light.png) for an offline editing exercise.
+- [Programming User Manual](docs/Programming%20User%20Manual.md) covers the
+  shared Python modules, project formats, service clients, Qt integration and
+  a runnable example that catalogs an image and renders a captioned MP4.
+
+### Export the manuals
+
+From a full source checkout, use Python 3.10 or later and Pandoc 2.9 or
+later with Lua filters. For PDF, also install LibreOffice Writer. On Ubuntu
+or Debian, install the export tools with `sudo apt install pandoc libreoffice-writer fonts-liberation`.
+The scripts use the Markdown and PNGs in the checkout. They run independently
+of the application environment and require no API credentials.
+
+```bash
+python3 docs/export_docx.py
+python3 docs/export_pdf.py
+```
+
+Each command builds both books in `dist/manuals/` by default. The PDF script
+creates its own temporary Word documents and uses an isolated LibreOffice
+profile. Pass `creator` or `programming` to build one book and `--output-dir`
+to choose a destination. For example, `python3 docs/export_pdf.py creator --output-dir ~/Documents`.
+Rebuilding replaces the corresponding output. Chapter links stay inside the
+book. Links to source files and companion guides point to the repository's
+`main` branch, so follow the Markdown links for files in your local checkout.
+
 ## Included tools
 
 See the [application guide](docs/APPLICATIONS.md) for GUI and CLI scripts,
@@ -31,14 +61,14 @@ short descriptions and links to each user manual.
 | Tool | Installed command | Purpose |
 | --- | --- | --- |
 | Production Project | `venice-ai-production` | Import a Suno take and its lyrics, publish Audio Post-Processing mixes, and open portable NLVE timelines. |
-| Story Writer | `venice-ai-story-writer` | Write and revise long-form Markdown with Venice chat models. |
+| Story Writer | `venice-ai-story-writer` | Write and revise stories in projects with numbered Markdown and HTML responses. |
 | Text Colorizer | `venice-ai-colorizer` | Apply a dictionary to a queue of text, Markdown and HTML documents and save colorized HTML reports offline. |
 | Image Generator | `venice-ai-image` | Generate image variants with model-aware dimensions, styles, and parameters. |
 | Image Editor | `venice-ai-image-edit` | Compare an original image with successive prompt-driven edits and export revisions. |
 | Image to Text | `venice-ai-image-to-text` | Describe images with Venice vision models, highlight words in stories, organize projects, and review batch filenames and descriptions for a SQLite image catalog. |
 | Image Browser | `venice-ai-image-browser` | Browse local Directory Catalog images and search their saved descriptions and filenames offline. |
 | Character Editor | `venice-ai-character-editor` | Manage global and project-local characters, generate matching front, side and back views from text or reference images, and refine each image. |
-| Video Generator | `venice-ai-video` | Build variable-length image-to-video or text-to-video projects from sequential clips. |
+| Video Generator | `venice-ai-video` | Create a video with reusable characters, stitch sequential clips and keep numbered renders. |
 | Video Project Builder | `venice-ai-video-project` | Build music videos with reusable scenes, vocal isolation, lyric SRT timing, title cards, previews, and captioned renders. |
 | Music Slideshow | `venice-ai-slideshow-project` | Turn WAV or MP3 soundtracks into still-image videos with reusable character references, FFmpeg transitions, title cards, and timed lyrics. |
 | Non-linear Video Editor (NLVE) | `venice-ai-nlve` | Assemble video, still images, mono and stereo audio, title cards and subtitles on a multitrack timeline, mix tracks with live volume and balance, apply clip fades and reverb, and render MP4. |
@@ -50,9 +80,7 @@ short descriptions and links to each user manual.
 | Model Listing Helper | `list-models` | Print model metadata matching Wan 2.7 from the Venice models endpoint. |
 | API Keyring | `venice-ai-keyring` | Store and manage a shared, password-protected Venice API key on Linux, Windows and macOS. See the [Keyring user manual](docs/venice-ai-keyring-user-manual.md). |
 
-For Python integration, reusable module APIs and example code, see the
-[Programming User Manual](docs/Programming%20User%20Manual.md). The
-[Character system programmer’s guide](docs/character-system-programmers-guide.md)
+The [Character system programmer’s guide](docs/character-system-programmers-guide.md)
 explains how to create, store and select global and project-local characters.
 
 ## Requirements
@@ -271,19 +299,23 @@ Start the application:
 venice-ai-story-writer
 ```
 
-Use the Story Writer to develop prompts and produce long-form Markdown:
+To keep a story across sessions, choose **New Project…**, select a parent folder and enter a project name. New projects start with both **.md** and **.html** checked under **Project output**. For a project named `Harbor`, the first reply goes to `Harbor/output/Harbor-1.md` and `Harbor/output/Harbor-1.html`. Each file contains just that reply. Uncheck either format to save future replies in the other format alone. Each reply advances the number once.
+
+The project saves each submitted prompt, the response, the current draft and export settings in `project.venice-story-writer-project.json`. Use **Open Project…** and select the project folder to resume. **File → Save Project** saves the draft and retries missing response files. **File → Close Project** saves and returns to a blank session. You can also write without a project.
+
+**Export Directory…** sets the project's starting folder for manual saves and exports. It defaults to `output/` and updates when you save to another folder. Automatic response files always go to the project's `output/`.
 
 1. Choose a chat model. Select **Refresh Models** to retrieve the current uncensored text models and their pricing metadata from Venice.
 2. Set **Max tokens** to limit the size of the response.
 3. Choose a genre. Select **None** to send your prompt and any prior turns without the app's system prompt. Select **Edit Genres** to add, change, or delete reusable genre instructions.
 4. Enter a request and select **Send**, or press `Ctrl+Enter`. You can drop UTF-8 `.txt` and `.md` files into **Request** to append their contents. Markdown files are converted to plain text.
-5. Revise the request and send it again to continue the in-memory conversation.
+5. Revise the request and send it again to continue the conversation.
 6. Save the latest response as TXT, Markdown, or HTML, or export all session prompts and responses as Markdown.
 7. To create an MP3 narration of the latest response, choose a speech model and voice, then select **Save Audio** and choose an output file.
 
 The cost line estimates the next request's maximum USD cost from live model pricing. Input tokens are approximated locally and output cost is calculated from the selected maximum token count, so the actual cost may be lower.
 
-The prompt remains in the editor after generation to make iteration easier. **Clear Prompt** asks for confirmation and removes only the current prompt text while preserving the session context. **Clear Response** asks for confirmation and removes the visible response and all in-memory prompt/response context. Session context is not saved automatically.
+The prompt remains in the editor after generation. **Clear Prompt** clears the editor and keeps the conversation. **Clear Response** clears the display and starts a fresh conversation. A project retains earlier prompts, responses and numbered files after either action. Without a project, the conversation lasts for the current session.
 
 Custom genres are stored in a JSON file beside the application's platform settings file. Successful save and export locations are remembered between runs.
 
@@ -349,14 +381,14 @@ venice-ai-image-edit
 ```
 
 1. Select **Open Image** and choose a PNG, JPEG, or WebP file.
-2. Choose a Venice editing model. **Refresh Models** loads the current image-editing models, output constraints and base prices. FireRed is the initial default.
-3. Describe an edit in the prompt field and select **Apply Edit** (or press `Ctrl+Enter`).
+2. Choose a Venice editing model. **Refresh Models** loads the current image-editing models, output constraints and base prices. The selector marks models Venice identifies as uncensored with **[Uncensored]**. FireRed is the initial default.
+3. Choose a supported resolution and aspect ratio. **Safe mode** controls Venice's blur setting and starts off. Describe an edit in the prompt field and select **Apply Edit** (or press `Ctrl+Enter`).
 4. View the result beside the original. The **Compare with** selector can instead show the previous revision for a closer comparison of the last edit.
 5. Enter another prompt and apply it. The selected revision is the source for the next request.
 6. Use **Undo**, **Redo**, **Reset to Original**, or the edit history to revisit earlier images. Editing an earlier revision creates another history entry, preserving the other revisions.
 7. Use **Save Image As** to export the selected revision as PNG, JPEG, or WebP.
 
-The original and generated revisions are held in memory for the current session. Save the revisions you want to keep before opening another image or closing the editor. The displayed base price excludes any input-image or prompt-enhancement charges.
+The editor flags results Venice reports as blurred. If an edit has no visible detail, the previous revision stays selected. The original and generated revisions are held in memory for the current session. Save the revisions you want to keep before opening another image or closing the editor. The displayed base price excludes any input-image or prompt-enhancement charges.
 
 ### Command-line image editing
 
@@ -448,11 +480,11 @@ Launch the standalone character generator and library manager.
 venice-ai-character-editor
 ```
 
-You can also pass an existing video, slideshow or Suno music project JSON file on the command line, or choose **Open Project…** in the editor. Use **Global Library** for reusable characters and the project library for characters specific to that production. Video and slideshow projects offer a **Character Editor…** button and a character-library reload control.
+You can also pass an existing video, slideshow or Suno music project JSON file on the command line, or choose **Open Project…** in the editor. Use **Global Library** for reusable characters and the project library for characters specific to that production. Use **Character Editor…** in the Video Generator, Video Project Builder or Music Slideshow to open the current project’s library.
 
 1. Select a character or choose **New Character**. Enter its name, description and generation prompt.
-2. Choose the text-to-image model, image-to-image model and aspect ratio. Select **Generate All 3 Views** to generate a front view and derive separate side and back views from it. **Generate Missing Views** can complete a character from an existing front image.
-3. Choose **Generate from Image…** for any view to create that angle from an existing character view or a local image file. Import or clear individual views, or choose **Edit…** to refine an image with the Image Editor's comparison, prompt and revision-history features. Choose **Use This View** to return the selected revision.
+2. Select **Refresh Models** beside the API key to update both model lists and the USD estimates for the front, all three views and missing views. Look for **[Uncensored]** on models Venice identifies as uncensored. Choose the models, aspect ratio and front resolution. **Safe mode** controls Venice's blur setting. Use **Generate Front** to review a design or try a revised prompt. Select **Use front prompt as written** to send only the text in **Generation prompt** for the front. Select **Generate Missing Views** to complete the character from the reviewed front, or **Generate All 3 Views** to create a new turnaround in one operation.
+3. Choose **Generate from Image…** for any view to create that angle from an existing character view or a local image file. Select **Full Screen** under any image to inspect it and press **Esc** to return to the draft. Replace a view marked **no visible detail** with **Import…** or regenerate it. The editor stops a turnaround if the front image is blank. Choose **Edit…** to refine an image with the Image Editor's comparison, prompt and revision-history features. Choose **Use This View** to return the selected revision.
 4. Select **Save Character**. Global definitions and images are stored under `~/.local/share/venice-ai-video/`. Project-local definitions and images are stored under `<project>/characters/`. Reference-based video, slideshow and Image Generator requests automatically combine the available front, side and back views into one reference sheet per character, alongside its description. A single available view is sent directly.
 
 ![Character Editor showing three character views](images/character-editor/01-turnaround.png)
@@ -473,29 +505,22 @@ Start the application:
 venice-ai-video
 ```
 
-This is the recommended video workflow. It supports both **Image-to-video** and **Text-to-video** modes and discovers current video models from `/api/v1/models?type=video`.
+1. Select **New…** and save the project JSON. For example, `Harbor Light.venice-render.json` sets the initial **Project name** to *Harbor Light*. Edit the name to change the filename of future renders. **Open…** reloads the project. **Save** stores the current form, and **Generate** saves it automatically.
+2. Choose **Image-to-video** or **Text-to-video**. Use **Refresh Models** to fetch the current catalog. Check **Uncensored models only** to limit the list to models Venice marks as uncensored. If the filter hides your current model, choose a listed model before generating or clear the filter to restore your selection. [Venice applies content rules by video model](https://docs.venice.ai/guides/media/video-generation#adult-content).
+   Choose **Aspect ratio** from the model’s supported values. The generator sends that value for each clip and its price quote. If the model determines framing from the source, the selector shows **Model default**. Use **Model Settings…** for resolution and other model-specific options. For image-to-video, choose a starting image. Reference-to-video models can also accept ordered **Reference images** within the displayed limit.
+3. Under **Characters**, select **Choose…** to check one or more shared or project characters. Use **Character Editor…** to create or edit them. The generator reads the latest descriptions for each render. Models that support flat references receive one image per character with views, after any manually selected references. These images count toward the model limit.
+4. Choose a **Clip length** and set **Multiplier**. A 5-second clip at ×3 requests three generations for one 15-second video. The total and clip count update as you edit. If the model has no published durations, the tool marks its suggested lengths as estimated. Choose **Automatic** to enter an exact total and let the tool combine supported lengths.
+5. Choose an **Output directory** or use the project folder. Check **Next render** and describe the complete video in the prompt editor. Select **Generate**.
 
-### Image-to-video
+The generator uses a Venice chat model to divide the prompt into timed segments. It requests quotes when available, generates the clips in order and stitches them with FFmpeg. When you supply a starting image, the last decoded frame of each clip starts the next one. With references alone, each clip uses those references and its own prompt.
 
-1. Choose **Image-to-video** mode and refresh the model list.
-2. Select a starting image. It supplies the first frame of the first segment.
-3. For a reference-to-video model, optionally add ordered reference images. The interface enforces the model's advertised or known reference-image limit.
-4. Choose the final MP4 path and requested output length.
-5. Describe the complete video in the prompt editor.
-6. Select **Generate**.
+Venice evaluates each clip separately. **Preferred** indicates a local catalog preference. Only an explicit **uncensored** label indicates the catalog designation. The status log identifies the failed clip, the queue or retrieval step and the error Venice returned. A final job error stops polling. [Venice video errors](https://docs.venice.ai/guides/media/video-generation#errors)
 
-The application asks a Venice chat model to divide the complete prompt into timed segment prompts. It generates each clip in sequence, extracts the last frame, and supplies that frame as the source for the next clip. This helps preserve visual continuity across the final video.
+Each video uses the project name and render number, starting with `Harbor Light-1.mp4`. The next render is `Harbor Light-2.mp4`, even after reopening the project or changing the output directory. The generator skips existing files. A failed generation leaves the index available for retry.
 
-### Text-to-video
+The project JSON stores the mode, model, model settings, image paths, character selections, output directory, duration choices and current prompt. Keep the project’s `characters/` directory beside its JSON when moving the project. The `renders` array records each completed video’s index, path, prompt, selected characters, clip lengths and individual segment prompts. Keep the original images accessible. Use **Load Prompt** and **Save Prompt** to exchange TXT or Markdown files. Enable **Retain intermediate files** to keep the segment MP4s, continuation frames and segment plan in a separate folder beside the finished video.
 
-1. Choose **Text-to-video** mode and select a compatible model.
-2. Choose the final MP4 path and output length.
-3. Enter the complete video prompt. A starting image is not used in this mode.
-4. Select **Generate**.
-
-For either mode, the requested duration must be expressible using durations supported by the selected model. The tool plans the smallest suitable set of segments, requests a quote for each segment when the quote endpoint is available, queues the jobs, polls them to completion, validates the returned media, and stitches the clips with FFmpeg.
-
-Use **Load Prompt** and **Save Prompt** for TXT or Markdown prompt files. Enable **Retain intermediate files** to keep the generated segment MP4s, continuation-frame images, and segment-plan JSON. When the option is disabled, those artifacts are removed after the final MP4 has been validated. The retention choice, starting-image path, and prompt directory are remembered between runs.
+For a worked example, see [Animate a scene](docs/Creator%20User%20Manual.md#7-animate-a-scene).
 
 Some Seedance requests require explicit face-processing consent. If Venice returns that requirement, the application displays the provider's explanation and asks before resubmitting the request with consent.
 
@@ -826,7 +851,7 @@ venice-ai-video
 
 - **The application cannot find the API key:** Open **Venice AI API Keyring** to store or unlock the shared key. In environment mode, export `VENICE_API_KEY` in the terminal or provide it in a supported local credential file.
 - **Video generation reports that FFmpeg is missing:** Install FFmpeg and confirm that `ffmpeg -version` succeeds in the active terminal.
-- **A requested video duration is rejected:** Choose a duration that can be composed from the selected model's supported clip lengths, or select another model.
+- **A requested video duration is rejected:** Refresh the model list and choose a supported clip length. In **Automatic** mode, enter a total that can be composed from the listed lengths.
 - **Model or pricing data is unavailable:** Confirm network access and API credentials, then use the relevant **Refresh** button. The applications retain fallback model IDs where possible.
 - **A long TTS request times out:** Increase `VENICE_TTS_TIMEOUT` or reduce `VENICE_TTS_CHUNK_SIZE` before starting the application.
 - **A generated response ends early:** Increase **Max tokens** in the Story Writer or ask the model to continue.

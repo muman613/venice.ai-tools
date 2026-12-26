@@ -3,6 +3,10 @@
 import base64
 import importlib
 import importlib.util
+import json
+import shutil
+import subprocess
+import time
 from io import BytesIO
 import os
 from contextlib import ExitStack, contextmanager
@@ -14,19 +18,21 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from PIL import Image
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QKeySequence, QPalette
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QFileDialog, QListWidget, QMessageBox
 
 import install
+from modules.character_editor import character_project_paths
 from modules.qt_theme import theme_palette
+from modules.video_project import Character, load_project_characters, save_characters
 
 
 def desktop_window_specs():
     """Load the window classes and the native project handlers for each desktop command."""
     specifications = (
         ("venice-ai-keyring", "modules.keyring_gui", "KeyringWindow", None),
-        ("venice-ai-story-writer", None, "StoryWriterWindow", None),
+        ("venice-ai-story-writer", None, "StoryWriterWindow", ("new_project", "open_project")),
         ("venice-ai-colorizer", "modules.colorizer_gui", "ColorizerWindow", ("new_project", "open_project")),
         ("venice-ai-image", None, "ImageGenerationWindow", ("new_project", "open_project")),
         ("venice-ai-image-edit", "modules.image_edit_gui", "ImageEditorWindow", None),
@@ -34,7 +40,7 @@ def desktop_window_specs():
         ("venice-ai-image-browser", "modules.image_catalog_browser_gui", "ImageCatalogBrowserWindow", None),
         ("venice-ai-character-editor", "modules.character_editor_gui", "CharacterEditorWindow",
          ("_new_character", "_open_project")),
-        ("venice-ai-video", None, "VideoWindow", None),
+        ("venice-ai-video", None, "VideoWindow", ("new_project", "open_project")),
         ("venice-ai-video-project", None, "ProjectWindow", ("new_project", "load_project_dialog")),
         ("venice-ai-slideshow-project", None, "SlideshowWindow", ("_new_project", "_choose_project")),
         ("venice-ai-video-classic", None, "OneMinuteWindow", None),
@@ -81,6 +87,7 @@ def isolated_window(command, module, window_class, root, handlers=None):
             stack.enter_context(patch.object(window_class, "refresh_models"))
         if command == "venice-ai-video":
             stack.enter_context(patch.object(window_class, "startup", return_value=None))
+            stack.enter_context(patch.object(window_class, "load_video_models"))
         if command == "venice-ai-video-classic":
             stack.enter_context(patch.object(window_class, "ensure_api_key", return_value=None))
         callbacks = [stack.enter_context(patch.object(window_class, handler)) for handler in handlers or ()]
@@ -148,6 +155,313 @@ class SuiteMenuTests(unittest.TestCase):
                     self.assertFalse(window.isFullScreen())
                     actions["Quit"].trigger()
                     self.assertFalse(window.isVisible())
+
+    def test_video_generator_filters_only_explicitly_uncensored_models(self):
+        """Filter the live catalog without guessing from prose or switching the current model."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        models = [
+            {"id": "flagged", "model_spec": {"uncensored": True}},
+            {"id": "trait", "model_spec": {"traits": ["uncensored"]}},
+            {"id": "restricted", "model_spec": {"uncensored": False, "traits": ["uncensored"]}},
+            {"id": "unknown", "model_spec": {"description": "Unrestricted duration"}},
+        ]
+        options = [module.model_option(model) for model in models]
+        with tempfile.TemporaryDirectory() as directory:
+            with isolated_window(command, module, window_class, Path(directory)) as (window, _):
+                mode = window.selected_generation_mode()
+                window.catalog[mode] = options
+                window.populate_models(options[2])
+                window.uncensored_only.setChecked(True)
+                self.assertEqual(window.video_model_combo.count(), 2)
+                self.assertEqual(window.video_model_combo.currentIndex(), -1)
+                self.assertFalse(window.generate_button.isEnabled())
+                window.uncensored_only.setChecked(False)
+                self.assertEqual(window.selected_video_model(), "restricted")
+                window.uncensored_only.setChecked(True)
+                window.video_model_combo.setCurrentIndex(window.find_video_model_index("trait"))
+                self.assertTrue(window.generate_button.isEnabled())
+                window.uncensored_only.setChecked(False)
+                self.assertEqual(window.selected_video_model(), "trait")
+                window.catalog[mode] = [options[2]]
+                window.uncensored_only.setChecked(True)
+                self.assertEqual(window.video_model_combo.count(), 0)
+                self.assertFalse(window.generate_button.isEnabled())
+
+    def test_video_generator_restores_project_and_clip_plan(self):
+        """Reopen an offline reference project and keep its ordered inputs and model settings."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "Harbor.venice-render.json"
+            model = module.VideoModelOption(
+                "test-reference-to-video", "Test", durations=("10s", "5s"), max_reference_images=2,
+                resolutions=("720p",),
+            )
+            with isolated_window(command, module, window_class, root) as (window, _):
+                window.populate_models(model)
+                window.source_file_edit.setText(str(root / "start.png"))
+                window.reference_files = [str(root / "b.png"), str(root / "a.png")]
+                window.output_dir_edit.setText(str(root / "renders"))
+                window.prompt_input.setPlainText("Waves at dusk")
+                window.clip_length_combo.setCurrentIndex(window.clip_length_combo.findData(10))
+                window.multiplier_spin.setValue(3)
+                with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")):
+                    self.assertTrue(window.new_project())
+            with isolated_window(command, module, window_class, root) as (window, _):
+                with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")):
+                    self.assertTrue(window.open_project())
+                self.assertEqual(window.selected_video_model(), model.model_id)
+                self.assertEqual(window.source_file_edit.text(), str(root / "start.png"))
+                self.assertEqual(window.reference_files, [str(root / "b.png"), str(root / "a.png")])
+                self.assertEqual(window.output_dir_edit.text(), str(root / "renders"))
+                self.assertEqual(window.prompt_input.toPlainText(), "Waves at dusk")
+                self.assertEqual(window.current_model_settings()["resolution"], "720p")
+                self.assertEqual(window.planned_durations(), [10, 10, 10])
+                self.assertEqual(window.output_preview.text(), "Harbor-1.mp4")
+                window.clip_length_combo.setCurrentIndex(window.clip_length_combo.findData(0))
+                window.output_seconds_spin.setValue(15)
+                self.assertEqual(window.planned_durations(), [10, 5])
+                self.assertTrue(window.save_project())
+
+    def test_video_generator_reference_model_aspect_ratio(self):
+        """Restore a legacy null ratio and send the selected ratio to both quote and queue."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        model = module.model_option({
+            "id": "seedance-2-5-reference-to-video-basic",
+            "model_spec": {"constraints": {"model_type": "image-to-video", "durations": [5],
+                                           "aspect_ratios": ["21:9", "16:9", "9:16"]}},
+        })
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "Legacy.venice-render.json"
+            project = module.RenderProject("Legacy", module.IMAGE_TO_VIDEO_MODE, model, str(root),
+                                           model_settings={"aspect_ratio": None}, clip_seconds=5)
+            project.save(path)
+            with isolated_window(command, module, window_class, root) as (window, _):
+                self.assertTrue(window.activate_project(path))
+                self.assertEqual(window.aspect_ratio_combo.currentData(), "16:9")
+                window.aspect_ratio_combo.setCurrentText("9:16")
+
+                def change_settings(dialog):
+                    ratio = next(combo for combo in dialog.findChildren(QComboBox) if combo.findData("9:16") >= 0)
+                    self.assertEqual(ratio.currentData(), "9:16")
+                    ratio.setCurrentText("21:9")
+                    dialog.accept()
+                    return dialog.result()
+
+                with patch.object(module.VideoSettingsDialog, "exec", change_settings):
+                    window.model_settings_button.click()
+                self.assertEqual(window.aspect_ratio_combo.currentData(), "21:9")
+                self.assertTrue(window.save_project())
+                saved = module.RenderProject.load(path)
+                self.assertEqual(saved.model_settings["aspect_ratio"], "21:9")
+                worker = module.VeniceVideoWorker(
+                    api_key="test", prompt="Waves", source_file="", output_file=root / "clip.mp4",
+                    video_model=model.model_id, generation_mode=saved.mode, total_seconds=5,
+                    segment_durations=[5], video_resolution=None, video_aspect_ratio=saved.model_settings["aspect_ratio"],
+                    reference_files=[], retain_intermediate_files=False,
+                )
+                self.assertEqual(worker.quote_payload(5)["aspect_ratio"], "21:9")
+                with patch.object(worker, "queue_video_segment") as queue:
+                    worker.generate_video_segment(module.Segment(1, 5, "Waves"), root / "clip.mp4",
+                                                  reference_data_urls=["data:image/png;base64,AA=="])
+                self.assertEqual(queue.call_args.args[2]["aspect_ratio"], "21:9")
+                worker.session.close()
+        image_model = module.VideoModelOption("seedance-2-5-image-to-video-basic", "Image")
+        self.assertIsNone(module.default_model_settings(image_model, module.IMAGE_TO_VIDEO_MODE)["aspect_ratio"])
+        fallback = module.VideoModelOption(model.model_id, "Reference")
+        self.assertEqual(module.default_model_settings(fallback, module.IMAGE_TO_VIDEO_MODE)["aspect_ratio"], "16:9")
+
+    def test_video_generator_character_references(self):
+        """Keep scoped character selections and tag sheets after manually chosen images."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "Cast.venice-render.json"
+            model = module.VideoModelOption(
+                "seedance-reference-to-video", "Test", durations=("5s",), max_reference_images=2,
+            )
+            with isolated_window(command, module, window_class, root) as (window, _):
+                window.populate_models(model)
+                window.output_dir_edit.setText(str(root / "exports"))
+                window.reference_files = [str(root / "background.png")]
+                with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")):
+                    self.assertTrue(window.new_project())
+                paths = character_project_paths(path)
+                self.assertEqual(paths.root, root)
+                for view in ("front", "side"):
+                    Image.new("RGB", (16, 16), "red").save(root / f"{view}.png")
+                save_characters([Character("Mara", "Red coat", str(root / "front.png"),
+                                           side_image_path=str(root / "side.png"))], paths.character_library)
+                shared = [Character("Mara", "Blue coat")]
+
+                def check_characters(dialog):
+                    items = dialog.findChild(QListWidget)
+                    self.assertEqual([items.item(i).text() for i in range(items.count())],
+                                     ["Mara", "Mara (Project)"])
+                    for index in range(items.count()):
+                        items.item(index).setCheckState(Qt.Checked)
+                    return QDialog.Accepted
+
+                with patch.object(window, "character_library", return_value=load_project_characters(paths, shared)), \
+                        patch.object(QDialog, "exec", check_characters):
+                    window.choose_characters()
+                self.assertTrue(window.save_project())
+            with isolated_window(command, module, window_class, root) as (window, _):
+                with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")):
+                    self.assertTrue(window.open_project())
+                self.assertEqual(window.character_names, ["Mara", "project:Mara"])
+                self.assertEqual(window.reference_files, [str(root / "background.png")])
+                with patch.object(window, "character_library", return_value=load_project_characters(paths, shared)):
+                    prompt, images = window.character_inputs(model, 1)
+                    self.assertEqual(len(images), 1)
+                    self.assertEqual(Path(images[0]).parent, paths.character_images / ".reference-sheets")
+                    self.assertIn("Mara: Red coat. Match identity and appearance to <Image 2>", prompt)
+                    self.assertIn("front, side", prompt)
+                    self.assertIn("Mara: Blue coat", prompt)
+                    window.set_character_names(["project:Missing"])
+                    with self.assertRaisesRegex(ValueError, "missing"):
+                        window.character_inputs(model, 1)
+                    window.set_character_names(["Mara", "project:Mara"])
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg and FFprobe")
+    def test_video_generator_uses_last_frame_and_reports_second_queue_failure(self):
+        """The last quarter-second differs from the frame half a second before the end."""
+        _, module, _, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "start.png"
+            Image.new("RGB", (64, 64), "green").save(source)
+            clip = root / "fixture.mp4"
+            subprocess.run([
+                "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=64x64:d=0.75:r=12",
+                "-f", "lavfi", "-i", "color=blue:s=64x64:d=0.25:r=12",
+                "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "libx264", str(clip),
+            ], check=True)
+            worker = module.VeniceVideoWorker(
+                api_key="test", prompt="A color change", source_file=source, output_file=root / "result.mp4",
+                video_model="test-image-to-video", generation_mode=module.IMAGE_TO_VIDEO_MODE,
+                total_seconds=2, segment_durations=[1, 1], video_resolution=None, video_aspect_ratio=None,
+                reference_files=[], retain_intermediate_files=False,
+            )
+            errors = []
+            worker.failed.connect(errors.append)
+            segments = [module.Segment(1, 1, "Change color"), module.Segment(2, 1, "Continue")]
+            rejected = module.VeniceAPIError(422, module.VIDEO_QUEUE_URL, '{"error":"Content policy"}')
+            with (patch.object(worker, "estimate_generation_cost"),
+                  patch.object(worker, "segment_story", return_value=segments),
+                  patch.object(worker, "post_json", side_effect=[{"queue_id": "first"}, rejected]) as post,
+                  patch.object(worker, "poll_video_job", side_effect=lambda **kw: shutil.copyfile(clip, kw["output_path"]))):
+                worker.run()
+            self.assertEqual(post.call_count, 2)
+            data_url = post.call_args.args[1]["image_url"]
+            with Image.open(BytesIO(base64.b64decode(data_url.split(",", 1)[1]))) as frame:
+                red, _, blue = frame.convert("RGB").getpixel((32, 32))
+                self.assertGreater(blue, red)
+            self.assertIn("Segment 2 of 2 failed during queue", errors[0])
+            self.assertIn("Content policy", errors[0])
+
+    def test_video_generator_stops_polling_terminal_errors(self):
+        """A final provider failure must not be treated as a transient HTTP 500 or 503."""
+        _, module, _, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        worker = module.VeniceVideoWorker(
+            api_key="test", prompt="Waves", source_file="", output_file="unused.mp4",
+            video_model="test-text-to-video", generation_mode=module.TEXT_TO_VIDEO_MODE,
+            total_seconds=2, segment_durations=[1, 1], video_resolution=None, video_aspect_ratio=None,
+            reference_files=[], retain_intermediate_files=False,
+        )
+        self.addCleanup(worker.session.close)
+        for status, body in ((500, {"credits_refunded": False}), (503, {"error": {"credits_refunded": True}}),
+                             (500, {"retryable": False}), (500, {"error": {"type": "provider_content_policy"}})):
+            with self.subTest(status=status, body=body):
+                response = Mock(ok=False, status_code=status, headers={}, json=lambda: body)
+                with (patch.object(worker.session, "post", return_value=response) as poll,
+                      patch.object(worker, "wait_or_cancel", side_effect=AssertionError("Unexpected retry"))):
+                    with self.assertRaises(module.VeniceAPIError) as error:
+                        worker.poll_video_job("second", module.Segment(2, 1, "Continue"), Path("unused.mp4"),
+                                              worker.video_model, None)
+                    self.assertEqual(json.loads(error.exception.body), body)
+                    poll.assert_called_once()
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg and FFprobe")
+    def test_video_generator_stitches_and_numbers_successful_renders(self):
+        """Run the worker with local clips and verify the saved history across failure and restart."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "Harbor.venice-render.json"
+            clip = root / "fixture.mp4"
+            subprocess.run([
+                "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=blue:s=64x64:d=1",
+                "-c:v", "libx264", str(clip),
+            ], check=True)
+            queued = []
+            concepts = []
+
+            def post_json(worker, url, payload):
+                if url == module.VIDEO_QUOTE_URL:
+                    return {"quote": 1}
+                concepts.append(payload["messages"][-1]["content"])
+                segments = [{"description": f"Part {i}"} for i in range(len(worker.segment_durations))]
+                return {"choices": [{"message": {"content": json.dumps(segments)}}]}
+
+            def queue(worker, segment, output_path, payload):
+                queued.append(payload)
+                shutil.copyfile(clip, output_path)
+
+            def render(window):
+                window.generate()
+                deadline = time.monotonic() + 10
+                while window.thread is not None and time.monotonic() < deadline:
+                    self.app.processEvents()
+                    time.sleep(0.01)
+                self.assertIsNone(window.thread)
+
+            with patch.object(module.VideoWindow, "character_library", return_value=[Character("Mara", "Blue coat")]), \
+                    patch.object(module.VideoWindow, "ensure_api_key", return_value=True), \
+                    patch.object(module.VeniceVideoWorker, "post_json", post_json), \
+                    patch.object(module.VeniceVideoWorker, "queue_video_segment", queue), \
+                    patch.object(QMessageBox, "information"), patch.object(QMessageBox, "critical") as error:
+                with isolated_window(command, module, window_class, root) as (window, _):
+                    window.generation_mode_combo.setCurrentIndex(1)
+                    window.populate_models(module.VideoModelOption("test-text-to-video", "Test", durations=("1s",)))
+                    window.multiplier_spin.setValue(3)
+                    window.prompt_input.setPlainText("First prompt")
+                    window.set_character_names(["Mara"])
+                    with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")):
+                        render(window)
+                    error.assert_not_called()
+                    self.assertEqual([item["duration"] for item in queued], ["1s"] * 3)
+                    self.assertIn("Mara: Blue coat", concepts[0])
+                    self.assertTrue(all("Mara: Blue coat" in item["prompt"] for item in queued))
+                    self.assertTrue(all("reference_image_urls" not in item for item in queued))
+                    duration = subprocess.check_output([
+                        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                        "-of", "default=nw=1:nk=1", str(root / "Harbor-1.mp4"),
+                    ])
+                    self.assertAlmostEqual(float(duration), 3, delta=0.1)
+                with isolated_window(command, module, window_class, root) as (window, _):
+                    with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")):
+                        self.assertTrue(window.open_project())
+                    self.assertEqual(window.selected_generation_mode(), module.TEXT_TO_VIDEO_MODE)
+                    window.project_name_edit.setText("Harbor Light")
+                    window.prompt_input.setPlainText("Second prompt")
+                    window.multiplier_spin.setValue(1)
+                    with patch.object(module.VeniceVideoWorker, "queue_video_segment", side_effect=RuntimeError("Failed")):
+                        render(window)
+                    error.assert_called_once()
+                    self.assertEqual(window.output_preview.text(), "Harbor Light-2.mp4")
+                    self.assertFalse((root / "Harbor Light-2.mp4").exists())
+                    render(window)
+                    self.assertTrue((root / "Harbor Light-2.mp4").is_file())
+                    self.assertEqual(json.loads(path.read_text())["name"], "Harbor Light")
+                    history = json.loads(path.read_text())["renders"]
+                    self.assertEqual([item["index"] for item in history], [1, 2])
+                    self.assertEqual([item["prompt"] for item in history], ["First prompt", "Second prompt"])
+                    self.assertEqual(history[0]["segment_prompts"], [item["prompt"] for item in queued[:3]])
+                    self.assertEqual(history[1]["character_names"], ["Mara"])
+                    (root / "Harbor Light-3.mp4").touch()
+                    self.assertEqual(window.project.next_output()[0], 4)
 
     def test_image_generator_creates_and_reopens_native_project(self):
         """New Project works from a fresh installation with no output directory selected."""
@@ -271,6 +585,72 @@ class SuiteMenuTests(unittest.TestCase):
                     with isolated_window(command, module, window_class, root) as (reopened, _):
                         self.assertTrue(reopened.theme_actions[selected].isChecked())
                         self.assertEqual(self.app.palette().color(QPalette.Window), theme_palette(selected).color(QPalette.Window))
+
+    def test_story_writer_project_saves_numbered_responses_and_restores_context(self):
+        """Drive the project controls and chat worker with local responses across a reopen."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-story-writer")
+        with tempfile.TemporaryDirectory() as directory, \
+                isolated_window(command, module, window_class, Path(directory)) as (window, _):
+            root = Path(directory) / "Harbor"
+            output = root / "output"
+            with patch.object(QFileDialog, "getExistingDirectory", return_value=directory), \
+                    patch.object(module.QInputDialog, "getText", return_value=("Harbor", True)):
+                window.new_project_button.click()
+            window.models_loaded_once = True
+            window.api_key_edit.setText("fixture")
+
+            def send(prompt, response):
+                window.prompt_input.setPlainText(prompt)
+                result = Mock()
+                result.json.return_value = {"choices": [{"message": {"content": response}}]}
+                with patch.object(module, "require_venice_api_key", return_value="fixture"), \
+                        patch.object(module.requests, "post", return_value=result) as post:
+                    window.send_button.click()
+                    deadline = time.monotonic() + 5
+                    while window.thread and time.monotonic() < deadline:
+                        self.app.processEvents()
+                        time.sleep(0.01)
+                    self.assertIsNone(window.thread)
+                    return post.call_args.kwargs["json"]["messages"]
+
+            self.assertTrue(window.md_checkbox.isChecked())
+            self.assertTrue(window.html_checkbox.isChecked())
+            send("Begin", "# First")
+            self.assertEqual((output / "Harbor-1.md").read_text(), "# First")
+            first_html = (output / "Harbor-1.html").read_text()
+            self.assertIn("<h1>First</h1>", first_html)
+            self.assertNotIn("Begin", first_html)
+            window.html_checkbox.click()
+            send("Continue", "# Second")
+            self.assertEqual((output / "Harbor-2.md").read_text(), "# Second")
+            self.assertFalse((output / "Harbor-2.html").exists())
+            window.html_checkbox.click()
+            window.md_checkbox.click()
+            window.html_checkbox.click()
+            self.assertTrue(window.html_checkbox.isChecked())
+            with patch.object(QFileDialog, "getExistingDirectory", return_value=directory):
+                window.export_directory_button.click()
+            window.prompt_input.setPlainText("Next draft")
+            window.close_project_action.trigger()
+            with patch.object(QFileDialog, "getExistingDirectory", return_value=str(root)):
+                window.open_project_button.click()
+            self.assertEqual(window.prompt_input.toPlainText(), "Next draft")
+            self.assertEqual(window.story_markdown(), "# Second")
+            self.assertEqual(window.last_save_directory(), Path(directory))
+            self.assertFalse(window.md_checkbox.isChecked())
+            self.assertTrue(window.html_checkbox.isChecked())
+            messages = send("Finish", "# Third")
+            self.assertEqual([message["content"] for message in messages[-5:]],
+                             ["Begin", "# First", "Continue", "# Second", "Finish"])
+            third_html = (output / "Harbor-3.html").read_text()
+            self.assertIn("<h1>Third</h1>", third_html)
+            self.assertNotIn("Finish", third_html)
+            self.assertNotIn("Second", third_html)
+            self.assertFalse((output / "Harbor-3.md").exists())
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+                window.clear_response_button.click()
+            self.assertFalse(module.StoryProject.load(root).history)
+            self.assertEqual(len(module.StoryProject.load(root).entries), 3)
 
     def test_story_writer_restyles_existing_response_without_changing_content(self):
         """Switch the live rich-text response while leaving its saved Markdown intact."""

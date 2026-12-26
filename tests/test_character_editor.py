@@ -4,23 +4,30 @@ import base64
 import importlib.util
 import io
 import json
+import os
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from PIL import Image
-from PySide6.QtCore import QSettings
+from PIL import Image, ImageDraw
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QPalette
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
-from modules.character_editor import generate_character_view, generate_character_views, character_project_paths
+from modules.character_editor import (
+    character_image_has_detail, character_project_paths, estimate_character_costs,
+    generate_character_view, generate_character_views,
+)
 from modules.character_editor_gui import CharacterEditorWindow
 from modules.image_edit import EditImage, EditModel
+from modules.image_edit_gui import ImagePreview
 from modules.music_video import ProjectPaths
-from modules.slideshow_project import Slide, SlideshowProject, TextImageModel, slide_inputs
+from modules.slideshow_project import (
+    DEFAULT_REFERENCE_MODEL, DEFAULT_TEXT_MODEL, Slide, SlideshowProject, TextImageModel, slide_inputs,
+)
 from modules.video_project import (Character, Scene, build_scene_prompt, load_characters, load_project_characters,
                                    misplaced_project_assets, save_characters, update_character)
 
@@ -28,7 +35,9 @@ from modules.video_project import (Character, Scene, build_scene_prompt, load_ch
 def image_fixture(color):
     """Create a decodable portrait that meets the editor upload limit."""
     buffer = io.BytesIO()
-    Image.new("RGB", (192, 320), color).save(buffer, format="PNG")
+    portrait = Image.new("RGB", (192, 320), "white")
+    ImageDraw.Draw(portrait).ellipse((40, 50, 152, 270), fill=color)
+    portrait.save(buffer, format="PNG")
     return EditImage.from_bytes(buffer.getvalue())
 
 
@@ -44,6 +53,14 @@ class CharacterEditorTests(unittest.TestCase):
         self.images = [image_fixture(color) for color in ("red", "green", "blue")]
         self.text_model = TextImageModel("test-front", "Test Front", {"aspectRatios": ["9:16"]})
         self.edit_model = EditModel("test-edit", "Test Edit", constraints={"aspectRatios": ["9:16"]})
+
+    def _wait_for_request(self, window):
+        for _ in range(200):
+            QApplication.processEvents()
+            if window.worker is None:
+                return
+            QTest.qWait(10)
+        self.fail("Character editor request did not finish")
 
     def test_three_views_use_one_front_reference(self):
         """Generate the front by text and transform that same source into both other angles."""
@@ -78,8 +95,37 @@ class CharacterEditorTests(unittest.TestCase):
                 self.assertEqual(base64.b64decode(payload["image"]), source.data)
                 self.assertEqual(payload["model"], self.edit_model.model_id)
                 self.assertEqual(payload["aspect_ratio"], "9:16")
+                self.assertIs(payload["safe_mode"], False)
                 self.assertIn(angle, payload["prompt"])
                 self.assertIn("Match the supplied reference image", payload["prompt"])
+
+    def test_blank_views_stop_generation_before_replacing_a_draft(self):
+        """Reject gradients and blank edits before staging them or starting dependent requests."""
+        buffer = io.BytesIO()
+        Image.linear_gradient("L").resize((768, 1376)).save(buffer, format="PNG")
+        gradient = EditImage.from_bytes(buffer.getvalue())
+        self.assertFalse(character_image_has_detail(gradient))
+        buffer = io.BytesIO()
+        Image.new("RGB", (192, 320), "tan").save(buffer, format="PNG")
+        self.assertFalse(character_image_has_detail(EditImage.from_bytes(buffer.getvalue())))
+        character = Character("Mara", "Red coat")
+        completed = {}
+        with (patch("modules.character_editor.generate_text_image", return_value=gradient),
+              patch("modules.character_editor.edit_image", return_value=gradient) as edit):
+            with self.assertRaisesRegex(ValueError, "front view with no visible detail"):
+                generate_character_views(character, self.text_model, self.edit_model, "test-key",
+                                         on_view=completed.__setitem__)
+            with self.assertRaisesRegex(ValueError, "front view has no visible detail"):
+                generate_character_views(character, None, self.edit_model, "test-key", existing={"Front": gradient})
+            with self.assertRaisesRegex(ValueError, "reference image has no visible detail"):
+                generate_character_view(character, "Side", gradient, self.edit_model, "test-key")
+            edit.assert_not_called()
+            self.assertEqual(completed, {})
+            with self.assertRaisesRegex(ValueError, "side view with no visible detail"):
+                generate_character_views(character, None, self.edit_model, "test-key",
+                                         existing={"Front": self.images[0]}, on_view=completed.__setitem__)
+            edit.assert_called_once()
+            self.assertEqual(completed, {})
 
     def test_partial_completion_can_resume(self):
         """Keep the paid front and retry the missing views after an edit failure."""
@@ -184,8 +230,145 @@ class CharacterEditorTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "changed"):
             update_character(original, Character("Mara", "Stale"), self.global_file)
 
+    def test_full_screen_views_return_to_the_draft_on_escape(self):
+        """Show each draft image at full screen and leave the editor and its draft intact."""
+        app = QApplication.instance() or QApplication([])
+        settings = QSettings(str(self.root / "settings.ini"), QSettings.IniFormat)
+        with patch("modules.character_editor_gui.QSettings", return_value=settings):
+            window = CharacterEditorWindow(global_library=self.global_file)
+        window.show()
+        window.new_button.click()
+        window.name_edit.setText("Mara")
+        for view, image in zip(("Front", "Side", "Back"), self.images):
+            button = window.view_actions[view][-1]
+            self.assertFalse(button.isEnabled())
+            window._stage_image(view, image)
+            self.assertTrue(button.isEnabled())
+        draft = window._draft()
+        for view in ("Front", "Side", "Back"):
+            window.view_actions[view][-1].click()
+            app.processEvents()
+            dialog = app.activeModalWidget()
+            self.assertTrue(dialog.isFullScreen())
+            self.assertEqual(dialog.windowType(), Qt.Window)
+            self.assertEqual(dialog.frameGeometry(), dialog.screen().geometry())
+            preview = dialog.findChild(ImagePreview)
+            self.assertEqual(preview.source.cacheKey(), window.previews[view].source.cacheKey())
+            self.assertEqual(preview.pixmap().size(), preview.source.size().scaled(
+                preview.size(), Qt.KeepAspectRatio))
+            QTest.keyClick(dialog, Qt.Key_Escape)
+            app.processEvents()
+            self.assertIsNone(app.activeModalWidget())
+            self.assertTrue(window.isVisible())
+            self.assertEqual(window._draft(), draft)
+        window.view_actions["Side"][2].click()
+        self.assertFalse(window.view_actions["Side"][-1].isEnabled())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Discard):
+            self.assertTrue(window.close())
+
+    def test_cost_estimates_use_selected_tier_and_only_required_models(self):
+        """Use the same front resolution as generation and count only missing requests."""
+        text = TextImageModel("front", "Front", {"defaultResolution": "2K"},
+                              {"resolutions": {"1K": {"usd": 0.06}, "2K": {"usd": 0.11}}})
+        edit = EditModel("edit", "Edit", {"inpaint": {"usd": 0.05}})
+        front, total, remaining = estimate_character_costs(text, edit, "9:16", {"Side", "Back"})
+        self.assertEqual(front, 0.11)
+        self.assertAlmostEqual(total, 0.21)
+        self.assertEqual(remaining, 0.10)
+        self.assertEqual(estimate_character_costs(text, self.edit_model, "9:16", {"Front"}), (0.11, None, 0.11))
+        self.assertEqual(estimate_character_costs(self.text_model, edit, "9:16", {"Side"}), (None, None, 0.05))
+
+    @patch.dict(os.environ, {"VENICE_CREDENTIAL_SOURCE": "environment"})
+    def test_gui_front_request_uses_explicit_image_settings(self):
+        """Send an unmodified prompt and the selected resolution and Safe mode to Venice."""
+        app = QApplication.instance() or QApplication([])
+        settings = QSettings(str(self.root / "settings.ini"), QSettings.IniFormat)
+        with (patch("modules.character_editor_gui.get_venice_api_key", return_value="test-key"),
+              patch("modules.character_editor_gui.QSettings", return_value=settings)):
+            window = CharacterEditorWindow(global_library=self.global_file)
+        window.show()
+        window.new_button.click()
+        model = TextImageModel("qwen-image-3-pro", "Qwen Image 3 Pro", {"defaultResolution": "1K"},
+                               {"resolutions": {"1K": 0.05, "2K": 0.09}})
+        window._models_loaded(([model], [self.edit_model]))
+        window.aspect.setCurrentText("16:9")
+        window.resolution.setCurrentText("2K")
+        window.verbatim_prompt.setChecked(True)
+        window.prompt_edit.setPlainText("A paperclip on a desk")
+        self.assertIn("Front $0.0900", window.cost_label.text())
+        response = Mock(ok=True, headers={"content-type": "application/json"})
+        response.json.return_value = {"images": [base64.b64encode(self.images[0].data).decode()]}
+        with patch("modules.slideshow_project.requests.post", return_value=response) as post:
+            window.generate_front_button.click()
+            self._wait_for_request(window)
+            post.assert_called_once()
+            payload = post.call_args.kwargs["json"]
+            self.assertEqual(payload["prompt"], "A paperclip on a desk")
+            self.assertEqual(payload["model"], model.model_id)
+            self.assertEqual(payload["resolution"], "2K")
+            self.assertEqual(payload["aspect_ratio"], "16:9")
+            self.assertEqual(payload["quality"], "high")
+            self.assertIs(payload["safe_mode"], False)
+            window.safe_mode.setChecked(True)
+            window.generate_front_button.click()
+            self._wait_for_request(window)
+            self.assertIs(post.call_args.kwargs["json"]["safe_mode"], True)
+        with patch("modules.character_editor_gui.QMessageBox.question", return_value=QMessageBox.Discard):
+            self.assertTrue(window.close())
+
+    @patch.dict(os.environ, {"VENICE_CREDENTIAL_SOURCE": "environment"})
+    def test_gui_review_front_before_completing_turnaround(self):
+        """Regenerate from a new prompt without edits and use the approved front for missing views."""
+        app = QApplication.instance() or QApplication([])
+        settings = QSettings(str(self.root / "settings.ini"), QSettings.IniFormat)
+        front = self.images[0].save(self.root / "front.png")
+        side = self.images[1].save(self.root / "side.png")
+        blank = self.root / "blank.png"
+        Image.new("RGB", (192, 320), "tan").save(blank)
+        save_characters([Character("Mara", "Red coat", str(front), "Old prompt", str(side), str(blank))],
+                        self.global_file)
+        with (patch("modules.character_editor_gui.get_venice_api_key", return_value="test-key"),
+              patch("modules.character_editor_gui.QSettings", return_value=settings)):
+            window = CharacterEditorWindow(global_library=self.global_file)
+        window.show()
+        previous = dict(window.paths)
+        text = TextImageModel("front", "Front", pricing={"generation": {"usd": 0.06}})
+        edit_model = EditModel("edit", "Edit", {"inpaint": {"usd": 0.05}})
+        window._models_loaded(([text], [edit_model]))
+        window.edit_model.setEditText("")
+        self.assertTrue(window.generate_front_button.isEnabled())
+        self.assertFalse(window.generate_button.isEnabled())
+        self.assertIn("Front $0.0600", window.cost_label.text())
+        self.assertIn("All 3 unavailable", window.cost_label.text())
+        window.prompt_edit.setPlainText("New prompt")
+        with (patch("modules.character_editor.generate_text_image", return_value=self.images[2]) as generate,
+              patch("modules.character_editor.edit_image", return_value=self.images[0]) as edit):
+            window.generate_front_button.click()
+            self.assertFalse(window.generate_front_button.isEnabled())
+            self._wait_for_request(window)
+            generate.assert_called_once()
+            self.assertIn("New prompt", generate.call_args.args[1])
+            self.assertNotIn("Old prompt", generate.call_args.args[1])
+            edit.assert_not_called()
+            self.assertEqual(EditImage.from_file(window.paths["Front"]), self.images[2])
+            self.assertEqual(window.paths["Side"], previous["Side"])
+            self.assertEqual(window.paths["Back"], previous["Back"])
+            self.assertEqual(load_characters(self.global_file)[0].generation_prompt, "Old prompt")
+            window.edit_model.setCurrentIndex(0)
+            self.assertIn("All 3 $0.1600", window.cost_label.text())
+            self.assertIn("Missing $0.0500", window.cost_label.text())
+            window.complete_button.click()
+            self._wait_for_request(window)
+            edit.assert_called_once()
+            self.assertEqual(edit.call_args.args[0], self.images[2])
+            self.assertIn("rear view", edit.call_args.args[1])
+        self.assertFalse(window.complete_button.isEnabled())
+        window.save_button.click()
+        self.assertTrue(window.close())
+
+    @patch.dict(os.environ, {"VENICE_CREDENTIAL_SOURCE": "environment"})
     def test_gui_generation_save_and_reopen(self):
-        """Use the real editor controls with mocked Venice responses and verify saved views."""
+        """Refresh both catalogs, generate with raw IDs and verify saved views and preferences."""
         app = QApplication.instance() or QApplication([])
         settings = QSettings(str(self.root / "settings.ini"), QSettings.IniFormat)
         with (patch("modules.character_editor_gui.get_venice_api_key", return_value="test-key"),
@@ -196,29 +379,53 @@ class CharacterEditorTests(unittest.TestCase):
         app.processEvents()
         self.assertEqual(window.palette().color(QPalette.Window).name(), "#202124")
         self.assertEqual(settings.value("appearance/theme"), "dark")
+        text_catalog = Mock()
+        text_catalog.json.return_value = {"data": [
+            {"id": "a-front", "model_spec": {"uncensored": False}},
+            {"id": DEFAULT_TEXT_MODEL, "model_spec": {"uncensored": True}},
+        ]}
+        edit_catalog = Mock(ok=True)
+        edit_catalog.json.return_value = {"data": [
+            {"id": "a-edit", "model_spec": {}},
+            {"id": DEFAULT_REFERENCE_MODEL, "model_spec": {"uncensored": True}},
+        ]}
+        with patch("modules.slideshow_project.requests.get", side_effect=[text_catalog, edit_catalog] * 2) as get:
+            for _ in range(2):
+                window.refresh_models_button.click()
+                self.assertFalse(window.refresh_models_button.isEnabled())
+                self._wait_for_request(window)
+                self.assertEqual(window.text_model.currentText(), f"[Uncensored] {DEFAULT_TEXT_MODEL}")
+                self.assertEqual(window.edit_model.currentText(), f"[Uncensored] {DEFAULT_REFERENCE_MODEL}")
+        self.assertEqual([call.kwargs["params"]["type"] for call in get.call_args_list],
+                         ["image", "inpaint", "image", "inpaint"])
+        self.assertEqual(window.text_model.itemText(0), "a-front")
+        self.assertEqual(window.edit_model.itemText(0), "a-edit")
         window.new_button.click()
         window.name_edit.setText("Demo")
         window.description_edit.setPlainText("A character")
         window.prompt_edit.setPlainText("An illustration")
-        with (patch("modules.character_editor.generate_text_image", return_value=self.images[0]),
-              patch("modules.character_editor.edit_image", side_effect=self.images[1:])):
+        with (patch("modules.character_editor.generate_text_image", return_value=self.images[0]) as generate,
+              patch("modules.character_editor.edit_image", side_effect=self.images[1:]) as edit):
             window.generate_button.click()
-            for _ in range(200):
-                app.processEvents()
-                if window.worker is None:
-                    break
-                QTest.qWait(10)
-        self.assertIsNone(window.worker)
+            self._wait_for_request(window)
+        self.assertEqual(generate.call_args.args[2].model_id, DEFAULT_TEXT_MODEL)
+        self.assertEqual(edit.call_args.kwargs["model"].model_id, DEFAULT_REFERENCE_MODEL)
         self.assertTrue(all(not preview.source.isNull() for preview in window.previews.values()))
         window.save_button.click()
         character, = load_characters(self.global_file)
         self.assertEqual(character.generation_prompt, "An illustration")
         self.assertEqual(EditImage.from_file(character.side_image_path), self.images[1])
+        window.safe_mode.setChecked(True)
         with (patch("modules.image_edit_gui.get_venice_api_key", return_value=""),
               patch("modules.image_edit_gui.QSettings", return_value=settings)):
             window.view_actions["Side"][1].click()
             editor = window.view_editor
             app.processEvents()
+            self.assertEqual(editor.model_combo.currentText(), f"[Uncensored] {DEFAULT_REFERENCE_MODEL}")
+            self.assertEqual(editor.selected_model().model_id, DEFAULT_REFERENCE_MODEL)
+            self.assertTrue(editor.safe_mode_check.isChecked())
+            editor.safe_mode_check.setChecked(False)
+            self.assertFalse(window.safe_mode.isChecked())
             self.assertEqual(editor.palette().color(QPalette.Window).name(), "#202124")
             editor.theme_actions["light"].trigger()
             self.assertTrue(window.theme_actions["light"].isChecked())
@@ -226,13 +433,10 @@ class CharacterEditorTests(unittest.TestCase):
             editor.theme_actions["dark"].trigger()
             self.assertTrue(window.theme_actions["dark"].isChecked())
             editor.prompt_edit.setPlainText("Change the color")
-            with patch("modules.image_edit_gui.edit_image", return_value=self.images[2]):
+            with patch("modules.image_edit_gui.edit_image", return_value=self.images[2]) as edit_view:
                 editor.apply_button.click()
-                for _ in range(200):
-                    app.processEvents()
-                    if editor.worker is None:
-                        break
-                    QTest.qWait(10)
+                self._wait_for_request(editor)
+            self.assertIs(edit_view.call_args.kwargs["safe_mode"], False)
             self.assertEqual(editor.session.current.image, self.images[2])
             editor.save_button.click()
             for _ in range(20):
@@ -247,6 +451,8 @@ class CharacterEditorTests(unittest.TestCase):
         app.processEvents()
         self.assertEqual(window.palette().color(QPalette.Window).name(), "#f0f0f0")
         self.assertTrue(window.close())
+        self.assertEqual(settings.value(f"models/{DEFAULT_TEXT_MODEL}"), DEFAULT_TEXT_MODEL)
+        self.assertEqual(settings.value(f"models/{DEFAULT_REFERENCE_MODEL}"), DEFAULT_REFERENCE_MODEL)
 
     def test_gui_generate_individual_reference_views(self):
         """Generate from a file and existing views, preserving other views and failed targets."""
@@ -262,19 +468,11 @@ class CharacterEditorTests(unittest.TestCase):
         self.assertTrue(window.view_actions["Front"][3].isEnabled())
         self.assertFalse(window.generate_button.isEnabled())
 
-        def wait_for_request():
-            for _ in range(200):
-                app.processEvents()
-                if window.worker is None:
-                    break
-                QTest.qWait(10)
-            self.assertIsNone(window.worker)
-
         with (patch("modules.character_editor_gui.QFileDialog.getOpenFileName", return_value=(str(reference_file), "")),
               patch("modules.character_editor.edit_image", return_value=self.images[1]) as edit):
             window.view_actions["Front"][3].click()
             self.assertFalse(window.view_actions["Side"][3].isEnabled())
-            wait_for_request()
+            self._wait_for_request(window)
             self.assertEqual(edit.call_args.args[0], self.images[0])
             self.assertIn("front view", edit.call_args.args[1])
         self.assertEqual(EditImage.from_file(window.paths["Front"]), self.images[1])
@@ -284,7 +482,7 @@ class CharacterEditorTests(unittest.TestCase):
         with (patch("modules.character_editor_gui.QInputDialog.getItem", return_value=("Front view", True)),
               patch("modules.character_editor.edit_image", return_value=self.images[2]) as edit):
             window.view_actions["Side"][3].click()
-            wait_for_request()
+            self._wait_for_request(window)
             self.assertEqual(edit.call_args.args[0], self.images[1])
         self.assertEqual(window.paths["Front"], front_path)
         side_path = window.paths["Side"]
@@ -292,7 +490,7 @@ class CharacterEditorTests(unittest.TestCase):
         with (patch("modules.character_editor_gui.QInputDialog.getItem", return_value=("Side view", True)),
               patch("modules.character_editor.edit_image", return_value=self.images[0]) as edit):
             window.view_actions["Back"][3].click()
-            wait_for_request()
+            self._wait_for_request(window)
             self.assertEqual(edit.call_args.args[0], self.images[2])
         self.assertEqual(window.paths["Front"], front_path)
         self.assertEqual(window.paths["Side"], side_path)
@@ -303,13 +501,13 @@ class CharacterEditorTests(unittest.TestCase):
               patch("modules.character_editor.edit_image", side_effect=RuntimeError("offline")),
               patch("modules.character_editor_gui.QMessageBox.warning")):
             window.view_actions["Front"][3].click()
-            wait_for_request()
+            self._wait_for_request(window)
         self.assertEqual(window.paths, previous)
 
         with (patch("modules.character_editor_gui.QInputDialog.getItem", return_value=("Back view", True)),
               patch("modules.character_editor.edit_image", return_value=self.images[2])):
             window.view_actions["Front"][3].click()
-            wait_for_request()
+            self._wait_for_request(window)
         self.assertEqual(window.paths["Side"], previous["Side"])
         self.assertEqual(window.paths["Back"], previous["Back"])
         self.assertEqual(EditImage.from_file(window.paths["Front"]), self.images[2])

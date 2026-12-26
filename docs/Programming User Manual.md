@@ -4,6 +4,12 @@ Venice.ai Tools and Suno Music Project
 
 Programmer reference for the shared Python modules
 
+For a first integration, run the [offline example](#24-build-a-local-catalog-and-video)
+from the repository root. It produces a searchable image catalog, a styled
+HTML report and a video project you can reopen in NLVE. For a specific task,
+start with the [module finder](#where-to-begin). The [Creator User Manual](Creator%20User%20Manual.md)
+shows how the desktop applications use the resulting files.
+
 ## Contents
 
 - [1. Development environment](#1-development-environment)
@@ -29,10 +35,17 @@ Programmer reference for the shared Python modules
 - [21. Image to Text](#21-image-to-text)
 - [22. Venice credential storage](#22-venice-credential-storage)
 - [23. Text Colorizer](#23-text-colorizer)
+- [24. Build a local catalog and video](#24-build-a-local-catalog-and-video)
+- [25. Story Writer projects](#25-story-writer-projects)
 
 ## 1. Development environment
 
-This manual documents the shared `modules` package, its locally implemented functions and classes, their method signatures, return values, relevant side effects and example integrations. The desktop entry points are covered in the architecture overview. The task-specific application code and end-user instructions remain available in their respective source files and manuals.
+Import the shared `modules` package from a checkout. For a separate application,
+add the checkout root to your environment's Python search path and install its
+root requirements in the same environment. Keep the package directory intact
+so imports between modules and bundled resources resolve. For example, from
+the checkout root on Linux, run `PYTHONPATH="$PWD" python /path/to/my_tool.py`.
+Use a pinned checkout when you depend on specific signatures or project formats.
 
 The repository requires Python 3.10 or later. The examples in this manual run
 from a source checkout. For desktop shortcuts and commands on `PATH`, see the
@@ -42,7 +55,7 @@ Run these development setup commands from the repository root.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 Install FFmpeg and FFprobe for video, subtitles, and audio duration probing. FFmpeg must include the libass subtitles filter for caption rendering. Demucs and faster-whisper support local stem separation and transcription, and their first use may download model weights. PySide6 provides the desktop interfaces. Requests, Pillow, Beautiful Soup and Markdown handle Venice API calls, image data and text extraction. Suno connectivity uses the MCP client, httpx2 and Pydantic.
@@ -133,13 +146,13 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 
 | Application or utility | Entry point | Principal shared dependencies |
 | --- | --- | --- |
-| Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `tts` for narration. Venice chat and prompt management are implemented in the script. |
+| Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `story_project` for history and exports, `tts` for narration. Venice chat runs in the script. |
 | Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library). |
 | Image Editor | [venice-ai-image-edit.py](../venice-ai-image-edit.py) | `image_edit`, `image_edit_gui`. The executable dispatches to the CLI when arguments are supplied. |
 | Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_catalog`, `image_catalog_gui`, `image_edit` for image decoding and `colorizer` for highlighting. Arguments select CLI mode. |
 | Image Browser | [venice-ai-image-browser.py](../venice-ai-image-browser.py) | `image_catalog`, `image_catalog_browser_gui`, `image_edit_gui`, `qt_theme`, `qt_window`. An optional argument opens a catalog file or directory. |
 | Character Editor | [venice-ai-character-editor.py](../venice-ai-character-editor.py) | `character_editor`, `character_editor_gui`, `video_project`, `slideshow_project`, `image_edit`, `image_edit_gui`, `qt_theme`. |
-| Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution. The script contains the video-model, quote, generation and stitching worker used by the Project Builder. |
+| Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution, `video_project` for duration choices and exclusive file publication. The Project Builder reuses the video generation worker. |
 | Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `music_video`, `project_wizard`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
 | Music Slideshow | [venice-ai-slideshow-project.py](../venice-ai-slideshow-project.py) | `slideshow_project`, `image_edit`, `music_video`, `video_project`, `project_wizard`, `title_preview`, `tts`, `qt_theme`. |
 | Suno Library CLI | [suno-library.py](../suno-library.py) | `suno_mcp`, SQLite, CSV, JSON. |
@@ -153,7 +166,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Model Listing Helper | [list-models.py](../list-models.py) | Queries Venice models and prints metadata matching Wan 2.7. |
 | API Keyring | [venice-ai-keyring.py](../venice-ai-keyring.py) | `venice_credentials`, `venice_credentials_linux`, `venice_credentials_windows`, `venice_credentials_macos`, `keyring_gui`, `qt_credentials`. |
 
-The diagram shows the principal module relationships.
+The diagram shows the principal module relationships. Each arrow points from a caller to a dependency.
 
 ```mermaid
 flowchart TD
@@ -188,18 +201,33 @@ flowchart TD
 
 ### Where to begin
 
-| Programming task | Start with |
-| --- | --- |
-| Edit an image or keep revisions | `EditImage`, `edit_image()`, `EditSession` |
-| Generate or manage character views | `generate_character_views()`, `load_characters()`, `load_project_characters()`, `update_character()` |
-| Obtain current image pricing | `fetch_edit_models()`, `EditModel.base_price()`, `image_unit_price()` |
-| Synthesize narration | `text_to_mp3()`, `text_file_to_mp3()` |
-| Create portable media projects | `ProjectPaths`, `new_project_paths()`, `SlideshowProject`, `MusicProject` |
-| Align lyrics and generate SRT | `TimedWord`, `align_lyrics_to_words()`, `format_srt()` |
-| Plan video or still durations | `plan_scene_durations()`, `plan_slides()`, `timeline_frames()` |
-| Render a slideshow | `image_plan()`, `generate_still()`, `render_slideshow()` |
-| Generate or resume Suno music | `MusicProject.new_generation()`, `run_generation()` |
-| Add a Qt title preview or theme | `StillTitlePreview`, `theme_palette()` |
+The module names below are relative to `modules`. For example, import
+`Clip` with `from modules.video_editor import Clip`. Use the chapter links
+for argument types, return values, error handling and file ownership.
+
+| Task | Module and entry point | Chapter |
+| --- | --- | --- |
+| Edit a still | `image_edit.EditSession`, `image_edit.edit_image` | [3](#3-image-editing) |
+| Embed a Qt image preview | `image_edit_gui.ImagePreview` | [4](#4-image-editor-gui) |
+| Estimate an image request | `venice_pricing.image_unit_price` | [5](#5-venice-image-pricing) |
+| Narrate a document | `tts.text_file_to_mp3`, `tts_project.TtsProject` | [6](#6-text-to-speech) |
+| Read HTML | `html_text_extractor.extract_text_from_html` | [7](#7-html-text-extraction) |
+| Align lyrics | `music_video.align_lyrics_to_words` | [8](#8-music-video-and-subtitle-processing) |
+| Plan scenes and characters | `video_project.plan_scene_durations`, `character_editor.generate_character_views` | [9](#9-video-project-management) |
+| Create a project wizard | `project_wizard.NewProjectWizard` | [10](#10-video-project-wizard) |
+| Preview a title | `title_preview.StillTitlePreview` | [11](#11-still-title-preview) |
+| Render a slideshow | `slideshow_project.render_slideshow` | [12](#12-slideshow-projects) |
+| Connect to Suno | `suno_mcp.connect_suno` | [13](#13-suno-authorization-and-mcp) |
+| Manage song requests | `suno_music_project.MusicProject` | [14](#14-suno-music-projects) |
+| Prepare a draft | `venice_songwriting.parse_songwriting` | [15](#15-venice-songwriting) |
+| Style Qt windows | `qt_theme.theme_palette` | [16](#16-qt-themes) |
+| Mix audio | `audio_post_processing.AudioProject`, `audio_timeline.TimelineEdit` | [18](#18-audio-post-processing) |
+| Assemble a film | `video_editor.VideoEditorProject`, `video_editor.render_project` | [19](#19-non-linear-video-editing) |
+| Publish a mix | `production_project.ProductionProject` | [20](#20-production-projects) |
+| Describe and catalog images | `image_to_text.describe_image`, `image_catalog.apply_catalog` | [21](#21-image-to-text) |
+| Authenticate a request | `venice_credentials.VeniceRequestAuth` | [22](#22-venice-credential-storage) |
+| Highlight documents | `colorizer.story_html`, `colorizer_project.ColorizerProject` | [23](#23-text-colorizer) |
+| Save story prompts and responses | `story_project.StoryProject` | [25](#25-story-writer-projects) |
 
 ## 3. Image editing
 
@@ -222,13 +250,14 @@ This is the headless API and session implementation for instruction-driven image
 
 ### EditModel
 
-`EditModel(model_id, name, pricing={}, constraints={}, privacy="")` is a frozen dataclass. The mapping defaults are independent dictionaries for each instance.
+`EditModel(model_id, name, pricing={}, constraints={}, privacy="", uncensored=False)` is a frozen dataclass. The mapping defaults are independent dictionaries for each instance.
 
 | Attribute or method | Behavior |
 | --- | --- |
 | `model_id`, `name` | Service model identifier and human-readable name. |
 | `pricing`, `constraints` | Raw pricing and capability metadata returned by Venice. |
 | `privacy` | Reported privacy tier. |
+| `uncensored` | True only when Venice returns the boolean `true` in `model_spec.uncensored`. |
 | `resolutions` (property) | Tuple of advertised resolution tiers, or an empty tuple. |
 | `aspect_ratios` (property) | Tuple of single-image aspect ratios. Empty when the model explicitly disables that control. |
 | `prompt_limit` (property) | Maximum prompt character count from metadata or fallback. |
@@ -236,12 +265,13 @@ This is the headless API and session implementation for instruction-driven image
 
 ### EditImage
 
-`EditImage(data, format, width, height)` is a frozen dataclass representing an image snapshot. Prefer the factory methods so its metadata is verified.
+`EditImage(data, format, width, height, blurred=False)` is a frozen dataclass representing an image snapshot. Prefer the factory methods so its metadata is verified. `blurred` records a positive `x-venice-is-blurred` response header for an edit. This flag is held in memory.
 
 | Attribute or method | Behavior |
 | --- | --- |
 | `data`, `format`, `width`, `height` | Encoded bytes, Pillow format name and pixel dimensions. |
-| `from_bytes(data)` (class method) | Creates an immutable snapshot of a PNG, JPEG or WebP. Fully decodes the image and raises `ValueError` on invalid or unsupported data. |
+| `from_bytes(data, *, blurred=False)` (class method) | Creates an immutable snapshot of a PNG, JPEG or WebP. Fully decodes the image and raises `ValueError` on invalid or unsupported data. |
+| `has_visible_detail()` | Estimates local color variation in a thumbnail. Returns false for flat colors and smooth gradients. |
 | `from_file(path)` (class method) | Reads the file and calls `from_bytes()`. The snapshot retains its bytes when the source file moves or changes. |
 | `validate_input()` | Raises `ValueError` when the encoded size or total pixel count falls outside the Venice upload constraints. |
 | `save(path)` | Exports to the format indicated by the filename extension, atomically replaces the destination and returns a `Path`. Matching formats preserve the original bytes. Conversion to JPEG places transparency on a white background. |
@@ -354,6 +384,14 @@ Source file [modules/image_edit_gui.py](../modules/image_edit_gui.py).
 
 The Qt layer presents the reusable image session with two previews, model controls, history and a prompt editor. All widget mutations belong on the application's GUI thread. Synchronous network requests are performed by a `RequestWorker`.
 
+### Image model selectors
+
+`populate_image_models(combo, models, selected_id, default_id="")` fills an editable
+Qt combo box with `EditModel` or `TextImageModel` objects and prefixes flagged items
+with **[Uncensored]**. It selects the requested ID, the default ID if available,
+or the first item. `selected_image_model(combo, model_class)` resolves a label
+or typed ID to a catalog model, or creates a model for a custom ID.
+
 ### RequestWorker (QThread)
 
 `RequestWorker(operation, parent=None)` receives a zero-argument callable, usually a partially bound API function.
@@ -384,7 +422,7 @@ The Qt layer presents the reusable image session with two previews, model contro
 | `selected_model()` | Returns the current catalog `EditModel` or an option created from a manually entered model ID. |
 | `refresh_models()` | Launches model discovery when a key is present and no request is running. |
 | `models_loaded(models)` | Fills the model selector, retaining the selected ID when available. |
-| `model_changed(*_args)` | Rebuilds the resolution and aspect-ratio controls from the selected model. |
+| `model_changed(*_args)` | Rebuilds the resolution and aspect-ratio controls from the selected model and retains supported selections. |
 | `update_cost(*_args)` | Displays the base price and indicates optional enhancement charges. |
 | `update_controls(*_args)` | Enables or disables controls according to the session, API key, prompt length and active request. |
 | `confirm_discard()` | Returns whether it is acceptable to discard the current session after checking for unsaved revisions. |
@@ -395,8 +433,8 @@ The Qt layer presents the reusable image session with two previews, model contro
 | `select_revision(index)` | Selects a revision from the history list. |
 | `undo()`, `redo()` | Navigate the session's current branch and refresh the display. |
 | `reset()` | Selects revision 0 while retaining the history. |
-| `apply_edit()` | Starts an edit of the active image using the current model, prompt and settings. |
-| `edit_finished(prompt, model, image)` | Adds the successful edit to the session and history list, then displays it. |
+| `apply_edit()` | Starts an edit of the active image using the current model, prompt and settings. Sends the boolean state of `safe_mode_check` explicitly. |
+| `edit_finished(prompt, model, image)` | Adds the edit to history and marks any reported blur. If the image lacks visible detail, warns the user and keeps the current revision selected. |
 | `save_image()` | Prompts for a path and exports the selected revision. Tracks saved revision indices. |
 | `start_request(operation, on_success, message)` | Starts the background worker, shows progress and disables conflicting actions. |
 | `request_succeeded(result)` | Main-thread Qt slot that calls the registered success callback. |
@@ -762,6 +800,46 @@ print(video)
 
 ## 9. Video project management
 
+### Video Generator documents
+
+The video catalog uses `model_spec.uncensored` when it is a boolean. When the flag is absent, `is_uncensored_model(model)` checks for the exact `uncensored` trait. The **Uncensored models only** checkbox filters the current catalog in memory. The project stores the chosen model ID and settings. The video queue accepts model-specific parameters and has no `safe_mode` field.
+
+The **preferred** label comes from the local model list. In particular,
+the fallback `seedance-2-0-enhanced-reference-to-video` has `uncensored=False`.
+The worker submits a separate prompt for each clip. With a starting image,
+it calls `extract_final_frame(..., exact=True)` for each continuation. Without
+one, the worker reuses the reference images and omits `image_url`.
+Failed queue and retrieval requests report the segment number and stage.
+`poll_video_job()` stops on a terminal response with `credits_refunded`,
+`retryable: false` or `provider_content_policy`, even for a transient HTTP status.
+
+The [Video Generator](../venice-ai-video.py) uses version 1 `*.venice-render.json` documents. Its `RenderProject(name, mode, model, output_directory, ...)` dataclass holds a `VideoModelOption` snapshot, `model_settings`, `starting_image`, ordered `reference_images`, `character_names`, the current `prompt` and `retain_intermediate_files`. The mode is `image-to-video` or `text-to-video`. The JSON stores paths to the input files.
+
+| API | Behavior |
+| --- | --- |
+| `RenderProject.load(path)` | Reads a `Path` and returns a validated project. Invalid data raises `ValueError`. |
+| `project.validate_name()` | Raises `ValueError` for an empty name, path separators, a null character or a dot directory name. |
+| `project.save(path)` | Writes UTF-8 JSON using `QSaveFile`. The window holds a `QLockFile` while a project is open. |
+| `project.next_output(directory=None)` | Returns the next `(index, Path)` after the highest recorded index, skipping occupied filenames. The directory defaults to `output_directory`. |
+| `VideoWindow.character_library()` | Returns shared characters and, for an open project, local entries under the JSON file’s parent. |
+| `VideoWindow.character_inputs(option, reference_count)` | Resolves the selected keys and returns `(continuity_text, image_paths)`. Missing characters raise `ValueError`. On models supporting flat references, the first character image uses index `reference_count + 1`. |
+| `VideoWindow.planned_durations()` | Returns a list of seconds. Fixed length repeats `clip_seconds` exactly `multiplier` times. A zero `clip_seconds` selects automatic planning for `automatic_seconds`. |
+| `model_aspect_ratios(model, *, reference_video=False)` | Returns the model's catalog choices or fallback ratios for Seedance reference models. With a Seedance reference video, includes `adaptive` and `auto` for source matching. |
+| `default_model_settings(model, mode)` | Returns the initial resolution and aspect ratio. Prefers 16:9 when supported, with automatic source framing for compatible image models. Models without selectable ratios use `None`. |
+| `VideoWindow.current_model_settings()` | Combines defaults and saved choices for the active mode and model. Replaces missing or unsupported ratios with the current default. |
+| `VideoWindow.update_aspect_ratio()` | Synchronizes the main selector with the selected model and its saved settings. |
+| `VideoWindow.aspect_ratio_changed()` | Stores the selected ratio in the active model's settings for project saves and rendering. |
+
+The main **Aspect ratio** selector and **Model Settings…** edit the same
+value. `VeniceVideoWorker.clip_payload()` sends the selected ratio to both
+the quote and queue endpoints. Seedance reference-to-video edits using
+`auto` or `adaptive` need reference video URLs and their combined duration for
+the quote. Older projects with a null ratio use the current model default.
+
+The **Project name** field sets `name` and the output pattern `<name>-<index>.mp4`. A rename preserves the recorded indexes. The project’s `character_names` holds selection keys and defaults to an empty list for older projects. The optional `character_prompt` argument to `VeniceVideoWorker` supplies continuity text for the segmentation request and each clip. The generator saves the form before starting the worker. The worker stages clips in a unique directory and records the individual queue prompts in `segment_prompts`. On success the window publishes the final MP4 and appends a record to `renders` with `index`, `output`, `prompt`, `mode`, `model` (ID), `segment_durations` and `segment_prompts`. A selected cast adds `character_names`. Retained intermediate files add a `parts_directory` path.
+
+### Video Project Builder helpers
+
 Source file [modules/video_project.py](../modules/video_project.py).
 
 This module manages global and project-local character descriptions and reference images, scene data, video probing, project creation and organization, cache paths, prompts and final audio muxing.
@@ -806,11 +884,21 @@ Source files [modules/character_editor.py](../modules/character_editor.py) and
 | --- | --- |
 | `VIEWS` | Ordered mapping of `Front`, `Side` and `Back` to the three character image-path fields. |
 | `VIEW_DIRECTIONS` | Required angle instructions for each single-view generation. |
-| `character_project_paths(project_file)` | Validates a supported video, slideshow or Suno project document and returns its `ProjectPaths`. Video projects can have a separately recorded media root. |
+| `character_project_paths(project_file)` | Validates a supported video, slideshow or Suno project document and returns its `ProjectPaths`. Video Generator uses the JSON parent. Video Project Builder can have a separately recorded media root. |
 | `view_prompt(character, view, *, use_reference=None)` | Combines the character name, description and authored generation prompt with the required angle and full-body composition. When `use_reference=True`, includes reference-image continuity instructions for any angle. The default includes continuity instructions for side and back views. |
-| `generation_settings(model, aspect_ratio)` | Validates applicable model framing and returns the shared text-image generation settings, choosing the advertised default or first resolution tier when available. |
-| `generate_character_view(character, view, reference, edit_model, api_key, *, aspect_ratio="9:16")` | Generates one front, side or back view using the supplied `EditImage` or image path. Optional character text and the requested orientation enter the image-edit prompt. Returns the generated `EditImage`. |
-| `generate_character_views(character, text_model, edit_model, api_key, *, aspect_ratio="9:16", existing=None, on_view=None)` | Returns a mapping of the three view names to validated `EditImage` objects. Generates a front view from text, then uses that same front image for both side and back edits. `existing` is an optional mapping of completed decoded images to reuse. With an existing front reference, other views can be generated without a text model or identity text. `on_view(view, image)` is called after each newly completed request, so successful views can be retained if a later request fails. |
+| `generation_settings(model, aspect_ratio, *, resolution=None, safe_mode=False)` | Validates framing and returns text-image settings. An explicit tier selects resolution sizing. Otherwise the editor uses automatic sizing with the advertised default or first tier. Quality uses the model default or `high`. |
+| `estimate_character_costs(text_model, edit_model, aspect_ratio, missing, *, resolution=None)` | Returns `(front, total, remaining)` in USD using the front request's sizing and the default edit price. `missing` is an iterable of distinct view names. Each unavailable estimate is `None`. |
+| `character_image_has_detail(image)` | Returns a boolean for a decoded `EditImage`. Checks local color variation in a thumbnail against a blurred copy to detect flat colors and smooth gradients. |
+| `generate_character_view(character, view, reference, edit_model, api_key, *, aspect_ratio="9:16", safe_mode=False)` | Generates one front, side or back view using the supplied `EditImage` or image path. Optional character text and the requested orientation enter the image-edit prompt. Returns the generated `EditImage`. |
+| `generate_character_views(character, text_model, edit_model, api_key, *, aspect_ratio="9:16", existing=None, on_view=None, front_only=False, resolution=None, safe_mode=False, front_prompt=None)` | Returns a mapping of view names to validated `EditImage` objects. The default generates a front from text and uses it for both edits. With `front_only=True`, only `Front` is returned and `edit_model` may be `None`. `existing` supplies decoded images to reuse. With an existing front, other views can be generated without a text model or identity text. `on_view(view, image)` runs after each newly completed request. |
+
+`resolution` applies to the front. `safe_mode` is sent explicitly for both
+generation and edits. A nonempty `front_prompt` overrides the composed front
+prompt. The editor uses this option when **Use front prompt as written** is checked.
+
+Both generation functions raise `ValueError` for a reference or generated
+view that lacks visible detail. The check runs before a new view reaches
+`on_view` or becomes the source for another request.
 
 `CharacterEditorWindow(project_file=None, global_library=CHARACTERS_PATH)` is a
 Qt window holding the current character library, selected original record,
@@ -820,6 +908,19 @@ the shared Qt palette (`"light"` or `"dark"`) and stores the selection in
 `VeniceAI/CharacterEditor` QSettings. `generated_view(str, object)` relays
 completed views to the GUI thread. `closeEvent(event)` resolves unsaved work
 and cleans up the temporary images after the request worker finishes.
+
+**Refresh Models** calls `fetch_image_models()` through `RequestWorker` and
+updates both selectors together. The editor stores the selected IDs in
+QSettings and passes the model objects to the generation functions. It
+updates the estimates when the selected models, aspect ratio or draft views
+change. **Generate Front** uses the current text and stages only the front.
+**Generate Missing Views** treats empty, unreadable and blank views as missing.
+
+Each **Full Screen** button opens a window-modal `QDialog` with the `Qt.Window`
+type and the full geometry of the editor's screen. On GNOME, this lets the
+preview cover the area reserved for the desktop panel. Its `ImagePreview`
+uses the selected pane's full-resolution pixmap.
+Escape dismisses the dialog without changing the draft or editor window state.
 
 Each view's **Generate from Image…** button selects an image file or an
 available character view, loads a decoded snapshot and runs
@@ -877,6 +978,8 @@ assert character.selection_key == "project:Mara"
 | `remap_project_assets(data, paths, project_file, moved)` | Returns a deep-copied project dictionary with known resource references updated after relocation. Preserves the document version. |
 | `organize_project_document(paths, project_file, data, destinations)` | Validates user-selected relocations, installs destination copies or links without filename collisions, saves updated references and removes the originals after successful publication. Returns `(updated_data, moved_mapping, remaining_originals)`. |
 | `create_project_document(paths, project_file, data, *, organize_assets=False)` | Creates the resource layout and installs selected audio, starting image and title image into the project. Can organize recognized loose files. Publishes the initial JSON exclusively, updating the supplied dictionary's owned resource paths. Returns the list of originals that could not be removed after organization. |
+| `reference_image_tag(model_id, index)` | Returns a one-based image tag such as `<Image 2>` for Seedance or `@Image2` for other models. |
+| `character_continuity(characters, model_id, *, first_image_index=None)` | Formats the selected characters in order. A supplied first index adds image tags and sheet instructions for characters with views. Returns an empty string for an empty cast. |
 | `build_scene_prompt(overall_style, scene, characters, model_id, *, include_reference_images=True)` | Builds a scene prompt combining style, selected character descriptions resolved by selection key, scene number/duration, instructions and optional reference-image tags. Identifies multi-view sheets as views of one character. Uses Seedance-style tags for Seedance model IDs and other reference tags for other models. |
 | `save_project(path, payload)` | Writes a JSON payload using an adjacent temporary file and replaces the project document. Creates parent directories. |
 
@@ -901,7 +1004,7 @@ Both input and output must be distinct files for muxing. The output slot is clea
 | `_is_project_document(candidate)` | Recognize video project JSON by filename or contents. |
 | `_create_project_directories(paths, created_dirs)`, `_rollback_project_assets(installed, created_dirs)` | Track created directories and installed assets for recovery if organization fails. |
 | `_install_project_asset(source, directory, *, link=False, reuse=False)` | Allocate a collision-safe destination and install the resource, optionally linking or reusing identical content. |
-| `_copy_new_file(source, destination)`, `_publish_new_file(source, destination)` | Publish a resource exclusively using a copy or hard link. |
+| `publish_new_file(source, destination)` | Publish a file exclusively by hard link, falling back to `_copy_new_file` when links are unsupported. An occupied destination raises `FileExistsError`. |
 | `_asset_version(path)`, `_remove_original_assets(sources, original_versions)` | Track original filesystem identity/version and remove an original only while its recorded version is still current and its destination is present. |
 
 ### Example — model-aware scene planning and prompts
@@ -1161,7 +1264,7 @@ The slideshow module manages soundtrack-driven presentations in which every slid
 
 `Slide.from_dict(data)` restores fields from a saved record and ignores unknown keys. The slide's `id` and `revision` participate in the generated still's filename signature.
 
-`TextImageModel(model_id, name, constraints={}, pricing={})` is a frozen dataclass holding a text-to-image model ID, display name, generation constraints and pricing metadata.
+`TextImageModel(model_id, name, constraints={}, pricing={}, uncensored=False)` is a frozen dataclass holding a text-to-image model ID, display name, generation constraints and pricing metadata. The `uncensored` flag is true only for an explicit boolean `true` in `model_spec.uncensored`.
 
 ### SlideshowProject
 
@@ -1187,7 +1290,7 @@ The slideshow module manages soundtrack-driven presentations in which every slid
 | `frame_size(settings, image=False)` | Returns `(width, height)` for the selected canvas. For image generation it accepts positive integer aspect ratios and uses a 1,024-pixel long edge rounded to multiples of 64. Video dimensions follow the configured resolution and aspect ratio. |
 | `fetch_text_image_models(api_key, *, timeout=30)` | Discovers the live text-to-image catalog, returning `TextImageModel` objects with constraints and pricing. |
 | `fetch_image_models(api_key)` | Discovers text-to-image models and edit models, returning `(text_models, edit_models)` lists. |
-| `text_image_payload(settings, prompt, model)` | Builds the text-to-image request with the selected model's sizing fields. Used by still generation and video-project title requests. |
+| `text_image_payload(settings, prompt, model)` | Builds a text-to-image request with model-aware sizing. Includes optional `safe_mode` and `quality` when supplied. Used by still generation and video-project title requests. |
 | `slide_inputs(project, slide, characters)` | Returns `(prompt, references)` using overall style, selected character descriptions resolved by selection key, and ordered, deduplicated paths to single images or combined reference sheets. Validates reference mode and nonempty instructions. |
 | `image_plan(project, slide, characters)` | Returns `(destination, prompt, references)`. For a manual image it returns the existing path, empty prompt and empty reference list. Generated stills use a signature-based filename for cache reuse. |
 | `title_plan(project)` | Returns the equivalent plan for the existing or generated title still, or `None` when the title is disabled. |
@@ -2587,3 +2690,149 @@ at a time and saves the result after each worker finishes. The window holds
 a project lock and stores the parent folder under `paths/projects` in
 `QSettings("VeniceAI", "TextColorizer")`.
 See the [Text Colorizer manual](venice-ai-colorizer-user-manual.md).
+
+## 24. Build a local catalog and video
+
+This example uses the [Harbor Light illustration](../images/manuals/harbor-light.png)
+from the creator manual. It runs without a desktop session, credentials or
+network access. Install the Python dependencies in chapter 1 and use FFmpeg
+with libx264 and libass for the render. Run the code from the repository root.
+Each run creates a fresh working directory and prints its path.
+
+### Catalog a copy
+
+The application normally gets a suggestion from Venice. Here a local
+description and the image's SHA-256 digest supply the same inputs. Use a
+copy because `apply_catalog` can rename the source. The catalog stores the
+approved name relative to its database.
+
+```python
+from hashlib import sha256
+from pathlib import Path
+from shutil import copy2
+from tempfile import mkdtemp
+
+from modules.image_catalog import CatalogSuggestion, apply_catalog, read_catalog
+
+root = Path(mkdtemp(prefix="harbor-")).resolve()
+print(root)
+source = root / "draft.png"
+copy2("images/manuals/harbor-light.png", source)
+suggestion = CatalogSuggestion(
+    source=source,
+    filename="harbor-light.png",
+    description="The **light** falls across a red boat.",
+    sha256=sha256(source.read_bytes()).hexdigest(),
+    model="local-example",
+)
+database = apply_catalog(root, [suggestion])
+database, records = read_catalog(database)
+record, = records
+image = record.image_file(database.parent)
+assert image.name == "harbor-light.png"
+```
+
+### Generate a report and render a timeline
+
+Continue in the same interpreter. The colorizer accepts Markdown, whereas a
+subtitle clip takes plain text. Use a small in-memory dictionary so the
+example leaves the user's dictionary selection alone.
+
+```python
+from modules.colorizer import colorize_markdown, compile_config
+from modules.video_editor import (
+    Clip, VideoEditorProject, probe_asset, render_project, seconds_to_frames,
+)
+
+groups = compile_config({"groups": [{
+    "name": "subject",
+    "patterns": [r"\bboat\b"],
+    "style": {"color": "#a03010", "bold": True},
+}]})
+report = colorize_markdown(record.description, groups)
+assert report["frequency_rows"][0]["count"] == 1
+(root / "description.html").write_text(report["html"], encoding="utf-8")
+
+project = VideoEditorProject(width=1280, height=720)
+still = next(track for track in project.tracks if track.kind == "still")
+captions = next(track for track in project.tracks if track.kind == "subtitle")
+asset = project.add_asset(probe_asset(image))
+duration = seconds_to_frames(4)
+project.put_clip(Clip(still.id, 0, duration, asset_id=asset.id))
+project.put_clip(Clip(captions.id, seconds_to_frames(1), seconds_to_frames(2),
+                      text="Who left the boat?"))
+document = root / "harbor.nlve.json"
+project.save(document)
+restored = VideoEditorProject.load(document)
+assert restored.duration == 120
+render_project(restored, root / "harbor.mp4", progress=print)
+```
+
+### Inspect the results
+
+The still covers frames 0 through 119. The caption occupies frames 30
+through 89. The editor uses 30 frames per second and an exclusive end
+position. Audio timeline edits use 44,100 samples per second instead.
+Convert times at the boundary between the two representations.
+
+![The rendered frame at two seconds shows the caption “Who left the boat?” over the harbor.](../images/manuals/harbor-caption.png)
+
+Open `description.html` in a browser and look for the highlighted word
+*boat*. Open the SQLite file in Image Browser and filter for *light*.
+Pass `harbor.nlve.json` to `venice-ai-nlve` to adjust the cue. Play
+`harbor.mp4` to verify the four-second picture, two-second caption and
+silent audio. The editable timeline refers to the approved filename.
+If the catalog later renames that image, relink the asset in NLVE.
+
+For an interactive application, run the render on a worker and pass a
+`threading.Event` as `cancel`. Forward progress to the main thread with
+a Qt signal. Handle `OperationCancelled` from `modules.music_video`
+separately from invalid input and external process errors. Keep the saved
+timeline available for retry.
+
+## 25. Story Writer projects
+
+[modules/story_project.py](../modules/story_project.py) stores a version 1
+`project.venice-story-writer-project.json` beside the project's `output/`
+directory. `StoryProject.create(parent, name)` creates a named folder.
+`StoryProject.load(directory)` reads the folder and validates the manifest.
+Both return a `StoryProject`. The `root`, `file` and `output_dir` paths identify
+the project, manifest and automatic exports.
+
+The `draft` holds the request editor text. The `export_directory` is a
+`Path` for manual saves. It defaults to `output/`. Paths inside the project
+are relative in the manifest. `formats` is a tuple containing `"md"`,
+`"html"` or both. New projects default to `("md", "html")`. Each completed `ChatEntry` retains its own formats and
+response number. `entries` includes unanswered requests. `history` returns
+completed turns from `context_start` onward for the next chat request.
+
+Save the prompt before sending it. On completion, set the response on the
+same entry and pass a Markdown-to-HTML callback to `save`. The desktop app
+uses `StoryWriterWindow.response_html`. The following example runs offline.
+
+```python
+from tempfile import TemporaryDirectory
+from modules.story_project import ChatEntry, StoryProject
+from markdown import markdown
+
+with TemporaryDirectory() as parent:
+    project = StoryProject.create(parent, "Harbor")
+    assert project.formats == ("md", "html")
+    project.draft = "Describe the harbor."
+    entry = ChatEntry("10:00", project.draft)
+    project.entries.append(entry)
+    project.save()
+    entry.response = "# Harbor\n\nThe bell rang."
+    project.save(render_html=markdown)
+    restored = StoryProject.load(project.root)
+    assert restored.history[0].prompt == project.draft
+    assert (restored.output_dir / "Harbor-1.md").read_text(encoding="utf-8") == entry.response
+    assert (restored.output_dir / "Harbor-1.html").is_file()
+```
+
+`save()` commits the manifest atomically and assigns numbers, skipping
+occupied filenames. With `render_html` it also writes missing files in each
+entry's original formats. `document_queue.write_new_file(path, data)` writes
+bytes to a new file exclusively. A failed export can be retried from the
+manifest. A stale writer raises `OSError` if another window changed the
+project. Invalid records or format selections raise `ValueError`.

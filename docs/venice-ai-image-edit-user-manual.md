@@ -52,8 +52,8 @@ The model catalog loads automatically if an environment-mode key is available
 at startup. In keyring mode, or if you enter a key after starting the application,
 select **Refresh Models** to
 retrieve the catalog. The initial default editing model is
-`firered-image-edit` (FireRed). The previously selected model is remembered
-between runs.
+`firered-image-edit` (FireRed). The standalone editor remembers the selected
+model and **Safe mode** setting between runs.
 
 ![Image Editor at startup with a model selected and the image panes empty](../images/image-editor/01-startup.png)
 
@@ -62,10 +62,11 @@ The main window contains the following controls.
 | Control | Purpose |
 | --- | --- |
 | **API key** | Supplies the credential for requests to Venice. |
-| **Editing model** | Selects a model from the catalog or accepts an individual model ID. |
+| **Editing model** | Selects a model from the catalog or accepts an individual model ID. **[Uncensored]** indicates that Venice explicitly marks the model as uncensored. |
 | **Refresh Models** | Reloads model IDs, pricing and supported output settings. |
 | **Resolution** | Selects an output tier when the model offers this choice. |
 | **Aspect ratio** | Matches the input image automatically or requests a supported framing. |
+| **Safe mode** | Asks Venice to blur images it classifies as adult content. The switch starts off. Every desktop edit sends the selected state. |
 | **Enhance prompt** | Requests optional Venice prompt enhancement at additional cost. |
 | **Base edit** | Displays the estimated base USD price for one edit with the selected model and resolution. |
 | **Open Image…** | Opens a source image and starts a new edit session. |
@@ -75,7 +76,9 @@ The main window contains the following controls.
 | **Apply Edit** | Sends the selected image and prompt to Venice. |
 | **Save Image As…** | Exports the selected revision. |
 
-Prices and constraints are supplied by Venice. A disabled resolution or aspect
+Refreshing the catalog keeps the selected resolution and aspect ratio when
+the model still supports them. Prices and constraints are supplied by Venice.
+A disabled resolution or aspect
 ratio selector means the catalog has no selectable settings of that type for
 the current model. The base price excludes possible input-image and enhancement
 charges. You can check the [Venice image-editing guide](https://docs.venice.ai/guides/media/image-editing)
@@ -121,6 +124,11 @@ After a successful response, the right preview displays the result, the left
 preview still shows the original, and **Edit 1** appears in the history. The
 app automatically selects the new revision as the source for the next edit.
 Both previews show their respective image dimensions and formats underneath.
+
+If Venice reports that it blurred the result, the editor marks the revision
+in the history and status bar. If the image has no visible detail, such as a
+solid color or smooth gradient, the editor displays a warning and keeps the
+previous revision selected for the next request.
 
 ![Original blossom photograph on the left and a warm amber version on the right, with Edit 1 selected](../images/image-editor/04-first-edit.png)
 
@@ -209,7 +217,7 @@ The application prompts before discarding any generated revision that has not
 been saved. Save each version you wish to keep. To resume work in a later
 session, open a previously exported image as the new source.
 
-The application remembers the selected model, window geometry, and the last
+The application remembers the selected model, Safe mode, window geometry, and the last
 input and export directories between runs. If the saved geometry came from a
 larger or disconnected monitor, the window is resized and moved into the
 current display before it opens.
@@ -260,7 +268,7 @@ intermediate result on disk. Each prompt makes a separate editing request.
 | `--resolution TIER` | Optional model-supported resolution, e.g. `2K`. |
 | `--aspect-ratio RATIO` | Optional supported aspect ratio, e.g. `16:9` or `auto`. |
 | `--enhance-prompt` | Request paid prompt enhancement. |
-| `--safe-mode` / `--no-safe-mode` | Override the API key's safe-mode setting. |
+| `--safe-mode` / `--no-safe-mode` | Override the API key's safe-mode setting. Omitting both options uses the key's setting. |
 | `--list-models` | Print the available editing models and their base prices. |
 | `--help` | Print the command-line options. |
 
@@ -293,6 +301,7 @@ session.current.image.save("cherry-blossoms-final.png")
 | --- | --- |
 | Model refresh fails | Unlock the keyring or verify the environment credential, check internet access, then select **Refresh Models**. |
 | Base edit price says unavailable | Refresh the model list. Manually typed IDs may have no local pricing metadata. |
+| An edit has no visible detail | Check the blur notice, review the prompt and try another edit. The previous revision is still available. |
 | Apply Edit is disabled | Verify that an image and API key are present, a model is selected and the prompt is within the character limit. |
 | Source image cannot be opened | Check the file format, integrity, size and pixel count. |
 | Resolution or aspect ratio is disabled | The selected model has no corresponding selectable constraint in the catalog. Try another model if you require it. |

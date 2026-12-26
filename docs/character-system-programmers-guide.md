@@ -1,6 +1,6 @@
 # Character system programmer’s guide
 
-The Character Editor, Video Project Builder and Music Slideshow share the
+The Character Editor, Video Generator, Video Project Builder and Music Slideshow share the
 character library code in [modules/video_project.py](../modules/video_project.py).
 A character can be a reusable identity for the current user or a cast member
 owned by one project. Both libraries can contain a character named Mara.
@@ -32,7 +32,9 @@ The user can switch libraries before choosing **New Character**.
    For a new draft, `self.original` is `None`. The `library_path` property
    chooses the destination from the active library.
 3. The editor reloads that library and selects the saved name. To refresh
-   the cast in an open video project, choose **Reload** on **Scenes & Characters**.
+   the cast in Video Generator, open **Characters → Choose…**. The generator also
+   reloads the definitions when starting a render. In Video Project Builder,
+   choose **Reload** on **Scenes & Characters**.
    In a slideshow, choose **Reload Character Library** on **Slides**.
 
 The [Video Project Builder](../venice-ai-video-project.py) also has a
@@ -47,10 +49,11 @@ Use `character_project_paths(project_file)` from
 with a project document. It returns a
 [`ProjectPaths`](../modules/music_video.py) instance.
 
-- A video project uses its `output_directory` as the root. Relative paths
+- Video Project Builder uses its `output_directory` as the root. Relative paths
   start at the JSON file’s parent. An empty or absent value uses that parent.
-- Slideshow (`venice-slideshow`) and Suno music (`suno-music`) projects use
-  the JSON file’s parent.
+- Video Generator (`*.venice-render.json`), slideshow (`venice-slideshow`) and
+  Suno music (`suno-music`) projects use the JSON file’s parent. Changing a
+  generator’s output directory leaves the library beside its document.
 
 Each library stores a JSON array alongside its own reference images.
 
@@ -170,6 +173,23 @@ calling it directly.
 
 ## How generation uses a character
 
+**Refresh Models** runs `fetch_image_models()` in a background worker.
+The editor uses `TextImageModel.uncensored` and `EditModel.uncensored` to
+label the two selectors. Preferences and generation requests use the model ID.
+
+**Generate Front** calls `generate_character_views()` with `front_only=True`
+and stages only the front image. **Generate Missing Views** reuses the
+available views with visible detail. `estimate_character_costs()` prices the
+front, the complete turnaround and the missing views from the selected models.
+The editor passes the selected `resolution` and `safe_mode` to generation.
+**Use front prompt as written** supplies `front_prompt` to override the
+composed front instructions for that request.
+
+The editor flags saved views with **no visible detail** using
+`character_image_has_detail()`. Generation checks new views before staging
+them and checks existing references before requesting an edit. A failed
+check raises `ValueError` and leaves the previous draft image available.
+
 The Character Editor uses the name, description and `generation_prompt`
 to design reference views. Scene and slide prompts use the selected
 character’s name and description. For reference-based requests,
@@ -181,6 +201,14 @@ character’s name and description. For reference-based requests,
   omitting absent views. The cache under `images/.reference-sheets/` uses
   the view names and image contents, so changing a source produces a new sheet.
 - A configured file that is missing raises `FileNotFoundError`.
+
+Video Generator saves `character_names` in the project and each render with a
+selected cast. `VideoWindow.character_inputs()` resolves the keys and returns
+continuity text and ordered image paths. The generator appends one image per
+character with views after the manually selected references on models that
+accept flat image references. The first character tag starts at the manual
+reference count plus one. The worker supplies the continuity text to both
+the segmentation request and each video prompt.
 
 The video builder adds image tags when the request uses references.
 [`slide_inputs()`](../modules/slideshow_project.py) uses available references

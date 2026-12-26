@@ -7,7 +7,7 @@ front, side and back view from text or reference images, and refine any of the t
 
 ![Character Editor showing a project-local character with front, side and back views](../images/character-editor/01-turnaround.png)
 
-*Offline demonstration using synthetic character illustration fixtures.*
+*Offline demonstration using synthetic character illustrations and sample model metadata.*
 
 ## 1. Installation and startup
 
@@ -27,19 +27,20 @@ Use **View → Toggle Full Screen** (`F11`) to enter or leave full-screen mode.
 To open a particular project's character library directly, supply its project JSON.
 
 ```bash
+venice-ai-character-editor "/path/to/project/Harbor Light.venice-render.json"
 venice-ai-character-editor "/path/to/project/song.venice-video-project.json"
 venice-ai-character-editor "/path/to/project/song.venice-slideshow-project.json"
 ```
 
 Suno music project JSON files can also be opened to prepare character assets
-within the music project. The video and slideshow builders provide a
+within the music project. Video Generator, Video Project Builder and Music Slideshow provide a
 **Character Editor…** button that opens the editor with the current project.
 
 The editor supports the shared [Venice AI API Keyring](venice-ai-keyring-user-manual.md).
 In keyring mode, Venice operations request unlock when needed. In environment
 mode, the editor accepts `VENICE_API_KEY` from the environment, the supported local
 `.env` or `venice.env` files, or the masked **API key** field. An API key is
-required for generation and prompt-driven editing. Local library management,
+required for model refresh, generation and prompt-driven editing. Local library management,
 image imports and previews work without one. Choose **File → Theme → Light**
 or **Dark** to change the appearance. Your preference is remembered and also
 applies to the integrated Image Editor window.
@@ -74,27 +75,43 @@ library from disk.
 
 Renaming or deleting a character can affect projects that reference its name.
 When using the standalone editor, update affected scene or slide selections
-in those projects after renaming. Deleting a library entry retains its image
+in those projects after renaming. In Video Generator, use **Characters → Choose…** to replace the missing name. Deleting a library entry retains its image
 files. A concurrent change to the selected character is reported at save time.
 Reload to review the newer version before editing it again.
 
 ## 3. Generate the turnaround
 
-1. Choose **Refresh Venice Models** to retrieve the current text-to-image and
-   image-editing model selections. The initial model IDs are `venice-sd35` and
-   `firered-image-edit`.
+1. Select **Refresh Models** beside the API key to update both model lists.
+   The editor keeps each selected model if its ID is still available. The
+   initial model IDs are `venice-sd35` and `firered-image-edit`.
+   **[Uncensored]** appears only when Venice explicitly marks a model as
+   uncensored. A missing flag leaves the model ID unmarked.
 2. Choose the **Text-to-image model**, the **Image-to-image model**, and an
    **Aspect ratio** supported by the front model. A tall aspect ratio suits
-   full-body character designs.
-3. Select **Generate All 3 Views**. The editor requests a front-facing
-   full-body image, then uses that exact result as the source for separate
-   side-profile and rear-view edits. The description and generation prompt
-   are included in all three requests. Each view has directions for a neutral
-   pose, consistent clothing and proportions, and a plain background.
-4. Review each image as it arrives. Venice generates each view separately, so
-   inspect the results for visual consistency and correct orientation.
-5. Select **Save Character** to publish the character and its three images to
-   the selected library.
+   full-body character designs. **Front resolution** lists available tiers.
+   **Model default** uses the advertised default or the first available tier.
+   **Safe mode** asks Venice to blur images it classifies as adult content.
+   It starts off, matching the Image Generator. The editor remembers the
+   resolution and Safe mode settings.
+3. Review **Estimated cost (USD)**. **Front** covers one text-to-image request.
+   **All 3** adds two edits. **Missing** covers only the views that still
+   need images, including those marked **no visible detail**. Estimates use
+   base prices from **Refresh Models** and exclude retries and extra input
+   charges. An unavailable price means the editor cannot calculate that estimate.
+4. Select **Generate Front** to review one image. To try another design, change
+   the **Description** or **Generation prompt** and select **Generate Front**
+   again. Each attempt uses the current text and replaces only the front in
+   the draft when successful. You can save just the front at this point.
+   To compare a prompt with the Image Generator, select **Use front prompt
+   as written**. The front request then uses only the text in **Generation
+   prompt**. Side and back requests still use the character description and
+   angle instructions. Match the model, resolution and aspect ratio in both apps.
+5. Select **Generate Missing Views** to use the reviewed front for the remaining
+   angles. To replace an existing side or back view, use **Clear** on that
+   view first. Alternatively, select **Generate All 3 Views** to start a new
+   turnaround with a new front and both edits in one operation.
+6. Check the pose, clothing and proportions across the views. Select
+   **Save Character** to publish the draft to the selected library.
 
 A complete new turnaround uses one text-to-image request and two image-editing
 requests. If a subsequent request fails, the completed views are retained in
@@ -104,6 +121,12 @@ side and back views require only the image-to-image model and API key. You can
 also use this feature on an older character with an existing single reference.
 Model availability and charges depend on
 Venice's current offerings and your account.
+
+If a view shows **no visible detail**, the image looks like a solid color or
+smooth gradient. The editor displays the saved image and flags its pane.
+Use **Import…** to replace it, or choose another model and generate a new view.
+The editor rejects a blank generated view before replacing the draft. If a
+new front is blank, generation stops before the side and back requests.
 
 An existing single-image character appears in the **Front view** pane. When
 multiple views are available, the video, slideshow and Image Generator
@@ -133,12 +156,20 @@ For a completely image-based turnaround, generate the **Front view** from a
 reference file and then select **Generate Missing Views**. The front image
 serves as the reference for the two remaining angles.
 
+Select **Full Screen** beneath the front, side or back image to inspect that
+view. The preview covers the whole display, including the desktop panel area,
+and fits the image without cropping. Press **Esc** to return to the same draft. The button is available
+whenever the view has a readable image, including an unsaved one.
+
 Each view has its own **Import…**, **Edit…** and **Clear** buttons. Import PNG,
 JPEG or WebP images to fill or replace the selected view. **Clear** removes the
 view from the draft. Save the character to commit library changes.
 
 Select **Edit…** to open the chosen view in an integrated Image Editor session.
-The edit model can be changed within the session. Enter a prompt and select
+The session uses the Character Editor's **Safe mode** setting. Changing the
+switch in the session also updates the character workspace.
+The edit model can be changed within the session. **Refresh Models** here
+updates the editing models and their **[Uncensored]** labels. Enter a prompt and select
 **Apply Edit**. Use the comparison panes, **Undo**, **Redo**, **Reset to
 Original** and revision history to refine the result.
 
@@ -175,7 +206,12 @@ project/
   video/
 ```
 
-New video, slideshow and Suno projects create `characters/images/` as part of
+Video Generator stores its project library in `characters/` beside the
+`*.venice-render.json` file, even when the output directory is elsewhere.
+Use a separate folder for each project to keep the libraries independent.
+The first character save creates the library and image directory.
+
+New Video Project Builder, slideshow and Suno projects create `characters/images/` as part of
 their directory layout. The `characters.json` file is created on the first
 save to that library. The project organizer preserves the character directory
 and its contents. Existing projects can save private characters without
@@ -188,7 +224,14 @@ To move or back up a project with local characters, copy the whole project
 folder. To back up the global library, copy its JSON and adjacent images
 directory.
 
-After saving, open the project's **Scenes & Characters** or **Slides** page and
+In Video Generator, select **Choose…** beside **Characters**. The list reloads
+each time it opens. Check the names to include in all clips and select **OK**.
+The generator reads the latest descriptions and views for each render.
+Text-to-video and models without flat reference support use the descriptions.
+Reference-to-video models receive one image per character with views, after
+any manually selected images.
+
+In Video Project Builder or Music Slideshow, open the project's **Scenes & Characters** or **Slides** page and
 select **Reload** or **Reload Character Library**, respectively. Check the
 characters that should appear in the scene or slide. Reference-based generation
 automatically arranges each character's available front, side and back views
