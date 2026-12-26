@@ -494,6 +494,10 @@ has already been queued, the confirmation dialog warns that stopping locally
 may not prevent that request from being billed. Successfully downloaded scene
 files remain reusable after cancellation or failure.
 
+The shared video worker stops polling when Venice reports a final job error,
+including a response with a refund status. The status log retains Venice's
+diagnostic for that scene.
+
 ### Face-media consent
 
 Some Seedance requests involving faces require explicit provider consent. If

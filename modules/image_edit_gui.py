@@ -4,7 +4,7 @@ import sys
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSettings, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSettings, QSignalBlocker, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtGui import QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox,
@@ -24,6 +24,32 @@ from modules.tts import get_venice_api_key
 
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp)"
 SAVE_FILTER = "PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp)"
+
+
+def selected_image_model(combo, model_class):
+    """Resolve a catalog label or typed ID to its model, retaining manual IDs."""
+    value = combo.currentText().strip()
+    for index in range(combo.count()):
+        model = combo.itemData(index)
+        if isinstance(model, model_class) and value in (combo.itemText(index), model.model_id):
+            return model
+    return model_class(value, value)
+
+
+def populate_image_models(combo, models, selected_id, default_id=""):
+    """Mark Venice's uncensored models and restore the selection by ID."""
+    with QSignalBlocker(combo):
+        combo.clear()
+        selected_index = default_index = -1
+        for index, model in enumerate(models):
+            label = f"[Uncensored] {model.model_id}" if model.uncensored else model.model_id
+            combo.addItem(label, model)
+            combo.setItemData(index, model.name, Qt.ToolTipRole)
+            if model.model_id == selected_id:
+                selected_index = index
+            if model.model_id == default_id:
+                default_index = index
+        combo.setCurrentIndex(selected_index if selected_index >= 0 else max(0, default_index))
 
 
 class RequestWorker(QThread):
@@ -121,6 +147,9 @@ class ImageEditorWindow(QMainWindow):
         self.resolution_combo = QComboBox()
         self.ratio_combo = QComboBox()
         self.cost_label = QLabel()
+        self.safe_mode_check = QCheckBox("Safe mode")
+        self.safe_mode_check.setChecked(self.settings.value("safe_mode", False, bool))
+        self.safe_mode_check.setToolTip("Ask Venice to blur images it classifies as adult content.")
         self.enhance_check = QCheckBox("Enhance prompt (extra charge)")
 
         config = QFormLayout()
@@ -134,6 +163,7 @@ class ImageEditorWindow(QMainWindow):
         options.addWidget(self.resolution_combo)
         options.addWidget(QLabel("Aspect ratio"))
         options.addWidget(self.ratio_combo)
+        options.addWidget(self.safe_mode_check)
         options.addWidget(self.enhance_check)
         options.addStretch()
         options.addWidget(self.cost_label)
@@ -243,11 +273,7 @@ class ImageEditorWindow(QMainWindow):
 
     def selected_model(self):
         """Return the selected catalog model or a manually entered model ID."""
-        value = self.model_combo.currentText().strip()
-        option = self.model_combo.currentData()
-        if isinstance(option, EditModel) and value == self.model_combo.itemText(self.model_combo.currentIndex()):
-            return option
-        return EditModel(value, value)
+        return selected_image_model(self.model_combo, EditModel)
 
     def refresh_models(self):
         """Retrieve the current list of editing models with live pricing."""
@@ -258,34 +284,28 @@ class ImageEditorWindow(QMainWindow):
 
     def models_loaded(self, models):
         """Populate the model selector, retaining the previously selected ID if possible."""
-        previous = self.selected_model().model_id
-        self.model_combo.blockSignals(True)
-        self.model_combo.clear()
-        for model in models:
-            self.model_combo.addItem(model.model_id, model)
-            self.model_combo.setItemData(self.model_combo.count() - 1, model.name, Qt.ItemDataRole.ToolTipRole)
-        index = self.model_combo.findText(previous)
-        if index < 0:
-            index = self.model_combo.findText(DEFAULT_MODEL)
-        self.model_combo.setCurrentIndex(max(0, index))
-        self.model_combo.blockSignals(False)
+        populate_image_models(self.model_combo, models, self.selected_model().model_id, DEFAULT_MODEL)
         self.model_changed()
         self.statusBar().showMessage(f"Loaded {len(models)} image-editing models.")
 
     def model_changed(self, *_args):
         """Show only the model's supported resolution tiers and aspect ratios."""
         model = self.selected_model()
+        resolution = self.resolution_combo.currentData()
+        ratio = self.ratio_combo.currentData()
         self.resolution_combo.blockSignals(True)
         self.ratio_combo.blockSignals(True)
         self.resolution_combo.clear()
         self.ratio_combo.clear()
         self.resolution_combo.addItem("Model default", None)
         self.ratio_combo.addItem("Match input (auto)", None)
-        for resolution in model.resolutions:
-            self.resolution_combo.addItem(resolution, resolution)
-        for ratio in model.aspect_ratios:
-            if ratio != "auto":
-                self.ratio_combo.addItem(ratio, ratio)
+        for tier in model.resolutions:
+            self.resolution_combo.addItem(tier, tier)
+        for aspect in model.aspect_ratios:
+            if aspect != "auto":
+                self.ratio_combo.addItem(aspect, aspect)
+        self.resolution_combo.setCurrentIndex(max(0, self.resolution_combo.findData(resolution)))
+        self.ratio_combo.setCurrentIndex(max(0, self.ratio_combo.findData(ratio)))
         self.resolution_combo.blockSignals(False)
         self.ratio_combo.blockSignals(False)
         self.update_cost()
@@ -309,7 +329,7 @@ class ImageEditorWindow(QMainWindow):
         model = self.selected_model()
         prompt_length = len(self.prompt_edit.toPlainText().strip())
         self.prompt_count.setText(f"{prompt_length:,} / {model.prompt_limit:,} characters")
-        for widget in (self.api_key_edit, self.model_combo, self.enhance_check, self.open_button,
+        for widget in (self.api_key_edit, self.model_combo, self.safe_mode_check, self.enhance_check, self.open_button,
                        self.open_action, self.prompt_edit):
             widget.setEnabled(ready)
         self.refresh_button.setEnabled(ready and has_key)
@@ -423,11 +443,19 @@ class ImageEditorWindow(QMainWindow):
             edit_image, self.session.current.image, prompt, model=model,
             api_key=self.api_key_edit.text().strip(), resolution=self.resolution_combo.currentData(),
             aspect_ratio=self.ratio_combo.currentData(), enhance_prompt=self.enhance_check.isChecked(),
+            safe_mode=self.safe_mode_check.isChecked(),
         )
         self.start_request(operation, partial(self.edit_finished, prompt, model.model_id), "Applying edit…")
 
     def edit_finished(self, prompt, model, image):
         """Append the new edit and select it as the source for future requests."""
+        if not image.has_visible_detail():
+            message = "Venice returned an edit with no visible detail. The previous revision is still selected."
+            if image.blurred:
+                message += " Venice reported that the result was blurred."
+            self.statusBar().showMessage(message)
+            QMessageBox.warning(self, "Image edit", message)
+            return
         self.session.add(image, prompt, model)
         index = self.session.current_index
         parent = self.session.current.parent
@@ -435,10 +463,15 @@ class ImageEditorWindow(QMainWindow):
         preview = " ".join(prompt.split())
         item = QListWidgetItem(f"Edit {index} ← {parent_label}: {preview[:75]}")
         item.setToolTip(f"Model: {model}\nFrom: {parent_label}\n\n{prompt}")
+        if image.blurred:
+            item.setText(f"{item.text()} (blurred by Venice)")
         self.history_list.addItem(item)
         self.show_current_revision()
         self.history_list.scrollToItem(item)
-        self.statusBar().showMessage(f"Edit {index} completed. Enter a new prompt to continue editing this image.")
+        message = f"Edit {index} completed."
+        if image.blurred:
+            message += " Venice reported that this result was blurred."
+        self.statusBar().showMessage(message)
 
     def save_image(self):
         """Export the selected revision to a user-chosen file."""
@@ -512,6 +545,8 @@ class ImageEditorWindow(QMainWindow):
             event.ignore()
             return
         self.settings.setValue("model", self.selected_model().model_id)
+        if self.parent() is None:
+            self.settings.setValue("safe_mode", self.safe_mode_check.isChecked())
         self.settings.setValue("window/geometry", self.saveGeometry())
         super().closeEvent(event)
 

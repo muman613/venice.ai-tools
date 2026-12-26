@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import requests
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageChops, ImageFilter, ImageOps, UnidentifiedImageError
 
 from modules.tts import get_venice_api_key
 from modules.venice_credentials import CredentialError
@@ -40,11 +40,13 @@ class EditModel:
     pricing: dict = field(default_factory=dict)
     constraints: dict = field(default_factory=dict)
     privacy: str = ""
+    uncensored: bool = False
 
     @property
     def resolutions(self):
         """Return the supported output resolution tiers."""
-        return tuple(self.constraints.get("resolutions") or ())
+        return tuple(self.constraints.get("resolutions") or self.pricing.get("resolutions")
+                     or self.pricing.get("quality") or ())
 
     @property
     def aspect_ratios(self):
@@ -108,6 +110,7 @@ def fetch_edit_models(*, api_key=None, api_base_url=API_BASE_URL, timeout=HTTP_T
                 item["id"], spec.get("name") or item["id"],
                 model_pricing(item) or {}, spec.get("constraints") or {},
                 spec.get("privacy") or "",
+                uncensored=spec.get("uncensored") is True,
             ))
     except (requests.RequestException, KeyError, TypeError, AttributeError, ValueError) as exc:
         raise ImageEditError(f"Unable to load Venice editing models: {exc}") from exc
@@ -124,17 +127,18 @@ class EditImage:
     format: str
     width: int
     height: int
+    blurred: bool = False
 
     @classmethod
-    def from_bytes(cls, data):
-        """Decode image metadata and verify that the complete image is readable."""
+    def from_bytes(cls, data, *, blurred=False):
+        """Verify the image and retain any blur flag supplied by the editing service."""
         data = bytes(data)
         try:
             with Image.open(io.BytesIO(data)) as image:
                 if image.format not in IMAGE_FORMATS.values():
                     raise ValueError("Choose a PNG, JPEG, or WebP image.")
                 image.load()
-                return cls(data, image.format, *image.size)
+                return cls(data, image.format, *image.size, blurred=blurred)
         except (OSError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
             raise ValueError(f"Cannot decode image: {exc}") from exc
 
@@ -149,6 +153,17 @@ class EditImage:
             raise ValueError("The source image must be smaller than 25 MB.")
         if not MIN_IMAGE_PIXELS <= self.width * self.height <= MAX_IMAGE_PIXELS:
             raise ValueError(f"The source image must contain {MIN_IMAGE_PIXELS:,} to {MAX_IMAGE_PIXELS:,} pixels.")
+
+    def has_visible_detail(self):
+        """Distinguish visible image detail from a solid color or smooth gradient."""
+        with Image.open(io.BytesIO(self.data)) as source:
+            source.thumbnail((256, 256))
+            rgba = source.convert("RGBA")
+        visible = Image.new("RGB", rgba.size, "white")
+        visible.paste(rgba, mask=rgba.getchannel("A"))
+        # Compare local contrast at a consistent scale, allowing two levels of rounding noise.
+        detail = ImageChops.difference(visible, visible.filter(ImageFilter.GaussianBlur(3)))
+        return any(high > 2 for _, high in detail.getextrema())
 
     def save(self, path):
         """Export using the filename's image format and atomically replace the destination."""
@@ -229,7 +244,8 @@ def edit_image(
             timeout=timeout,
         )
         _check_response(response)
-        return EditImage.from_bytes(response.content)
+        blurred = response.headers.get("x-venice-is-blurred", "").strip().lower() in {"true", "1"}
+        return EditImage.from_bytes(response.content, blurred=blurred)
     except (requests.RequestException, ValueError) as exc:
         raise ImageEditError(f"Venice image edit failed: {exc}") from exc
 

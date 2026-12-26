@@ -4,12 +4,12 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
-import os
 from pathlib import Path
 
 from PySide6.QtCore import QLockFile
 
 from modules.colorizer import story_html
+from modules.document_queue import write_new_file as _write_new_file
 from modules.image_to_text import ImageDescription, load_image
 from modules.video_project import save_project
 
@@ -56,19 +56,6 @@ class ProjectSettings:
                 or type(self.max_tokens) is not int or self.max_tokens < 1
                 or not isinstance(self.prompt, str) or not isinstance(self.model_name, str)):
             raise ValueError("Invalid project generation settings.")
-
-
-def _write_new_file(path, data):
-    """Write a new file exclusively, removing a partial file if writing fails."""
-    with path.open("xb") as output:
-        try:
-            output.write(data)
-            output.flush()
-            os.fsync(output.fileno())
-        except BaseException:
-            output.close()
-            path.unlink(missing_ok=True)
-            raise
 
 
 def _source_matches(source, data):

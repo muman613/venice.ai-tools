@@ -669,7 +669,7 @@ def _install_project_asset(source, directory, *, link=False, reuse=False):
     while True:
         try:
             if link:
-                _publish_new_file(source, destination)
+                publish_new_file(source, destination)
             else:
                 _copy_new_file(source, destination)
             return destination
@@ -693,7 +693,8 @@ def _copy_new_file(source, destination):
             raise
 
 
-def _publish_new_file(source, destination):
+def publish_new_file(source, destination):
+    """Publish a file without replacing an existing destination, copying if links are unsupported."""
     try:
         os.link(source, destination)
     except OSError as exc:
@@ -746,13 +747,37 @@ def create_project_document(paths, project_file, data, *, organize_assets=False)
             try:
                 temporary.write(json.dumps(data, indent=2).encode("utf-8"))
                 temporary.close()
-                _publish_new_file(temporary_path, project_file)
+                publish_new_file(temporary_path, project_file)
             finally:
                 temporary_path.unlink()
     except BaseException:
         _rollback_project_assets(installed, created_dirs)
         raise
     return _remove_original_assets(sources, original_versions)
+
+
+def reference_image_tag(model_id, index):
+    """Return the model's prompt tag for a one-based flat reference image index."""
+    return f"<Image {index}>" if "seedance" in model_id.lower() else f"@Image{index}"
+
+
+def character_continuity(characters, model_id, *, first_image_index=None):
+    """Describe selected characters in order, tagging image-bearing entries from the given index."""
+    details = []
+    image_index = first_image_index
+    for character in characters:
+        detail = character.name
+        if character.description:
+            detail += ": " + character.description
+        if image_index is not None and character.reference_views:
+            tag = reference_image_tag(model_id, image_index)
+            detail += f". Match identity and appearance to {tag}."
+            detail += character.reference_sheet_instruction
+            image_index += 1
+        details.append(detail)
+    if not details:
+        return ""
+    return "CHARACTER CONTINUITY:\n" + "\n".join(f"- {item}" for item in details)
 
 
 def build_scene_prompt(overall_style, scene, characters, model_id, *, include_reference_images=True):
@@ -767,19 +792,9 @@ def build_scene_prompt(overall_style, scene, characters, model_id, *, include_re
     if overall_style.strip():
         lines.append("OVERALL VIDEO STYLE (apply consistently):\n" + overall_style.strip())
     if selected:
-        details = []
-        image_index = 1
-        for character in selected:
-            detail = character.name
-            if character.description:
-                detail += ": " + character.description
-            if include_reference_images and character.reference_views:
-                tag = f"<Image {image_index}>" if "seedance" in model_id.lower() else f"@Image{image_index}"
-                detail += f". Match identity and appearance to {tag}."
-                detail += character.reference_sheet_instruction
-                image_index += 1
-            details.append(detail)
-        lines.append("CHARACTER CONTINUITY:\n" + "\n".join(f"- {item}" for item in details))
+        lines.append(character_continuity(
+            selected, model_id, first_image_index=1 if include_reference_images else None
+        ))
     lines.append(f"SCENE {scene.number} ({scene.duration_seconds} seconds):\n{scene.prompt.strip()}")
     lines.append(
         "Keep every named character visually consistent with prior scenes. "

@@ -7,6 +7,19 @@ from pathlib import Path
 SOURCE_SUFFIXES = {".txt", ".md", ".html", ".htm"}
 
 
+def write_new_file(path, data):
+    """Write a new file exclusively, removing a partial file if writing fails."""
+    with path.open("xb") as output:
+        try:
+            output.write(data)
+            output.flush()
+            os.fsync(output.fileno())
+        except BaseException:
+            output.close()
+            path.unlink(missing_ok=True)
+            raise
+
+
 def scan_directory(directory, *, exclude=None):
     """Return supported documents in relative path order without following links."""
     root = Path(directory).resolve(strict=True)

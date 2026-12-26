@@ -93,6 +93,7 @@ class TextImageModel:
     name: str
     constraints: dict = field(default_factory=dict)
     pricing: dict = field(default_factory=dict)
+    uncensored: bool = False
 
 
 @dataclass
@@ -245,7 +246,8 @@ def fetch_text_image_models(api_key, *, timeout=30):
         spec = item.get("model_spec") or {}
         if item.get("id") and item.get("type", "image") in ("image", "") and not spec.get("offline"):
             text.append(TextImageModel(item["id"], spec.get("name") or item["id"],
-                                       spec.get("constraints") or {}, model_pricing(item) or {}))
+                                       spec.get("constraints") or {}, model_pricing(item) or {},
+                                       uncensored=spec.get("uncensored") is True))
     if not text:
         raise RuntimeError("Venice returned no text-to-image models.")
     return sorted(text, key=lambda item: item.name.casefold())
@@ -355,6 +357,10 @@ def text_image_payload(settings, prompt, model):
             sizing = "pixels" if model.model_id.startswith(("venice-", "hidream-")) else "aspect"
     payload = {"model": model.model_id, "prompt": prompt, "format": "png", "variants": 1,
                "return_binary": False, "hide_watermark": True}
+    if settings.get("safe_mode") is not None:
+        payload["safe_mode"] = settings["safe_mode"]
+    if settings.get("quality"):
+        payload["quality"] = settings["quality"]
     if sizing == "pixels":
         payload["width"], payload["height"] = frame_size(settings, image=True)
     else:
@@ -381,8 +387,11 @@ def generate_text_image(settings, prompt, model, api_key):
             raise RuntimeError(f"Venice returned HTTP {response.status_code}: {response.text[:1500]}")
         if response.headers.get("content-type", "").startswith("image/"):
             return EditImage.from_bytes(response.content)
-        images = response.json().get("images") or []
+        result = response.json()
+        images = result.get("images") or []
         if not images:
+            if result.get("content_policy_violation_count"):
+                raise RuntimeError("Venice reported a content policy violation and returned no image.")
             raise RuntimeError("Venice returned no generated image.")
         return EditImage.from_bytes(base64.b64decode(images[0].split(",", 1)[-1], validate=True))
     except (requests.RequestException, ValueError, TypeError, AttributeError) as exc:

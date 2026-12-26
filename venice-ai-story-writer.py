@@ -15,12 +15,14 @@ from PySide6.QtCore import QObject, QSettings, Qt, QThread, Signal
 from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor, QTextDocument
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -47,6 +49,7 @@ from modules.tts import (
     voices_for_model,
 )
 from modules.qt_credentials import api_key_field
+from modules.story_project import ChatEntry, StoryProject
 from modules.venice_credentials import has_venice_credentials, require_venice_api_key, CredentialError
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
@@ -203,15 +206,6 @@ def extract_uncensored_chat_models(data):
     ]
     options.sort(key=lambda option: (option.model_id != DEFAULT_MODEL, option.label.lower()))
     return options
-
-
-@dataclass
-class ChatEntry:
-    """One visible turn in the story-writing session."""
-
-    timestamp: str
-    prompt: str
-    response: str
 
 
 def normalize_genres(data):
@@ -693,6 +687,7 @@ class StoryWriterWindow(QMainWindow):
         self.models_loaded_once = False
         self.pending_send_after_models = False
         self.pending_prompt = ""
+        self.project = None
         self.current_entry = None
         self.conversation_history = []
         self.settings = QSettings(SETTINGS_ORG, SETTINGS_APP)
@@ -707,6 +702,11 @@ class StoryWriterWindow(QMainWindow):
         self.setWindowTitle("Venice AI Story Writer")
         self.resize(980, 760)
         file_menu = self.menuBar().addMenu("&File")
+        self.new_project_action = file_menu.addAction("New Project…", self.new_project, "Ctrl+N")
+        self.open_project_action = file_menu.addAction("Open Project…", self.open_project, "Ctrl+Shift+O")
+        self.save_project_action = file_menu.addAction("Save Project", self.save_project)
+        self.close_project_action = file_menu.addAction("Close Project", self.close_project)
+        file_menu.addSeparator()
         self.save_story_action = file_menu.addAction("Save Story…", self.save_story, "Ctrl+S")
         add_quit_action(self, file_menu)
         add_full_screen_menu(self)
@@ -714,6 +714,27 @@ class StoryWriterWindow(QMainWindow):
                        "Write and revise stories with Venice text models, export documents and create narration.")
 
         self.api_key_edit = api_key_field(get_venice_api_key)
+
+        self.project_label = QLabel("No project open")
+        self.project_label.setTextFormat(Qt.PlainText)
+        self.new_project_button = QPushButton("New Project…")
+        self.new_project_button.clicked.connect(self.new_project)
+        self.open_project_button = QPushButton("Open Project…")
+        self.open_project_button.clicked.connect(self.open_project)
+        self.md_checkbox = QCheckBox(".md")
+        self.html_checkbox = QCheckBox(".html")
+        self.md_checkbox.setChecked(True)
+        self.html_checkbox.setChecked(True)
+        self.md_checkbox.clicked.connect(self._formats_changed)
+        self.html_checkbox.clicked.connect(self._formats_changed)
+        self.export_directory_button = QPushButton("Export Directory…")
+        self.export_directory_button.clicked.connect(self.choose_export_directory)
+        self.project_controls = self.row(
+            QLabel("Project output"), self.md_checkbox, self.html_checkbox, self.export_directory_button
+        )
+        self.project_controls.setEnabled(False)
+        self.save_project_action.setEnabled(False)
+        self.close_project_action.setEnabled(False)
 
         self.model_combo = QComboBox()
         self.model_options = {}
@@ -857,6 +878,12 @@ class StoryWriterWindow(QMainWindow):
         buttons.addWidget(self.save_audio_button)
 
         layout = QVBoxLayout()
+        project_row = QHBoxLayout()
+        project_row.addWidget(self.project_label, 1)
+        project_row.addWidget(self.project_controls)
+        project_row.addWidget(self.new_project_button)
+        project_row.addWidget(self.open_project_button)
+        layout.addLayout(project_row)
         layout.addWidget(settings_panel)
         layout.addWidget(splitter, 1)
         layout.addLayout(buttons)
@@ -1113,11 +1140,13 @@ class StoryWriterWindow(QMainWindow):
         self.status_label.setText(f"Loaded {len(options)} uncensored chat models.")
         if self.pending_send_after_models:
             self.pending_send_after_models = False
+            self._enable_project_switching(True)
             self.send_prompt()
 
     def models_failed(self, message):
         """Display model refresh errors without clearing fallback models."""
         self.pending_send_after_models = False
+        self._enable_project_switching(not self.thread and not self.speech_thread)
         self.refresh_models_button.setEnabled(True)
         self.status_label.setText("Model refresh failed.")
         QMessageBox.critical(self, "Model refresh failed", message)
@@ -1127,12 +1156,118 @@ class StoryWriterWindow(QMainWindow):
         self.models_thread = None
         self.models_worker = None
 
+    def _choose_project_directory(self, title):
+        start = self.settings.value("paths/project", str(Path.cwd()), str)
+        return QFileDialog.getExistingDirectory(self, title, start)
+
+    def _can_switch_project(self):
+        if self.thread or self.speech_thread or self.pending_send_after_models:
+            return False
+        if self.project:
+            return self._save_project_settings()
+        if self.conversation_history or self.prompt_input.toPlainText():
+            return QMessageBox.question(
+                self, "Switch project", "Replace the current request and conversation?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            ) == QMessageBox.Yes
+        return True
+
+    def new_project(self):
+        """Create and open a named project under the selected parent directory."""
+        parent = self._choose_project_directory("Choose Project Parent Directory")
+        if not parent:
+            return
+        name, accepted = QInputDialog.getText(self, "New Project", "Project name")
+        if not accepted or not self._can_switch_project():
+            return
+        try:
+            project = StoryProject.create(parent, name)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Could not create project", str(exc))
+            return
+        self._set_project(project)
+
+    def open_project(self):
+        """Restore a project's request, conversation and export settings."""
+        directory = self._choose_project_directory("Open Story Writer Project Directory")
+        if not directory or not self._can_switch_project():
+            return
+        try:
+            project = StoryProject.load(directory)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Could not open project", str(exc))
+            return
+        self._set_project(project)
+        self.save_project()
+
+    def close_project(self):
+        """Save and close the current project, returning to a blank session."""
+        if self.project and self._can_switch_project():
+            self._set_project(None)
+
+    def _set_project(self, project):
+        self.project = project
+        self._enable_project_switching(True)
+        self.project_label.setText(project.name if project else "No project open")
+        self.project_label.setToolTip(str(project.root) if project else "")
+        self.export_directory_button.setToolTip(str(project.export_directory) if project else "")
+        self.md_checkbox.setChecked(not project or "md" in project.formats)
+        self.html_checkbox.setChecked(not project or "html" in project.formats)
+        self.conversation_history = project.history if project else []
+        self.current_entry = self.conversation_history[-1] if self.conversation_history else None
+        self.prompt_input.setPlainText(project.draft if project else "")
+        self.story_display.clear()
+        if self.current_entry:
+            self.refresh_response_display(self.current_entry.response)
+        if project:
+            self.settings.setValue("paths/project", str(project.root.parent))
+        self.update_cost_estimate()
+        self.status_label.setText(f"Output folder {project.output_dir}" if project else "Ready")
+
+    def _formats_changed(self):
+        if not self.md_checkbox.isChecked() and not self.html_checkbox.isChecked():
+            self.sender().setChecked(True)
+            self.status_label.setText("Select at least one project output format.")
+            return
+        self._save_project_settings()
+
+    def choose_export_directory(self):
+        """Choose the starting folder for manual story, session and audio exports."""
+        directory = QFileDialog.getExistingDirectory(self, "Export Directory", str(self.last_save_directory()))
+        if directory:
+            self._set_export_directory(Path(directory))
+
+    def _set_export_directory(self, directory):
+        self.project.export_directory = directory.resolve()
+        self.export_directory_button.setToolTip(str(self.project.export_directory))
+        self._save_project_settings()
+
+    def save_project(self):
+        """Persist the draft, output settings and history, retrying missing exports."""
+        return self._save_project_settings(render_html=self.response_html)
+
+    def _save_project_settings(self, *, render_html=None):
+        if not self.project:
+            return False
+        self.project.draft = self.prompt_input.toPlainText()
+        self.project.formats = tuple(
+            suffix for suffix, checkbox in (("md", self.md_checkbox), ("html", self.html_checkbox))
+            if checkbox.isChecked()
+        )
+        try:
+            self.project.save(render_html=render_html)
+        except (OSError, ValueError) as exc:
+            self.status_label.setText(f"Could not save project: {exc} Use Save Project to retry.")
+            return False
+        self.status_label.setText(f"Saved project {self.project.name}")
+        return True
+
     def send_prompt(self):
         """Validate input and start a background Venice request."""
         prompt = self.prompt_input.toPlainText().strip()
         api_key = self.api_key_edit.text().strip()
 
-        if self.thread:
+        if self.thread or self.speech_thread:
             return
         if not prompt:
             self.status_label.setText("Enter a prompt first.")
@@ -1143,11 +1278,17 @@ class StoryWriterWindow(QMainWindow):
 
         if self.selected_model_option().pricing is None and not self.models_loaded_once:
             self.pending_send_after_models = True
+            self._enable_project_switching(False)
             if not self.models_thread:
                 self.refresh_models()
             self.status_label.setText("Loading model pricing before sending...")
             return
 
+        if self.project:
+            self.project.entries.append(ChatEntry(datetime.now().strftime("%H:%M"), prompt))
+            if not self._save_project_settings():
+                self.project.entries.pop()
+                return
         self.update_cost_estimate()
         self.pending_prompt = prompt
         self.story_display.clear()
@@ -1177,12 +1318,21 @@ class StoryWriterWindow(QMainWindow):
     def generation_finished(self, response, finish_reason, usage):
         """Record and display the generated response."""
         timestamp = datetime.now().strftime("%H:%M")
-        entry = ChatEntry(timestamp, self.pending_prompt, response)
+        if self.project:
+            entry = self.project.entries[-1]
+            entry.response = response
+        else:
+            entry = ChatEntry(timestamp, self.pending_prompt, response)
         self.current_entry = entry
         self.conversation_history.append(entry)
         self.refresh_response_display(response)
         self.update_cost_estimate()
-        self.status_label.setText(self.response_status(response, finish_reason, usage))
+        status = self.response_status(response, finish_reason, usage)
+        if not self.project or self.save_project():
+            if self.project:
+                filenames = ", ".join(f"{self.project.name}-{entry.number}.{suffix}" for suffix in entry.formats)
+                status = f"{status} · Saved {filenames} in output/"
+            self.status_label.setText(status)
         self.set_generating(False)
 
     def response_status(self, response, finish_reason, usage):
@@ -1203,6 +1353,8 @@ class StoryWriterWindow(QMainWindow):
 
     def generation_failed(self, message):
         """Display an API or parsing error."""
+        if self.current_entry:
+            self.refresh_response_display(self.current_entry.response)
         self.status_label.setText("Generation failed.")
         self.set_generating(False)
         QMessageBox.critical(self, "API error", f"Failed to get a response:\n{message}")
@@ -1426,6 +1578,8 @@ class StoryWriterWindow(QMainWindow):
         ) == QMessageBox.Yes:
             self.prompt_input.clear()
             self.status_label.setText("Prompt cleared. Previous context is still retained.")
+            if self.project:
+                self._save_project_settings()
 
     def clear_response(self):
         """Clear the displayed response and all retained session context."""
@@ -1441,8 +1595,12 @@ class StoryWriterWindow(QMainWindow):
             self.story_display.clear()
             self.current_entry = None
             self.conversation_history.clear()
+            if self.project:
+                self.project.context_start = len(self.project.entries)
             self.update_cost_estimate()
             self.status_label.setText("Response and retained context cleared.")
+            if self.project:
+                self._save_project_settings()
 
     def save_story(self):
         """Save only the latest generated response in the selected format."""
@@ -1469,7 +1627,11 @@ class StoryWriterWindow(QMainWindow):
         self.status_label.setText(f"Saved story to {path.name}")
 
     def last_save_directory(self):
-        """Return the persisted save directory, falling back to the working directory."""
+        """Return the project's export directory or the standalone save location."""
+        if self.project:
+            if self.project.export_directory.is_dir():
+                return self.project.export_directory
+            return self.project.output_dir
         saved_directory = self.settings.value(SAVE_DIRECTORY_SETTING, "", str).strip()
         if saved_directory:
             path = Path(saved_directory).expanduser()
@@ -1480,6 +1642,9 @@ class StoryWriterWindow(QMainWindow):
     def remember_save_directory(self, file_path):
         """Persist the parent directory of a successfully saved file."""
         directory = Path(file_path).expanduser().resolve().parent
+        if self.project:
+            self._set_export_directory(directory)
+            return
         self.settings.setValue(SAVE_DIRECTORY_SETTING, str(directory))
         self.settings.sync()
 
@@ -1513,26 +1678,8 @@ class StoryWriterWindow(QMainWindow):
         return self.current_entry.response if self.current_entry else ""
 
     def story_html(self):
-        """Return generated responses as a styled HTML document."""
-        body = markdown_html(self.story_markdown())
-        return "\n".join(
-            [
-                "<!doctype html>",
-                "<html>",
-                "<head>",
-                "<meta charset=\"utf-8\">",
-                "<style>",
-                self.document_css(),
-                "</style>",
-                "</head>",
-                "<body>",
-                "<article class=\"response\">",
-                body,
-                "</article>",
-                "</body>",
-                "</html>",
-            ]
-        )
+        """Return the latest generated response as a styled HTML document."""
+        return self.response_html(self.story_markdown())
 
     def story_plain_text(self):
         """Return generated responses as plain text with Markdown syntax removed."""
@@ -1698,8 +1845,16 @@ class StoryWriterWindow(QMainWindow):
         self.speech_worker = None
         self.set_synthesizing(False)
 
+    def _enable_project_switching(self, enabled):
+        for control in (self.new_project_action, self.open_project_action,
+                        self.new_project_button, self.open_project_button):
+            control.setEnabled(enabled)
+        for control in (self.project_controls, self.save_project_action, self.close_project_action):
+            control.setEnabled(enabled and self.project is not None)
+
     def set_synthesizing(self, synthesizing):
         """Enable or disable controls while story audio is generated."""
+        self._enable_project_switching(not synthesizing)
         for control in (
             self.send_button,
             self.clear_prompt_button,
@@ -1725,6 +1880,7 @@ class StoryWriterWindow(QMainWindow):
 
     def set_generating(self, generating):
         """Enable or disable controls while a request is running."""
+        self._enable_project_switching(not generating)
         self.send_button.setEnabled(not generating)
         self.clear_prompt_button.setEnabled(not generating)
         self.clear_response_button.setEnabled(not generating)
@@ -1768,6 +1924,10 @@ class StoryWriterWindow(QMainWindow):
                 "Audio conversion in progress",
                 "Wait for the story audio conversion to finish before closing.",
             )
+            event.ignore()
+            return
+        if self.project and not self._save_project_settings():
+            QMessageBox.warning(self, "Could not save project", self.status_label.text())
             event.ignore()
             return
         self.settings.sync()

@@ -67,17 +67,19 @@ Before a paid request, check the model, number of outputs, duration and displaye
 
 ### Story Writer
 
-Run `venice-ai-story-writer`. Select **Refresh Models**, choose a chat model, and set **Max tokens** for the response. Start with genre **None** for direct instructions. Use **Edit Genres** to save a style you want to reuse.
+Run `venice-ai-story-writer`. Choose **New Project…**, select a parent directory and name the project *Harbor Light*. Leave both **.md** and **.html** checked under **Project output** to save each reply in both formats. Select **Refresh Models**, choose a chat model, and set **Max tokens** for the response. Start with genre **General** as shown below, or choose **None** for direct instructions. Use **Edit Genres** to save a style you want to reuse.
 
-![Story Writer with the request, response and model controls.](../images/story-writer.png)
+![The Harbor Light project with both output formats selected and the first response saved.](../images/story-writer.png)
 
 Enter this in **Request** and select **Send** or press Ctrl+Enter.
 
 > Write a 90-word first-person story for a lighthouse keeper. Begin with a sound. The keeper sees an empty red boat at dusk. End with a question. Use short sentences suitable for reading aloud.
 
-Read the result aloud. If the ending gives away too much, replace the request with *Keep the opening. Rewrite the final two sentences so the keeper recognizes the oar.* The conversation supplies the earlier draft. **Clear Prompt** keeps the conversation. **Clear Response** clears the conversation too.
+Look in `Harbor Light/output/` for `Harbor Light-1.md` and `Harbor Light-1.html`. Read the result aloud. If the ending gives away too much, replace the request with *Keep the opening. Rewrite the final two sentences so the keeper recognizes the oar.* Send the revision to create the second pair of files. The conversation supplies the earlier draft.
 
-Save the latest response as `keeper.md`. Export the full session as Markdown if you need the earlier turns. For a single narration, select a speech model and voice and use **Save Audio** to write an MP3.
+Use **Open Project…** and select the *Harbor Light* folder to resume later. The project keeps every submitted prompt and restores the request editor and active conversation. **Clear Prompt** keeps the conversation. **Clear Response** starts a fresh conversation and leaves the saved drafts on disk.
+
+Choose **Export Directory…** to set the folder for manual exports. Select **MD** under **Save as** and use **Save Story** to save the latest response as `keeper.md`. Use **Export Session** for the active conversation or select a speech model and voice and use **Save Audio** to write an MP3.
 
 ### Text Colorizer
 
@@ -124,7 +126,7 @@ Select a saved variant to inspect it. Is the note visible at the size of a video
 
 ### Image Editor
 
-Run `venice-ai-image-edit`. Open the cover using **Open Image…**. Choose an editing model and leave the initial resolution setting in place. In **Edit prompt**, enter *Add a folded white note beneath the oar. Preserve the boat, lighthouse and carved texture.* Select **Apply Edit**.
+Run `venice-ai-image-edit`. Open the cover using **Open Image…**. Choose an editing model and leave the initial resolution setting in place. **Safe mode** controls whether Venice blurs images it classifies as adult content. In **Edit prompt**, enter *Add a folded white note beneath the oar. Preserve the boat, lighthouse and carved texture.* Select **Apply Edit**.
 
 ![The original blossom photograph and the first warm-toned revision appear side by side.](../images/image-editor/04-first-edit.png)
 
@@ -141,9 +143,9 @@ The blossom examples use *Cherry Tree in Lakones* by Elena Stravoravdi, distribu
 Run `venice-ai-character-editor`. A turnaround shows the same character from the front, side and back. Use **Global Library** for a reusable keeper. For a character that should travel with a video, slideshow or Suno project, use **Open Project…** and select its JSON file.
 
 1. Choose **New Character** and name the keeper *Mara*. Set **Description** to *Short silver hair, yellow raincoat with three dark buttons, navy boots*. Put *Full-length indigo and amber linocut, plain ivory background* in **Generation prompt**.
-2. Select **Refresh Venice Models**, choose compatible text-to-image and image-to-image models, then select a tall **Aspect ratio**. Choose **Generate All 3 Views**. Alternatively, use **Import…** on the front view and **Generate Missing Views**.
-3. Check the buttons, coat length and boots across all three views. Use **Edit…** for a correction and **Use This View** to return the result to the draft. Choose **Save Character**.
-4. In the project, reload the character library and select Mara for the scenes where she appears.
+2. Select **Refresh Models** beside the API key. Both model lists show **[Uncensored]** for models Venice identifies as uncensored. Choose compatible models, a tall **Aspect ratio** and a **Front resolution**. Check the USD estimates, then select **Generate Front**. Revise the prompt and repeat until you like the front, or use **Import…**. Select **Generate Missing Views** to complete the turnaround.
+3. Check the buttons, coat length and boots across all three views. Select **Full Screen** under an image to inspect it and press **Esc** to return. Use **Edit…** for a correction and **Use This View** to return the result to the draft. Choose **Save Character**.
+4. In Video Generator, use **Characters → Choose…** to select Mara for the video. In Video Project Builder or Music Slideshow, reload the library and select Mara for the scenes or slides where she appears.
 
 ![A character turnaround in the editor with front, side and back views.](../images/character-editor/01-turnaround.png)
 
@@ -273,19 +275,31 @@ Save with **File → Save Project**. Check mute and solo settings before selecti
 
 ### Video Generator
 
-Run `venice-ai-video`. Start with **Image-to-video** to animate the cover. Refresh the model list, choose a compatible model and select `harbor-light.png`. Set a final MP4 path and choose a short duration supported by that model.
+Run `venice-ai-video`. Select **New…** in the **Project name** row and save `Harbor Light.venice-render.json` in your `projects` folder. Choose **Image-to-video**, select **Refresh Models** and pick a model that supports 5-second clips. Choose **16:9** under **Aspect ratio** if the model offers it. Use **Model Settings…** to choose the resolution and other supported parameters. Browse to `sources/harbor-light.png` for the **Starting image**.
 
-![Video Generator with the starting image, prompt and output controls.](../images/video-generator.png)
+Set **Clip length** to **5 s** and **Multiplier** to **× 3**. Check that the total reads **15 s total · 3 clips**. Choose your `exports` folder under **Output directory**. The **Next render** field shows `Harbor Light-1.mp4` in an empty folder.
 
-Describe the motion in order. For a first test, try this.
+Use **Uncensored models only** beside **Video model** to show models that Venice marks as uncensored. **Preferred** identifies an app preference. If the current model disappears, choose a listed model or clear the checkbox to restore your previous selection. The filter resets when you open a project or change modes. Each video model applies its own content rules to each clip.
 
-> Hold the camera still. The waves roll toward the beach. A gull crosses the beam from right to left. The light sweeps slowly across the boat. Preserve the carved lines and the position of the tower.
+![Video Generator showing the Harbor Light project, the model filter, three five-second clips and the next render filename.](../images/video-generator.png)
 
-Select **Generate**. The app divides the request into timed segments, quotes them when available and generates them in order. Each segment's last frame starts the next one. For a reference-to-video model, add reference images in the intended order within the model's limit.
+To include a recurring character, select **Character Editor…** and save the design in the global or project library. Back in the generator, select **Choose…** next to **Characters**, check the names you want and select **OK**. Mention the characters in the action. For example, add *Mara steps onto the dock* to the prompt below.
 
-For a new scene without a starting frame, choose **Text-to-video**. Include the framing, setting and lighting in the prompt. For example, *Close view of a brass key swinging in a lighthouse doorway at dawn, amber light, fixed camera.*
+The generator adds the selected descriptions to each clip. A reference-to-video model can also use the character’s views as one image, following any manually selected reference images. For a project character, keep the `characters/` folder beside the JSON.
 
-Enable **Retain intermediate files** if you plan to cut the segments separately. Otherwise the app cleans them up after validating the final MP4. Use **Save Prompt** to keep the instructions. If the duration is rejected, choose a length the model can build from its supported clip durations.
+Describe the motion in order.
+
+> Hold the camera still. Waves roll toward the beach. A gull crosses the beam from right to left. The light sweeps slowly across the boat. Preserve the carved lines and the position of the tower.
+
+Select **Generate**. The app saves the project, divides the prompt into timed parts and requests quotes when available. It generates each clip in sequence and uses the preceding clip's last frame to start the next one. FFmpeg joins all three into one MP4. For a reference-to-video model, add reference images in the intended order within the model's limit.
+
+Use **Open…** to return to the project. **Project name** controls the MP4 filename. Editing it changes future filenames and keeps the render count. Change the prompt and generate again to save `Harbor Light-2.mp4`. The JSON keeps both prompts in `renders`, along with the output paths and the prompts sent for individual clips. **Save** updates the current settings without rendering. Keep the original image files in place so the project can find them.
+
+For a scene without a starting frame, choose **Text-to-video**. Include the framing, setting and lighting in the prompt. For example, *Close view of a brass key swinging in a lighthouse doorway at dawn, amber light, fixed camera.*
+
+Choose **Automatic** in **Clip length** to enter a total duration. The generator finds the smallest number of clips that fit. If you see **Unsupported total**, change the total or choose a fixed length and multiplier. Enable **Retain intermediate files** to keep the separate clips, continuation frames and segment plan in a folder alongside the output. Use **Save Prompt** to export the current prompt separately.
+
+For a failed render, check **Status log** for the clip number and the Venice error. A queue error occurs during submission. A retrieval error occurs after the clip has been queued. When a starting image is present, the next clip starts from the last decoded frame. With character references alone, the generator reuses the references for each clip.
 
 ### Classic Video Generator and model lookup
 

@@ -19,13 +19,15 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from urllib.parse import urlparse
 from uuid import UUID
 
 import requests
-from PySide6.QtCore import QObject, QSettings, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import (
+    QIODevice, QLockFile, QObject, QProcess, QSaveFile, QSettings, QSignalBlocker, Qt, QThread, QTimer, Signal,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -39,6 +41,8 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QMessageBox,
     QProgressBar,
@@ -51,7 +55,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from modules.music_video import OperationCancelled, run_cancellable
+from modules.music_video import OperationCancelled, ProjectPaths, run_cancellable
+from modules.video_project import (
+    character_continuity, load_characters, load_project_characters, publish_new_file,
+    reference_image_tag, supported_scene_durations,
+)
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
@@ -91,6 +99,7 @@ DEFAULT_TEXT_VIDEO_MODEL = os.environ.get(
 VIDEO_RESOLUTION = "1080p"
 VIDEO_ASPECT_RATIO = "16:9"
 WAN_3_ASPECT_RATIOS = ("adaptive", "16:9", "9:16", "1:1", "4:3", "3:4")
+SEEDANCE_ASPECT_RATIOS = ("21:9", "16:9", "4:3", "1:1", "3:4", "9:16")
 
 SEEDANCE_ENHANCED_R2V_MODEL = (
     "seedance-2-0-enhanced-reference-to-video"
@@ -130,6 +139,9 @@ SETTINGS_APP = "Video"
 RETAIN_INTERMEDIATE_FILES_KEY = "retain_intermediate_files"
 STARTING_IMAGE_PATH_KEY = "starting_image_path"
 PROMPT_DIRECTORY_KEY = "prompt_directory"
+PROJECT_SUFFIX = ".venice-render.json"
+PROJECT_FILTER = "Video Generator projects (*.venice-render.json *.json)"
+MAX_SECONDS = 3600
 
 COMPLETED_STATUSES = {
     "COMPLETED",
@@ -184,6 +196,106 @@ class VideoModelOption:
     aspect_ratios: tuple = ()
     max_reference_images: int = 0
     constraints: dict = field(default_factory=dict)
+
+
+@dataclass
+class RenderProject:
+    """Store the current generator settings and completed render history."""
+
+    name: str
+    mode: str
+    model: VideoModelOption
+    output_directory: str
+    starting_image: str = ""
+    reference_images: list = field(default_factory=list)
+    prompt: str = ""
+    model_settings: dict = field(default_factory=dict)
+    clip_seconds: int = 0
+    multiplier: int = 1
+    automatic_seconds: int = 60
+    retain_intermediate_files: bool = False
+    renders: list = field(default_factory=list)
+    character_names: list = field(default_factory=list)
+
+    @classmethod
+    def load(cls, path):
+        """Validate a generator document before replacing the active project."""
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.pop("version", None) != 1:
+            raise ValueError("Expected a version 1 Video Generator project.")
+        try:
+            model = data["model"]
+            for key in ("durations", "resolutions", "aspect_ratios"):
+                values = model.get(key, [])
+                if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
+                    raise ValueError("Invalid model choices.")
+                model[key] = tuple(values)
+            data["model"] = VideoModelOption(**model)
+            project = cls(**data)
+            if any(not isinstance(value, str) for value in (
+                project.name, project.model.model_id, project.model.label,
+                project.output_directory, project.starting_image, project.prompt,
+            )):
+                raise ValueError("Invalid project text.")
+            if (not project.model.model_id.strip() or not project.output_directory.strip()
+                    or project.mode not in (IMAGE_TO_VIDEO_MODE, TEXT_TO_VIDEO_MODE)):
+                raise ValueError("Invalid model, mode or output directory.")
+            project.validate_name()
+            if not isinstance(project.character_names, list) or not all(
+                    isinstance(key, str) and key for key in project.character_names):
+                raise ValueError("Invalid character selection.")
+            if len(set(project.character_names)) != len(project.character_names):
+                raise ValueError("Duplicate character selection.")
+            if not isinstance(project.reference_images, list) or not all(
+                    isinstance(path, str) for path in project.reference_images):
+                raise ValueError("Invalid reference images.")
+            if (not isinstance(project.model_settings, dict) or not isinstance(project.model.constraints, dict)
+                    or type(project.model.max_reference_images) is not int
+                    or project.model.max_reference_images < 0
+                    or {"model", "duration", "prompt"}.intersection(project.model_settings)):
+                raise ValueError("Invalid model settings.")
+            if not isinstance(project.retain_intermediate_files, bool):
+                raise ValueError("Invalid intermediate file preference.")
+            if not all(type(value) is int for value in (
+                    project.clip_seconds, project.multiplier, project.automatic_seconds)):
+                raise ValueError("Invalid duration settings.")
+            if not (0 <= project.clip_seconds <= MAX_SECONDS
+                    and 1 <= project.multiplier <= MAX_SECONDS // max(1, project.clip_seconds)
+                    and 1 <= project.automatic_seconds <= MAX_SECONDS):
+                raise ValueError("Duration settings are out of range.")
+            if not isinstance(project.renders, list) or any(
+                    type(render["index"]) is not int or render["index"] < 1
+                    or not isinstance(render["prompt"], str) or not isinstance(render["output"], str)
+                    for render in project.renders):
+                raise ValueError("Invalid render history.")
+            return project
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise ValueError("Invalid Video Generator project.") from exc
+
+    def validate_name(self):
+        """Require a project name that can be used as a single filename."""
+        if not self.name.strip() or self.name in (".", "..") or any(char in self.name for char in "/\\\0"):
+            raise ValueError("Enter a project name without path separators.")
+
+    def save(self, path):
+        """Atomically replace the project document after writing all settings."""
+        self.validate_name()
+        data = json.dumps({"version": 1, **asdict(self)}, indent=2, ensure_ascii=False)
+        encoded = (data + "\n").encode("utf-8")
+        file = QSaveFile(str(path))
+        if not file.open(QIODevice.WriteOnly) or file.write(encoded) != len(encoded) or not file.commit():
+            raise OSError(file.errorString())
+
+    def next_output(self, directory=None):
+        """Advance past recorded renders and existing output files."""
+        self.validate_name()
+        index = max((render["index"] for render in self.renders), default=0) + 1
+        directory = Path(directory or self.output_directory).expanduser().resolve()
+        while True:
+            output = directory / f"{self.name}-{index}.mp4"
+            if not output.exists() and not output.is_symlink():
+                return index, output
+            index += 1
 
 
 class VeniceAPIError(RuntimeError):
@@ -338,12 +450,15 @@ def is_image_to_video_model(model):
 
 
 def is_uncensored_model(model):
-    """Return True when the model metadata advertises uncensored behavior."""
-    text = model_text(model)
-    return (
-        "uncensored" in text
-        or "unrestricted" in text
-    )
+    """Use explicit catalog metadata, giving a boolean flag precedence over traits."""
+    spec = model.get("model_spec") if isinstance(model, dict) else None
+    if not isinstance(spec, dict):
+        return False
+    flag = spec.get("uncensored")
+    if isinstance(flag, bool):
+        return flag
+    traits = spec.get("traits")
+    return isinstance(traits, list) and "uncensored" in traits
 
 
 def is_preferred_video_model_id(model_id):
@@ -356,14 +471,6 @@ def is_preferred_video_model(model):
     return is_preferred_video_model_id(
         model_identifier(model).lower()
     )
-
-
-def reference_image_tag(model_id, index):
-    """Return the prompt tag for one flat reference image."""
-    if "seedance" in model_id.lower():
-        return f"<Image {index}>"
-
-    return f"@Image{index}"
 
 
 def model_constraints(model):
@@ -442,16 +549,20 @@ def model_option(model):
     if uncensored:
         label = f"{label} - uncensored"
     elif preferred:
-        label = f"{label} - preferred/permissive"
+        label = f"{label} - preferred"
 
     return VideoModelOption(
         model_id=model_id,
         label=label,
         uncensored=uncensored,
         preferred=preferred,
-        durations=tuple_constraint(constraints, "durations"),
+        durations=tuple(
+            f"{value}s" if value.isdecimal() else value
+            for value in tuple_constraint(constraints, "durations")
+        ),
         resolutions=tuple_constraint(constraints, "resolutions"),
-        aspect_ratios=tuple_constraint(constraints, "aspect_ratios"),
+        aspect_ratios=(tuple_constraint(constraints, "aspect_ratios")
+                       or tuple_constraint(constraints, "aspectRatios")),
         max_reference_images=reference_image_limit(model),
         constraints=constraints,
     )
@@ -467,7 +578,7 @@ def known_video_model_options(generation_mode):
             model_id=SEEDANCE_ENHANCED_R2V_MODEL,
             label=(
                 "Seedance 2.0 R2V Enhanced "
-                f"({SEEDANCE_ENHANCED_R2V_MODEL}) - preferred/permissive"
+                f"({SEEDANCE_ENHANCED_R2V_MODEL}) - preferred"
             ),
             uncensored=False,
             preferred=True,
@@ -484,15 +595,7 @@ def known_video_model_options(generation_mode):
                 "1s",
             ),
             resolutions=("1080p", "720p"),
-            aspect_ratios=(
-                "16:9",
-                "4:3",
-                "3:2",
-                "1:1",
-                "2:3",
-                "3:4",
-                "9:16",
-            ),
+            aspect_ratios=SEEDANCE_ASPECT_RATIOS,
             max_reference_images=9,
             constraints={"audio_configurable": True},
         ),
@@ -609,14 +712,7 @@ def fallback_video_aspect_ratios(model_id):
         return WAN_3_ASPECT_RATIOS
 
     if "seedance" in model_id_lower:
-        return (
-            "16:9",
-            "9:16",
-            "1:1",
-            "4:3",
-            "3:4",
-            "21:9",
-        )
+        return SEEDANCE_ASPECT_RATIOS
 
     return (VIDEO_ASPECT_RATIO,)
 
@@ -709,11 +805,13 @@ class VeniceVideoWorker(QObject):
         reference_files,
         retain_intermediate_files,
         model_settings=None,
+        character_prompt="",
     ):
         super().__init__()
 
         self.api_key = api_key
         self.prompt = prompt
+        self.character_prompt = character_prompt
         self.source_file = Path(source_file) if source_file else None
         self.output_file = Path(output_file)
         self.video_model = video_model
@@ -731,6 +829,7 @@ class VeniceVideoWorker(QObject):
         self.destination_dir = self.output_file.parent
         self.output_stem = self.output_file.stem
         self.intermediate_files = []
+        self.segment_prompts = []
         self.seedance_consent_event = threading.Event()
         self.seedance_consent_accepted = False
         self.cancel_event = threading.Event()
@@ -819,12 +918,17 @@ class VeniceVideoWorker(QObject):
                         current_image_path
                     )
 
-                self.generate_video_segment(
-                    segment=segment,
-                    output_path=output_path,
-                    source_data_url=source_data_url,
-                    reference_data_urls=reference_data_urls,
-                )
+                try:
+                    self.generate_video_segment(
+                        segment=segment,
+                        output_path=output_path,
+                        source_data_url=source_data_url,
+                        reference_data_urls=reference_data_urls,
+                    )
+                except VeniceAPIError as exc:
+                    stage = "queue" if exc.url == VIDEO_QUEUE_URL else "retrieval"
+                    self.failed.emit(f"Segment {segment.number} of {segment_count} failed during {stage}.\n\n{exc}")
+                    return
 
                 self.validate_media_file(
                     output_path,
@@ -863,6 +967,7 @@ class VeniceVideoWorker(QObject):
                     self.extract_final_frame(
                         output_path,
                         continuation_frame,
+                        exact=True,
                     )
 
                     current_image_path = continuation_frame
@@ -1021,7 +1126,8 @@ class VeniceVideoWorker(QObject):
         for key in ("audio", "hdr", "draft", "draft_task_id", "reference_video_total_duration"):
             if key in self.model_settings:
                 payload[key] = self.model_settings[key]
-        if self.source_file and self.video_aspect_ratio == "auto":
+        matches_video = self.video_model.startswith("seedance-") and self.model_settings.get("reference_video_urls")
+        if self.source_file and self.video_aspect_ratio == "auto" and not matches_video:
             payload["image_url"] = self.image_to_data_url(self.source_file)
         return payload
 
@@ -1608,6 +1714,8 @@ Return only a JSON array in exactly this form:
 Original video concept:
 
 {self.prompt}
+
+{self.character_prompt}
 """.strip()
 
     def parse_segments(self, content):
@@ -1947,6 +2055,9 @@ Original video concept:
                 "the prompt refers to them."
             )
 
+        if self.character_prompt:
+            lines.append(self.character_prompt)
+
         if segment.first_frame_continuity:
             lines.append(
                 "First-frame continuity: "
@@ -1994,6 +2105,7 @@ Original video concept:
         )
         payload = self.clip_payload(segment.duration_seconds)
         payload["prompt"] = video_prompt
+        self.segment_prompts.append(video_prompt)
 
         for key, value in self.model_settings.items():
             if key != "reference_video_total_duration":
@@ -2205,6 +2317,15 @@ Original video concept:
                 diagnostic = self.response_diagnostic(
                     response
                 )
+
+                # Venice repeats terminal job errors on every poll, including some HTTP 5xx responses.
+                error_data = self.parse_json_diagnostic(diagnostic)
+                if (
+                    self.find_first_value(error_data, {"credits_refunded"}) is not None
+                    or self.find_first_value(error_data, {"retryable"}) is False
+                    or self.find_first_value(error_data, {"type"}) == "provider_content_policy"
+                ):
+                    raise VeniceAPIError(response.status_code, VIDEO_RETRIEVE_URL, diagnostic)
 
                 if response.status_code in {
                     408,
@@ -2679,19 +2800,29 @@ def has_visual_references(settings):
     ))
 
 
+def model_aspect_ratios(model, *, reference_video=False):
+    """Return selectable ratios, including fallback choices for older Seedance reference projects."""
+    ratios = model.aspect_ratios
+    if model.model_id.startswith("seedance-") and fallback_reference_image_limit(model.model_id):
+        ratios = ratios or SEEDANCE_ASPECT_RATIOS
+        if reference_video:
+            return tuple(dict.fromkeys((*ratios, "adaptive", "auto")))
+    return ratios
+
+
 def default_model_settings(model, mode):
     """Choose initial clip settings from the options the model advertises."""
     resolution = next(iter(model.resolutions), None)
     if VIDEO_RESOLUTION in model.resolutions:
         resolution = VIDEO_RESOLUTION
-    ratio = None
-    if mode == TEXT_TO_VIDEO_MODE:
-        ratio = next(iter(model.aspect_ratios), None)
-        if VIDEO_ASPECT_RATIO in model.aspect_ratios:
-            ratio = VIDEO_ASPECT_RATIO
-    elif model.model_id.startswith("wan-3") and "adaptive" in model.aspect_ratios:
+    ratios = model_aspect_ratios(model)
+    ratio = VIDEO_ASPECT_RATIO if VIDEO_ASPECT_RATIO in ratios else next(iter(ratios), None)
+    if mode == IMAGE_TO_VIDEO_MODE and "adaptive" in ratios and (
+            model.model_id.startswith("wan-3") or not model.max_reference_images):
         ratio = "adaptive"
-    return {"duration": None, "resolution": resolution, "aspect_ratio": ratio}
+    elif mode == IMAGE_TO_VIDEO_MODE and not model.max_reference_images and "auto" in ratios:
+        ratio = "auto"
+    return {"resolution": resolution, "aspect_ratio": ratio}
 
 
 class VideoSettingsDialog(QDialog):
@@ -2711,9 +2842,8 @@ class VideoSettingsDialog(QDialog):
         scroll.setWidgetResizable(True)
         scroll.setWidget(panel)
 
-        self.add_choices("duration", "Clip length", model.durations, "Automatic")
         self.add_choices("resolution", "Resolution", model.resolutions)
-        self.add_choices("aspect_ratio", "Aspect ratio", model.aspect_ratios)
+        self.add_choices("aspect_ratio", "Aspect ratio", model_aspect_ratios(model, reference_video=True))
         self.add_queue_fields(mode)
 
         buttons = QDialogButtonBox(
@@ -2728,14 +2858,14 @@ class VideoSettingsDialog(QDialog):
     def add_choices(self, key, label, choices, empty_label="Model default"):
         """Show a dropdown when the model publishes selectable values."""
         box = QComboBox()
-        requires_ratio = (
-            key == "aspect_ratio" and self.model.model_id.startswith("wan-3") and choices
-        )
-        if not requires_ratio:
+        if key != "aspect_ratio" or not choices:
             box.addItem(empty_label, None)
         for value in choices:
             box.addItem(str(value), value)
-        box.setCurrentIndex(max(0, box.findData(self.settings.get(key))))
+        selection = self.settings.get(key)
+        if key == "aspect_ratio" and selection not in choices:
+            selection = VIDEO_ASPECT_RATIO
+        box.setCurrentIndex(max(0, box.findData(selection)))
         box.setEnabled(bool(choices))
         self.form.addRow(label, box)
         self.readers[key] = box.currentData
@@ -2948,6 +3078,9 @@ class VideoSettingsDialog(QDialog):
             if len(set(indices)) != len(indices) or any(not frame.get("image_url") for frame in frames):
                 raise ValueError("Each keyframe needs an image_url and a unique frame_index.")
             videos = values.get("reference_video_urls")
+            if values["aspect_ratio"] and values["aspect_ratio"] not in model_aspect_ratios(
+                    self.model, reference_video=bool(videos)):
+                raise ValueError("Select a fixed aspect ratio or supply a reference video.")
             if videos and values.get("video_references"):
                 raise ValueError("Use either reference video URLs or structured video references.")
             if not videos:
@@ -2958,7 +3091,7 @@ class VideoSettingsDialog(QDialog):
             QMessageBox.warning(self, "Invalid model settings", str(exc))
             return
 
-        common_fields = {"duration", "resolution", "aspect_ratio"}
+        common_fields = {"resolution", "aspect_ratio"}
         self.values = {
             key: value for key, value in values.items()
             if value is not None or key in common_fields
@@ -2990,6 +3123,14 @@ class VideoWindow(QMainWindow):
         self.model_worker = None
         self.generating = False
         self.model_settings = {}
+        self.project_path = None
+        self.project_lock = None
+        self.project = None
+        self.pending_render = None
+        self.history_unsaved = False
+        self.catalog = {}
+        self.filtered_model = None
+        self.clip_choices = {}
 
         self.api_key = "" if keyring_enabled() else (get_environment_api_key() or "").strip()
         self.settings = QSettings(
@@ -3000,10 +3141,17 @@ class VideoWindow(QMainWindow):
         self.setWindowTitle(
             "Venice AI Video"
         )
-        self.resize(980, 720)
+        self.resize(980, 790)
         file_menu = self.menuBar().addMenu("&File")
-        self.load_prompt_action = file_menu.addAction("Open Prompt…", self.load_prompt_text, "Ctrl+O")
-        self.save_prompt_action = file_menu.addAction("Save Prompt…", self.save_prompt_text, "Ctrl+S")
+        self.project_actions = [
+            file_menu.addAction("New Project…", self.new_project, "Ctrl+N"),
+            file_menu.addAction("Open Project…", self.open_project, "Ctrl+O"),
+            file_menu.addAction("Save Project", self.save_project, "Ctrl+S"),
+        ]
+        file_menu.addSeparator()
+        self.load_prompt_action = file_menu.addAction("Open Prompt…", self.load_prompt_text)
+        self.save_prompt_action = file_menu.addAction("Save Prompt…", self.save_prompt_text)
+        file_menu.addSeparator()
         add_quit_action(self, file_menu)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Video Generator",
@@ -3048,23 +3196,40 @@ class VideoWindow(QMainWindow):
             self.clear_reference_files
         )
 
-        self.output_file_edit = QLineEdit()
-        self.output_file_edit.setPlaceholderText(
-            "Final output MP4 path"
-        )
+        self.output_dir_edit = QLineEdit()
+        self.output_dir_edit.setPlaceholderText("Defaults to the project folder")
+        self.output_dir_button = QPushButton("Browse...")
+        self.output_dir_button.clicked.connect(self.choose_output_directory)
+        self.output_dir_edit.textChanged.connect(self.update_output_preview)
+        self.project_name_edit = QLineEdit()
+        self.project_name_edit.setPlaceholderText("Create a project to set its name")
+        self.project_name_edit.setEnabled(False)
+        self.project_name_edit.textChanged.connect(self.update_output_preview)
 
-        self.output_file_button = QPushButton(
-            "Save As..."
-        )
-        self.output_file_button.clicked.connect(
-            self.choose_output_file
-        )
+        self.character_names = []
+        self.character_summary = QLineEdit()
+        self.character_summary.setReadOnly(True)
+        self.character_summary.setPlaceholderText("No characters selected")
+        self.choose_characters_button = QPushButton("Choose…")
+        self.choose_characters_button.clicked.connect(self.choose_characters)
+        self.character_editor_button = QPushButton("Character Editor…")
+        self.character_editor_button.clicked.connect(self.open_character_editor)
+        self.output_preview = QLabel("Choose a project name to preview the filename.")
+        self.output_preview.setTextFormat(Qt.PlainText)
 
+        self.clip_length_combo = QComboBox()
+        self.clip_length_combo.currentIndexChanged.connect(self.clip_length_changed)
+        self.multiplier_label = QLabel("Multiplier")
+        self.multiplier_spin = QSpinBox()
+        self.multiplier_spin.setRange(1, MAX_SECONDS)
+        self.multiplier_spin.setPrefix("× ")
+        self.multiplier_spin.valueChanged.connect(self.update_duration)
         self.output_seconds_spin = QSpinBox()
-        self.output_seconds_spin.setRange(1, 3600)
-        self.output_seconds_spin.setSingleStep(5)
+        self.output_seconds_spin.setRange(1, MAX_SECONDS)
         self.output_seconds_spin.setValue(60)
-        self.output_seconds_spin.setSuffix(" seconds")
+        self.output_seconds_spin.setSuffix(" s")
+        self.output_seconds_spin.valueChanged.connect(self.update_duration)
+        self.duration_label = QLabel()
 
         self.retain_intermediate_checkbox = QCheckBox(
             "Retain intermediate files"
@@ -3094,12 +3259,14 @@ class VideoWindow(QMainWindow):
             DEFAULT_IMAGE_VIDEO_MODEL,
             DEFAULT_IMAGE_VIDEO_MODEL,
         )
-        self.video_model_combo.currentIndexChanged.connect(
-            self.update_source_controls
+        self.video_model_combo.currentIndexChanged.connect(self.model_changed)
+        self.uncensored_only = QCheckBox("Uncensored models only")
+        self.uncensored_only.setToolTip(
+            "Show only models Venice marks as uncensored. Each model applies its own content rules."
         )
-        self.video_model_combo.currentIndexChanged.connect(
-            lambda _index: self.update_reference_files_text()
-        )
+        self.uncensored_only.toggled.connect(self.filter_video_models)
+        self.aspect_ratio_combo = QComboBox()
+        self.aspect_ratio_combo.currentIndexChanged.connect(self.aspect_ratio_changed)
 
         self.refresh_models_button = QPushButton(
             "Refresh Models"
@@ -3131,14 +3298,7 @@ class VideoWindow(QMainWindow):
         self.log_display.setReadOnly(True)
 
         self.progress_bar = QProgressBar()
-        self.progress_bar.setRange(
-            0,
-            len(
-                VeniceVideoWorker.plan_segment_durations(
-                    self.output_seconds_spin.value()
-                )
-            ),
-        )
+        self.progress_bar.setRange(0, 1)
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat(
             "Segment %v of %m"
@@ -3157,6 +3317,7 @@ class VideoWindow(QMainWindow):
         )
 
         self.build_layout()
+        self.model_changed()
         add_theme_menu(self, self.settings, on_change=self.apply_style)
         fit_window_to_available_screen(self, center=True)
 
@@ -3189,25 +3350,43 @@ class VideoWindow(QMainWindow):
         )
 
         output_row = QHBoxLayout()
-        output_row.addWidget(
-            self.output_file_edit,
-            1,
-        )
-        output_row.addWidget(
-            self.output_file_button
-        )
+        output_row.addWidget(self.output_dir_edit, 1)
+        output_row.addWidget(self.output_dir_button)
+
+        duration_row = QHBoxLayout()
+        duration_row.addWidget(self.clip_length_combo)
+        duration_row.addWidget(self.multiplier_label)
+        duration_row.addWidget(self.multiplier_spin)
+        duration_row.addWidget(self.output_seconds_spin)
+        duration_row.addWidget(self.duration_label, 1)
 
         model_row = QHBoxLayout()
         model_row.addWidget(
             self.video_model_combo,
             1,
         )
+        model_row.addWidget(self.uncensored_only)
         model_row.addWidget(self.model_settings_button)
         model_row.addWidget(
             self.refresh_models_button
         )
 
+        project_row = QHBoxLayout()
+        project_row.addWidget(self.project_name_edit, 1)
+        self.project_buttons = []
+        for label, action in zip(("New…", "Open…", "Save"), self.project_actions):
+            button = QPushButton(label)
+            button.clicked.connect(action.trigger)
+            project_row.addWidget(button)
+            self.project_buttons.append(button)
+
+        character_row = QHBoxLayout()
+        character_row.addWidget(self.character_summary, 1)
+        character_row.addWidget(self.choose_characters_button)
+        character_row.addWidget(self.character_editor_button)
+
         form = QFormLayout()
+        form.addRow("Project name", project_row)
         form.addRow(
             "Mode",
             self.generation_mode_combo,
@@ -3216,6 +3395,7 @@ class VideoWindow(QMainWindow):
             "Video model",
             model_row,
         )
+        form.addRow("Aspect ratio", self.aspect_ratio_combo)
         form.addRow(
             "Starting image",
             source_row,
@@ -3224,18 +3404,11 @@ class VideoWindow(QMainWindow):
             "Reference images",
             reference_row,
         )
-        form.addRow(
-            "Output MP4",
-            output_row,
-        )
-        form.addRow(
-            "Output length",
-            self.output_seconds_spin,
-        )
-        form.addRow(
-            "",
-            self.retain_intermediate_checkbox,
-        )
+        form.addRow("Characters", character_row)
+        form.addRow("Clip length", duration_row)
+        form.addRow("Output directory", output_row)
+        form.addRow("Next render", self.output_preview)
+        form.addRow("", self.retain_intermediate_checkbox)
 
         button_row = QHBoxLayout()
         button_row.addStretch(1)
@@ -3351,6 +3524,236 @@ class VideoWindow(QMainWindow):
             """, theme
         ))
 
+    def project_snapshot(self, name, directory, renders):
+        """Capture the currently selected model, inputs, and duration plan."""
+        return RenderProject(
+            name=name,
+            mode=self.selected_generation_mode(),
+            model=self.selected_video_option(),
+            output_directory=directory,
+            starting_image=self.source_file_edit.text().strip(),
+            reference_images=list(self.reference_files),
+            character_names=list(self.character_names),
+            prompt=self.prompt_input.toPlainText(),
+            model_settings=self.current_model_settings(),
+            clip_seconds=self.clip_length_combo.currentData(),
+            multiplier=self.multiplier_spin.value(),
+            automatic_seconds=self.output_seconds_spin.value(),
+            retain_intermediate_files=self.retain_intermediate_checkbox.isChecked(),
+            renders=list(renders),
+        )
+
+    def confirm_project_change(self):
+        """Offer to save edited settings before switching projects or closing."""
+        if self.project is None:
+            return True
+        current = self.project_snapshot(
+            self.project_name_edit.text().strip(), self.output_dir_edit.text().strip(), self.project.renders
+        )
+        if current == self.project and not self.history_unsaved:
+            return True
+        answer = QMessageBox.question(
+            self, "Unsaved project", f"Save changes to {self.project_path.name}?",
+            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save,
+        )
+        return answer == QMessageBox.Discard or (answer == QMessageBox.Save and self.save_project())
+
+    def new_project(self):
+        """Start a new render history using the current form as a template."""
+        filename, _ = QFileDialog.getSaveFileName(
+            self, "New Video Generator project", "video" + PROJECT_SUFFIX, PROJECT_FILTER
+        )
+        if not filename or not self.confirm_project_change():
+            return False
+        path = Path(filename).resolve()
+        if path.suffix.lower() != ".json":
+            path = path.with_name(path.name + PROJECT_SUFFIX)
+        name = path.name.removesuffix(PROJECT_SUFFIX) if path.name.endswith(PROJECT_SUFFIX) else path.stem
+        directory = self.output_dir_edit.text().strip() or str(path.parent)
+        project = self.project_snapshot(name, directory, [])
+        if self.project_path is not None and self.project_path.parent != path.parent:
+            project.character_names = [key for key in self.character_names if not key.startswith("project:")]
+        return self.activate_project(path, project)
+
+    def open_project(self):
+        """Open a saved generator project and restore its model and media choices."""
+        filename, _ = QFileDialog.getOpenFileName(
+            self, "Open Video Generator project", str(self.project_path or ""), PROJECT_FILTER
+        )
+        if not filename or not self.confirm_project_change():
+            return False
+        return self.activate_project(Path(filename).resolve())
+
+    def activate_project(self, path, new_project=None):
+        """Hold an exclusive project lock while editing and rendering."""
+        lock = self.project_lock if path == self.project_path else QLockFile(str(path) + ".lock")
+        lock.setStaleLockTime(0)
+        if lock is not self.project_lock and not lock.tryLock(0):
+            QMessageBox.warning(self, "Project unavailable", f"Could not lock {path}.")
+            return False
+        try:
+            if new_project is None:
+                project = RenderProject.load(path)
+            else:
+                if path.exists():
+                    raise FileExistsError("Choose a new filename or open the existing project.")
+                project = new_project
+                project.save(path)
+        except (OSError, ValueError) as exc:
+            if lock is not self.project_lock:
+                lock.unlock()
+            QMessageBox.critical(self, "Project error", str(exc))
+            return False
+        if self.project_lock is not None and self.project_lock is not lock:
+            self.project_lock.unlock()
+        self.project_lock = lock
+        self.project_path = path
+        self.project = project
+        self.history_unsaved = False
+        self.setWindowTitle(f"Venice AI Video — {project.name}")
+        self.project_name_edit.setEnabled(True)
+        self.project_name_edit.setText(project.name)
+        self.project_name_edit.setToolTip(str(path))
+        self.set_character_names(project.character_names)
+        self.output_dir_edit.setText(project.output_directory)
+        self.update_output_preview()
+        if new_project is None:
+            self.restore_project(project)
+        action = "created" if new_project is not None else "opened"
+        self.status_label.setText(f"Project {action}: {path.name}")
+        return True
+
+    def restore_project(self, project):
+        """Restore the saved model offline and refresh choices from a cached catalog."""
+        with QSignalBlocker(self.uncensored_only):
+            self.uncensored_only.setChecked(False)
+        with QSignalBlocker(self.generation_mode_combo):
+            self.generation_mode_combo.setCurrentIndex(self.generation_mode_combo.findData(project.mode))
+        key = (project.mode, project.model.model_id)
+        self.model_settings = {key: dict(project.model_settings)}
+        self.clip_choices = {key: project.clip_seconds}
+        self.source_file_edit.setText(project.starting_image)
+        self.reference_files = list(project.reference_images)
+        self.prompt_input.setPlainText(project.prompt)
+        self.retain_intermediate_checkbox.setChecked(project.retain_intermediate_files)
+        self.output_seconds_spin.setValue(project.automatic_seconds)
+        self.populate_models(project.model)
+        self.multiplier_spin.setValue(project.multiplier)
+        if project.mode not in self.catalog and has_venice_credentials(self.api_key):
+            self.load_video_models()
+
+    def save_project(self):
+        """Save the current form while preserving all completed render records."""
+        if self.project is None:
+            return self.new_project()
+        directory = self.output_dir_edit.text().strip()
+        if not directory:
+            QMessageBox.warning(self, "Missing directory", "Choose an output directory.")
+            return False
+        project = self.project_snapshot(self.project_name_edit.text().strip(), directory, self.project.renders)
+        try:
+            project.save(self.project_path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Save project failed", str(exc))
+            return False
+        self.project = project
+        self.history_unsaved = False
+        self.setWindowTitle(f"Venice AI Video — {project.name}")
+        self.project_name_edit.setText(project.name)
+        self.update_output_preview()
+        self.status_label.setText(f"Saved project: {self.project_path.name}")
+        return True
+
+    def update_output_preview(self):
+        """Show the next available filename for the selected directory."""
+        if self.project is None:
+            return
+        directory = self.output_dir_edit.text().strip()
+        if not directory:
+            self.output_preview.setText("Choose an output directory.")
+            return
+        try:
+            preview = replace(self.project, name=self.project_name_edit.text().strip())
+            self.output_preview.setText(preview.next_output(directory)[1].name)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.output_preview.setText(str(exc))
+
+    def character_library(self):
+        """Read current definitions so editor changes are available on the next request."""
+        if self.project_path is None:
+            return load_characters()
+        return load_project_characters(ProjectPaths(self.project_path.parent))
+
+    def set_character_names(self, names):
+        """Keep scoped selection keys and display project-local names distinctly."""
+        self.character_names = list(names)
+        labels = [
+            f"{key.removeprefix('project:')} (Project)" if key.startswith("project:") else key
+            for key in names
+        ]
+        self.character_summary.setText(", ".join(labels))
+
+    def choose_characters(self):
+        """Select multiple characters, retaining missing keys until explicitly unchecked."""
+        try:
+            library = {character.selection_key: character for character in self.character_library()}
+        except (OSError, RuntimeError, ValueError) as exc:
+            QMessageBox.warning(self, "Character library", str(exc))
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Choose characters")
+        dialog.resize(460, 360)
+        layout = QVBoxLayout(dialog)
+        choices = QListWidget()
+        for key in dict.fromkeys([*self.character_names, *library]):
+            character = library.get(key)
+            item = QListWidgetItem(character.display_name if character else f"{key} (missing)")
+            item.setData(Qt.UserRole, key)
+            item.setCheckState(Qt.Checked if key in self.character_names else Qt.Unchecked)
+            if character:
+                item.setToolTip(character.description)
+            choices.addItem(item)
+        layout.addWidget(choices)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() == QDialog.Accepted:
+            self.set_character_names([
+                choices.item(index).data(Qt.UserRole)
+                for index in range(choices.count())
+                if choices.item(index).checkState() == Qt.Checked
+            ])
+        dialog.deleteLater()
+
+    def open_character_editor(self):
+        """Open the standalone editor with the active project's library when available."""
+        script = Path(__file__).with_name("venice-ai-character-editor.py")
+        args = [str(script)]
+        if self.project_path is not None:
+            args.append(str(self.project_path))
+        started, _ = QProcess.startDetached(sys.executable, args)
+        if not started:
+            QMessageBox.warning(self, "Character Editor", "Could not start the Character Editor.")
+
+    def character_inputs(self, option, reference_count):
+        """Resolve selected identities and append their views after explicit references."""
+        if not self.character_names:
+            return "", []
+        library = {character.selection_key: character for character in self.character_library()}
+        selected = []
+        for key in self.character_names:
+            if key not in library:
+                raise ValueError(f"Character {key!r} is missing. Open Characters → Choose… to update the selection.")
+            selected.append(library[key])
+        first_index = None
+        images = []
+        if self.selected_generation_mode() == IMAGE_TO_VIDEO_MODE and option.max_reference_images:
+            first_index = reference_count + 1
+            images = [str(character.reference_image()) for character in selected if character.reference_views]
+        return character_continuity(selected, option.model_id, first_image_index=first_index), images
+
     def choose_source_file(self):
         """Choose the starting reference image."""
         current_path = Path(
@@ -3379,24 +3782,13 @@ class VideoWindow(QMainWindow):
             )
             self.save_starting_image_path()
 
-    def choose_output_file(self):
-        """Choose the final MP4 output path."""
-        filename, _ = QFileDialog.getSaveFileName(
-            self,
-            "Save final video as",
-            "",
-            "MP4 video (*.mp4);;All files (*)",
+    def choose_output_directory(self):
+        """Choose the directory for future numbered renders."""
+        directory = QFileDialog.getExistingDirectory(
+            self, "Choose output directory", self.output_dir_edit.text().strip()
         )
-
-        if filename:
-            path = Path(filename)
-
-            if path.suffix.lower() != ".mp4":
-                path = path.with_suffix(".mp4")
-
-            self.output_file_edit.setText(
-                str(path)
-            )
+        if directory:
+            self.output_dir_edit.setText(directory)
 
     def choose_reference_files(self):
         """Choose ordered reference images for R2V models."""
@@ -3615,6 +4007,8 @@ class VideoWindow(QMainWindow):
 
     def save_retain_intermediate_files(self, *_args):
         """Persist the intermediate-file retention setting."""
+        if self.project is not None:
+            return
         self.settings.setValue(
             RETAIN_INTERMEDIATE_FILES_KEY,
             self.retain_intermediate_checkbox.isChecked(),
@@ -3633,6 +4027,8 @@ class VideoWindow(QMainWindow):
 
     def save_starting_image_path(self, *_args):
         """Persist the starting image path."""
+        if self.project is not None:
+            return
         self.settings.setValue(
             STARTING_IMAGE_PATH_KEY,
             self.source_file_edit.text().strip(),
@@ -3658,18 +4054,127 @@ class VideoWindow(QMainWindow):
         return DEFAULT_IMAGE_VIDEO_MODEL
 
     def generation_mode_changed(self):
-        """Handle image/text video mode changes."""
-        self.video_model_combo.clear()
-        default_model = self.default_video_model()
-        self.video_model_combo.addItem(
-            default_model,
-            default_model,
-        )
+        """Select the mode's default model and update the media controls."""
+        with QSignalBlocker(self.uncensored_only):
+            self.uncensored_only.setChecked(False)
         if self.selected_generation_mode() == TEXT_TO_VIDEO_MODE:
             self.source_file_edit.clear()
-            self.clear_reference_files()
-        self.update_source_controls()
+            self.reference_files = []
+        self.populate_models()
         self.load_video_models()
+
+    def filter_video_models(self):
+        """Filter the current catalog without silently changing the project's model."""
+        self.populate_models(self.selected_video_option())
+
+    def populate_models(self, selected=None):
+        """Keep the saved model selectable while its catalog is unavailable."""
+        mode = self.selected_generation_mode()
+        options = self.catalog.get(mode, [])
+        filtered = self.uncensored_only.isChecked()
+        if filtered:
+            options = [option for option in options if option.uncensored]
+        model_id = selected.model_id if selected else self.default_video_model()
+        self.filtered_model = None
+        with QSignalBlocker(self.video_model_combo):
+            self.video_model_combo.clear()
+            for option in options:
+                self.video_model_combo.addItem(option.label, option)
+            index = self.find_video_model_index(model_id)
+            if index < 0 and filtered:
+                self.filtered_model = selected
+                self.video_model_combo.setPlaceholderText(
+                    "Select a model" if options else "No matches. Refresh Models or clear the filter."
+                )
+            elif index < 0 and selected:
+                self.video_model_combo.addItem(selected.label, selected)
+                index = self.video_model_combo.count() - 1
+            elif not options:
+                self.video_model_combo.addItem(model_id, model_id)
+                index = 0
+            self.video_model_combo.setCurrentIndex(index if filtered else max(0, index))
+        self.model_changed()
+
+    def model_changed(self):
+        """List supported clip lengths and restore the model's last selection."""
+        self.update_generate_button()
+        if self.video_model_combo.currentIndex() < 0:
+            return
+        self.filtered_model = None
+        option = self.selected_video_option()
+        self.update_aspect_ratio()
+        key = (self.selected_generation_mode(), option.model_id)
+        lengths = supported_scene_durations(option)
+        fallback = not lengths or not isinstance(self.video_model_combo.currentData(), VideoModelOption)
+        if not lengths:
+            lengths = sorted(int(value[:-1]) for value in fallback_video_durations(option.model_id))
+        with QSignalBlocker(self.clip_length_combo):
+            self.clip_length_combo.clear()
+            for seconds in lengths:
+                label = f"{seconds} s" + (" (estimated)" if fallback else "")
+                self.clip_length_combo.addItem(label, seconds)
+            self.clip_length_combo.addItem("Automatic", 0)
+            choice = self.clip_choices.get(key, lengths[0])
+            index = self.clip_length_combo.findData(choice)
+            if index < 0:
+                self.append_log(f"{option.label} no longer lists {choice} s. Using {lengths[0]} s.")
+            self.clip_length_combo.setCurrentIndex(max(0, index))
+        self.clip_length_changed()
+        self.update_reference_files_text()
+
+    def update_aspect_ratio(self):
+        """Show the effective framing for the selected model and project."""
+        settings = self.current_model_settings()
+        ratios = model_aspect_ratios(
+            self.selected_video_option(), reference_video=bool(settings.get("reference_video_urls"))
+        )
+        with QSignalBlocker(self.aspect_ratio_combo):
+            self.aspect_ratio_combo.clear()
+            for ratio in ratios:
+                self.aspect_ratio_combo.addItem(ratio, ratio)
+            if not ratios:
+                self.aspect_ratio_combo.addItem("Model default", None)
+            self.aspect_ratio_combo.setCurrentIndex(max(0, self.aspect_ratio_combo.findData(settings["aspect_ratio"])))
+        self.aspect_ratio_combo.setEnabled(bool(ratios) and not self.generating)
+
+    def aspect_ratio_changed(self):
+        """Remember the main selector's choice for the selected model and mode."""
+        key = (self.selected_generation_mode(), self.selected_video_model())
+        self.model_settings.setdefault(key, {})["aspect_ratio"] = self.aspect_ratio_combo.currentData()
+
+    def clip_length_changed(self):
+        """Use the multiplier for fixed clips or the exact total for automatic planning."""
+        seconds = self.clip_length_combo.currentData()
+        self.clip_choices[self.selected_generation_mode(), self.selected_video_model()] = seconds
+        self.multiplier_label.setVisible(bool(seconds))
+        self.multiplier_spin.setVisible(bool(seconds))
+        self.multiplier_spin.setEnabled(bool(seconds) and not self.generating)
+        self.multiplier_spin.setMaximum(MAX_SECONDS // max(1, seconds))
+        self.output_seconds_spin.setVisible(not seconds)
+        self.update_duration()
+
+    def planned_durations(self):
+        """Return one duration per generation in playback order."""
+        seconds = self.clip_length_combo.currentData()
+        if seconds:
+            return [seconds] * self.multiplier_spin.value()
+        choices = [
+            f"{self.clip_length_combo.itemData(index)}s"
+            for index in range(self.clip_length_combo.count() - 1)
+        ]
+        return VeniceVideoWorker.plan_segment_durations(self.output_seconds_spin.value(), choices)
+
+    def update_duration(self):
+        """Display the requested total and the number of generations."""
+        try:
+            durations = self.planned_durations()
+        except ValueError:
+            self.duration_label.setText("Unsupported total")
+            return
+        count = len(durations)
+        self.duration_label.setText(f"{sum(durations)} s total · {count} clip{'s' if count != 1 else ''}")
+        self.progress_bar.setRange(0, count)
+        self.progress_bar.setValue(0)
 
     def update_source_controls(self):
         """Enable source-image controls only when the mode needs them."""
@@ -3711,7 +4216,7 @@ class VideoWindow(QMainWindow):
             and bool(self.reference_files)
         )
 
-        if option.max_reference_images > 0:
+        if is_image_mode and option.max_reference_images > 0:
             self.source_file_edit.setPlaceholderText("Optional when image or video references are supplied")
             first_tag = reference_image_tag(
                 option.model_id,
@@ -3744,15 +4249,13 @@ class VideoWindow(QMainWindow):
             f"Loading {generation_mode} models..."
         )
         self.refresh_models_button.setDisabled(True)
-
-        current_model = self.selected_video_model()
+        self.generate_button.setDisabled(True)
 
         self.model_thread = QThread(self)
         self.model_worker = VeniceVideoModelsWorker(
             self.api_key,
             generation_mode,
         )
-        self.model_worker.current_model = current_model
 
         self.model_worker.moveToThread(
             self.model_thread
@@ -3796,18 +4299,16 @@ class VideoWindow(QMainWindow):
         """Populate the video model dropdown with API results."""
         if self.model_worker.generation_mode != self.selected_generation_mode():
             return
-        current_model = self.selected_video_model()
-
-        self.video_model_combo.clear()
+        current = self.selected_video_option()
+        self.catalog[self.selected_generation_mode()] = options
 
         for option in options:
             key = (self.selected_generation_mode(), option.model_id)
             saved = self.model_settings.get(key)
             if saved:
                 for field_name, allowed in (
-                    ("duration", option.durations),
                     ("resolution", option.resolutions),
-                    ("aspect_ratio", option.aspect_ratios),
+                    ("aspect_ratio", model_aspect_ratios(option, reference_video=bool(saved.get("reference_video_urls")))),
                 ):
                     if saved.get(field_name) is not None and saved[field_name] not in allowed:
                         saved.pop(field_name)
@@ -3816,23 +4317,8 @@ class VideoWindow(QMainWindow):
                 resolution = saved.get("resolution", default_model_settings(option, key[0])["resolution"])
                 if resolution not in option.constraints.get("hdrResolutions", ()):
                     saved.pop("hdr", None)
-            self.video_model_combo.addItem(
-                option.label,
-                option,
-            )
-
-        index = self.find_video_model_index(
-            current_model
-        )
-
-        if index < 0:
-            index = self.find_video_model_index(
-                self.default_video_model()
-            )
-
-        if index >= 0:
-            self.video_model_combo.setCurrentIndex(index)
-
+        keep_current = self.project is not None or any(option.model_id == current.model_id for option in options)
+        self.populate_models(current if keep_current else None)
         self.status_label.setText(message)
         self.append_log(message)
         self.update_source_controls()
@@ -3853,6 +4339,7 @@ class VideoWindow(QMainWindow):
         self.model_worker = None
         if self.thread is None:
             self.refresh_models_button.setDisabled(False)
+            self.update_generate_button()
             if previous_mode != self.selected_generation_mode():
                 self.load_video_models()
 
@@ -3870,6 +4357,8 @@ class VideoWindow(QMainWindow):
 
     def selected_video_option(self):
         """Return the selected model option with constraints."""
+        if self.video_model_combo.currentIndex() < 0 and self.filtered_model is not None:
+            return self.filtered_model
         option = self.video_model_combo.currentData()
         if isinstance(option, VideoModelOption):
             return option
@@ -3893,7 +4382,8 @@ class VideoWindow(QMainWindow):
             aspect_ratios=(
                 fallback_video_aspect_ratios(model_id)
                 if (self.selected_generation_mode() == TEXT_TO_VIDEO_MODE
-                    or model_id_lower.startswith("wan-3"))
+                    or model_id_lower.startswith("wan-3")
+                    or (model_id_lower.startswith("seedance-") and fallback_reference_image_limit(model_id)))
                 else ()
             ),
             max_reference_images=fallback_reference_image_limit(model_id),
@@ -3907,10 +4397,12 @@ class VideoWindow(QMainWindow):
         """Return remembered choices and generation defaults for this model."""
         model = self.selected_video_option()
         key = (self.selected_generation_mode(), model.model_id)
-        return {
-            **default_model_settings(model, key[0]),
-            **self.model_settings.get(key, {}),
-        }
+        defaults = default_model_settings(model, key[0])
+        settings = {**defaults, **self.model_settings.get(key, {})}
+        ratios = model_aspect_ratios(model, reference_video=bool(settings.get("reference_video_urls")))
+        if settings["aspect_ratio"] not in ratios:
+            settings["aspect_ratio"] = defaults["aspect_ratio"]
+        return settings
 
     def edit_model_settings(self):
         """Edit generation parameters for the currently selected model."""
@@ -3919,10 +4411,11 @@ class VideoWindow(QMainWindow):
         dialog = VideoSettingsDialog(model, key[0], self.current_model_settings(), self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.model_settings[key] = dialog.values
+            self.update_aspect_ratio()
 
     def generate(self):
         """Validate input and start generation."""
-        if self.thread is not None:
+        if self.thread is not None or self.model_thread is not None or self.video_model_combo.currentIndex() < 0:
             return
 
         prompt = (
@@ -3943,38 +4436,22 @@ class VideoWindow(QMainWindow):
                 .strip()
             )
             reference_files = list(self.reference_files)
+        try:
+            character_prompt, character_images = self.character_inputs(video_option, len(reference_files))
+            reference_files.extend(character_images)
+        except (OSError, RuntimeError, ValueError) as exc:
+            QMessageBox.warning(self, "Character inputs", str(exc))
+            return
         settings = self.current_model_settings()
         video_resolution = settings.pop("resolution")
         video_aspect_ratio = settings.pop("aspect_ratio")
-        clip_duration = settings.pop("duration")
-        total_seconds = self.output_seconds_spin.value()
         try:
-            segment_durations = (
-                VeniceVideoWorker.plan_segment_durations(
-                    total_seconds,
-                    (clip_duration,) if clip_duration else video_option.durations,
-                )
-            )
+            segment_durations = self.planned_durations()
         except ValueError as exc:
-            QMessageBox.warning(
-                self,
-                "Unsupported video length",
-                str(exc),
-            )
+            QMessageBox.warning(self, "Unsupported video length", str(exc))
             return
-
-        retain_intermediate_files = (
-            self.retain_intermediate_checkbox.isChecked()
-        )
-
-        output_file = (
-            self.output_file_edit
-            .text()
-            .strip()
-        )
-
-        if not self.ensure_api_key():
-            return
+        total_seconds = sum(segment_durations)
+        retain_intermediate_files = self.retain_intermediate_checkbox.isChecked()
 
         if (
             generation_mode == IMAGE_TO_VIDEO_MODE and not source_file
@@ -4030,7 +4507,7 @@ class VideoWindow(QMainWindow):
                     (
                         f"The selected model supports up to "
                         f"{video_option.max_reference_images} "
-                        "reference image(s)."
+                        "reference image(s), including character images."
                     ),
                 )
                 return
@@ -4067,18 +4544,10 @@ class VideoWindow(QMainWindow):
             )
             return
 
-        if not output_file:
-            QMessageBox.warning(
-                self,
-                "Missing output file",
-                "Choose the final output MP4 path.",
-            )
-            return
-
         if settings.get("draft_task_id") and len(segment_durations) != 1:
             QMessageBox.warning(
                 self, "Draft upgrade requires one clip",
-                "Set Output length to the length of the draft clip.",
+                "Choose the draft clip length and set Multiplier to 1.",
             )
             return
 
@@ -4131,11 +4600,24 @@ class VideoWindow(QMainWindow):
                 )
                 return
 
-        output_path = Path(output_file)
-
-        if output_path.suffix.lower() != ".mp4":
-            output_path = output_path.with_suffix(".mp4")
-            self.output_file_edit.setText(str(output_path))
+        if not self.save_project() or not self.ensure_api_key():
+            return
+        try:
+            index, output_path = self.project.next_output()
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            # Isolate the worker's temporary files even if another project uses the same name.
+            parts = Path(tempfile.mkdtemp(prefix=f"{output_path.stem}-parts-", dir=output_path.parent))
+        except (OSError, ValueError, RuntimeError) as exc:
+            QMessageBox.critical(self, "Output directory error", str(exc))
+            return
+        self.pending_render = {
+            "index": index, "output": str(output_path), "prompt": prompt,
+            "mode": generation_mode, "model": video_model, "segment_durations": segment_durations,
+        }
+        if self.character_names:
+            self.pending_render["character_names"] = list(self.character_names)
+        if retain_intermediate_files:
+            self.pending_render["parts_directory"] = str(parts)
 
         self.log_display.clear()
         self.progress_bar.setRange(
@@ -4161,6 +4643,8 @@ class VideoWindow(QMainWindow):
                 )
             )
         )
+        if self.character_names:
+            self.append_log(f"Characters: {self.character_summary.text()}")
         self.append_log(
             "Resolution: " + (video_resolution or "model default")
         )
@@ -4222,7 +4706,7 @@ class VideoWindow(QMainWindow):
             api_key=self.api_key,
             prompt=prompt,
             source_file=source_file,
-            output_file=str(output_path),
+            output_file=str(parts / output_path.name),
             video_model=video_model,
             generation_mode=generation_mode,
             total_seconds=total_seconds,
@@ -4232,6 +4716,7 @@ class VideoWindow(QMainWindow):
             reference_files=reference_files,
             retain_intermediate_files=retain_intermediate_files,
             model_settings=settings,
+            character_prompt=character_prompt,
         )
 
         self.worker.moveToThread(
@@ -4344,29 +4829,46 @@ class VideoWindow(QMainWindow):
             )
 
     def generation_finished(self, final_path):
-        """Handle successful generation."""
-        self.progress_bar.setValue(
-            self.progress_bar.maximum()
-        )
+        """Publish the validated MP4 without overwriting a competing render."""
+        staged = Path(final_path)
+        render = self.pending_render
+        output = Path(render["output"])
+        try:
+            publish_new_file(staged, output)
+        except OSError as exc:
+            self.generation_failed(f"Could not publish {output}: {exc}\nCompleted video: {staged}")
+            return
 
-        self.status_label.setText(
-            f"Finished: {final_path}"
-        )
-
-        self.append_log(
-            f"Final output: {final_path}"
-        )
-
+        render["segment_prompts"] = list(self.worker.segment_prompts)
+        self.project.renders.append(render)
+        self.pending_render = None
+        self.history_unsaved = True
+        self.update_output_preview()
+        self.progress_bar.setValue(self.progress_bar.maximum())
+        self.append_log(f"Final output: {output}")
+        try:
+            staged.unlink()
+            if "parts_directory" not in render:
+                staged.parent.rmdir()
+        except OSError as exc:
+            self.append_log(f"Could not remove temporary files: {exc}")
         self.set_generating(False)
-
-        QMessageBox.information(
-            self,
-            "Generation complete",
-            f"Saved final MP4:\n{final_path}",
-        )
+        if not self.save_project():
+            self.status_label.setText(f"Saved {output}. Render history needs saving.")
+            return
+        self.status_label.setText(f"Finished: {output}")
+        QMessageBox.information(self, "Generation complete", f"Saved final MP4:\n{output}")
 
     def generation_failed(self, message):
-        """Handle a worker failure."""
+        """Leave the index available and preserve any generated parts for recovery."""
+        self.pending_render = None
+        if self.worker is not None:
+            directory = self.worker.destination_dir
+            try:
+                directory.rmdir()
+            except OSError:
+                self.append_log(f"Recovery files: {directory}")
+        self.update_output_preview()
         self.status_label.setText(
             "Generation failed."
         )
@@ -4389,23 +4891,32 @@ class VideoWindow(QMainWindow):
         self.worker = None
         self.update_source_controls()
 
+    def update_generate_button(self):
+        """Require a visible model choice before allowing a render."""
+        self.generate_button.setEnabled(
+            not self.generating and self.model_thread is None and self.video_model_combo.currentIndex() >= 0
+        )
+
     def set_generating(self, generating):
         """Enable or disable controls."""
         self.generating = generating
         self.load_prompt_action.setDisabled(generating)
         self.save_prompt_action.setDisabled(generating)
 
-        self.generate_button.setDisabled(
-            generating
-        )
+        self.update_generate_button()
+        self.uncensored_only.setDisabled(generating)
 
-        self.output_file_button.setDisabled(
-            generating
-        )
-
-        self.output_file_edit.setDisabled(
-            generating
-        )
+        for action in self.project_actions:
+            action.setDisabled(generating)
+        for button in self.project_buttons:
+            button.setDisabled(generating)
+        self.project_name_edit.setEnabled(not generating and self.project is not None)
+        self.choose_characters_button.setDisabled(generating)
+        self.character_editor_button.setDisabled(generating)
+        self.output_dir_button.setDisabled(generating)
+        self.output_dir_edit.setDisabled(generating)
+        self.clip_length_combo.setDisabled(generating)
+        self.multiplier_spin.setEnabled(not generating and bool(self.clip_length_combo.currentData()))
 
         self.output_seconds_spin.setDisabled(
             generating
@@ -4416,6 +4927,7 @@ class VideoWindow(QMainWindow):
         )
 
         self.model_settings_button.setDisabled(generating)
+        self.aspect_ratio_combo.setEnabled(not generating and bool(model_aspect_ratios(self.selected_video_option())))
 
         self.video_model_combo.setDisabled(
             generating
@@ -4483,6 +4995,11 @@ class VideoWindow(QMainWindow):
             event.ignore()
             return
 
+        if not self.confirm_project_change():
+            event.ignore()
+            return
+        if self.project_lock is not None:
+            self.project_lock.unlock()
         event.accept()
 
 
