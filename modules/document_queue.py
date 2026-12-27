@@ -40,6 +40,35 @@ def scan_directory(directory, *, exclude=None):
     return sorted(files, key=lambda path: (str(path).casefold(), str(path)))
 
 
+def add_directory(project, directory, add_files, *, exclude=None):
+    """Import a folder and remember its root even if it has no new documents yet."""
+    root = Path(directory).resolve(strict=True)
+    count = add_files(scan_directory(root, exclude=exclude))
+    if root not in project.directories:
+        project.directories.append(root)
+    return count
+
+
+def scan_directories(project, *, exclude=None):
+    """Find new documents in saved folders, including overlapping trees only once."""
+    known = {job.source for job in project.jobs}
+    files = []
+    for root in project.directories:
+        for path in scan_directory(root, exclude=exclude):
+            if path not in known:
+                known.add(path)
+                files.append(path)
+    return files
+
+
+def read_directories(data, root):
+    """Restore scan roots from a manifest, accepting older projects without roots."""
+    directories = data.get("directories", [])
+    if not isinstance(directories, list):
+        raise ValueError("Invalid project directories.")
+    return list(dict.fromkeys(read_path(value, root) for value in directories))
+
+
 def stored_path(path, root):
     """Store internal paths relative to the project and external paths as absolute."""
     # Paths inside the project move with it. External documents keep their original locations.

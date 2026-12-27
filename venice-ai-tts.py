@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from threading import Event
 
 from PySide6.QtCore import QObject, QSettings, QThread, QTimer, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
@@ -36,11 +37,12 @@ from PySide6.QtWidgets import (
 
 from markdown import markdown
 
+from modules.document_queue import scan_directories
 from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
-from modules.tts_project import TtsProject, scan_directory
+from modules.tts_project import TtsProject
 from modules.venice_credentials import CredentialError
 from modules.tts import (
     API_BASE_URL,
@@ -84,22 +86,29 @@ def _log_file():
 LOG_FILE = _log_file()
 
 
+class _ConversionStopped(Exception):
+    """Unwind the current conversion and discard its staging directory."""
+
+
 class TtsWorker(QObject):
     """Run TTS conversion off the UI thread."""
 
     progress_changed = Signal(int, int, int, str)
     failed = Signal(int, str)
     finished = Signal(int, str)
+    cancelled = Signal(int)
 
-    def __init__(self, queue_index, job):
+    def __init__(self, queue_index, job, *, stop_requested=None):
         super().__init__()
         self.queue_index = queue_index
         self.job = job
+        self.stop_requested = stop_requested if stop_requested is not None else Event()
 
     def run(self):
         """Publish the completed MP3 only after every chunk succeeds."""
         job = self.job
         try:
+            self._check_stop()
             job.output.parent.mkdir(parents=True, exist_ok=True)
             # Isolate temporary chunks and HTML review text from other jobs and inputs.
             with tempfile.TemporaryDirectory(dir=job.output.parent) as staging:
@@ -107,23 +116,36 @@ class TtsWorker(QObject):
                     job.source, Path(staging), self.emit_progress, review_html=job.review_html,
                 )
                 try:
+                    self._check_stop()
                     output = text_file_to_mp3(
                         text_file, Path(staging) / job.output.name, job.voice,
                         model=job.model, response_format=job.response_format,
                         progress_callback=self.emit_progress,
                     )
+                    self._check_stop()
                     output.replace(job.output)
                 finally:
                     if cleanup:
                         text_file.unlink(missing_ok=True)
+        except _ConversionStopped:
+            self.cancelled.emit(self.queue_index)
+            return
         except (OSError, ValueError, TextToSpeechError, CredentialError) as exc:
+            if self.stop_requested.is_set():
+                self.cancelled.emit(self.queue_index)
+                return
             LOGGER.exception("TTS queue item failed: source=%s", job.source)
             self.failed.emit(self.queue_index, str(exc))
             return
         self.finished.emit(self.queue_index, str(job.output))
 
+    def _check_stop(self):
+        if self.stop_requested.is_set():
+            raise _ConversionStopped
+
     def emit_progress(self, current, total, message):
-        """Attach the queue item index to worker progress."""
+        """Check for a stop before each speech request and report progress."""
+        self._check_stop()
         self.progress_changed.emit(self.queue_index, current, total, message)
 
 
@@ -202,6 +224,7 @@ class TextToSpeechWindow(QMainWindow):
         super().__init__()
         self.thread = None
         self.worker = None
+        self._stop_requested = Event()
         self.project_path = None
         self.settings = QSettings(ORGANIZATION_NAME, APPLICATION_NAME)
 
@@ -245,12 +268,19 @@ class TextToSpeechWindow(QMainWindow):
         self.refresh_button = QPushButton("Refresh Models")
         self.refresh_button.clicked.connect(self.refresh_models)
         self.moderation_label = QLabel()
-        self.moderation_label.setMinimumWidth(145)
+        self.moderation_label.setMinimumWidth(160)
         self.moderation_label.setToolTip("Venice must explicitly report uncensored status for this model.")
         self.model_combo.currentIndexChanged.connect(self.model_selection_changed)
 
         self.voice_combo = QComboBox()
         self.voice_combo.currentTextChanged.connect(self.remember_voice)
+        self.apply_model_button = QPushButton("Apply Model to All")
+        self.apply_model_button.setToolTip(
+            "Keep compatible voices and use the displayed voice for other documents."
+        )
+        self.apply_model_button.clicked.connect(lambda: self.apply_to_queue(use_one_voice=False))
+        self.apply_voice_button = QPushButton("Apply Model and Voice to All")
+        self.apply_voice_button.clicked.connect(lambda: self.apply_to_queue(use_one_voice=True))
 
         self.review_html_check = QCheckBox("Review extracted HTML text")
         self.review_html_check.setChecked(
@@ -268,6 +298,14 @@ class TextToSpeechWindow(QMainWindow):
         self.output_button.clicked.connect(self.choose_output_dir)
         self.convert_button = QPushButton("Convert Queue")
         self.convert_button.clicked.connect(self.start_conversion)
+        self.regenerate_button = QPushButton("Regenerate All")
+        self.regenerate_button.setToolTip("Rescan folders and convert every document with its narration settings.")
+        self.regenerate_button.clicked.connect(lambda: self.start_conversion(regenerate=True))
+        self.clear_output_button = QPushButton("Clear Output and Regenerate")
+        self.clear_output_button.setToolTip("Delete this queue’s MP3s before converting every document again.")
+        self.clear_output_button.clicked.connect(lambda: self.start_conversion(clear_output=True))
+        self.stop_queue_button = QPushButton("Stop Queue")
+        self.stop_queue_button.clicked.connect(self.stop_queue)
 
         self.play_button = QPushButton("Play")
         self.play_button.clicked.connect(self.play)
@@ -312,14 +350,20 @@ class TextToSpeechWindow(QMainWindow):
         imports.addWidget(self.remove_button)
 
         form = QFormLayout()
-        form.addRow("Output directory", self.row(self.output_dir_edit, self.output_button))
-        form.addRow("Model", self.row(self.model_combo, self.moderation_label, self.refresh_button))
-        form.addRow("Voice", self.voice_combo)
+        form.addRow("Output directory", self.row(self.output_dir_edit, self.output_button, self.clear_output_button))
+        form.addRow("Model", self.row(
+            self.model_combo, self.moderation_label, self.refresh_button, self.apply_model_button
+        ))
+        voice_row = self.row(self.voice_combo, self.apply_voice_button)
+        voice_row.layout().setStretch(0, 1)
+        form.addRow("Voice", voice_row)
         form.addRow("Output MP3", self.output_file_edit)
         form.addRow("", self.review_html_check)
 
         controls = QHBoxLayout()
         controls.addWidget(self.convert_button)
+        controls.addWidget(self.regenerate_button)
+        controls.addWidget(self.stop_queue_button)
         controls.addWidget(self.play_button)
         controls.addWidget(self.pause_button)
         controls.addWidget(self.stop_button)
@@ -570,29 +614,36 @@ class TextToSpeechWindow(QMainWindow):
         )
         if directory:
             self.settings.setValue(SOURCE_DIR_SETTING, directory)
-            try:
-                self.add_files(scan_directory(directory))
-            except OSError as exc:
-                QMessageBox.warning(self, "Directory scan failed", str(exc))
+            self._add_documents(self.project.add_directory, directory)
 
     def add_files(self, filenames):
         """Stage new documents with the currently displayed narration settings."""
+        self._add_documents(self.project.add_files, filenames)
+
+    def _narration_settings(self):
+        """Return the displayed settings for newly discovered documents."""
+        model = self.current_model()
+        return dict(model=model, voice=self.voice_combo.currentText().strip(),
+                    response_format=self.models[model].response_format,
+                    review_html=self.review_html_check.isChecked())
+
+    def _add_documents(self, add, paths):
         model = self.current_model()
         if not self.voice_supported(model, self.voice_combo.currentText().strip()):
             QMessageBox.warning(self, "Choose speech settings", "Select an available model and a voice.")
             return
         start = len(self.project.jobs)
+        directory_count = len(self.project.directories)
         try:
-            count = self.project.add_files(
-                filenames, model=model, voice=self.voice_combo.currentText().strip(),
-                response_format=self.models[model].response_format,
-                review_html=self.review_html_check.isChecked(),
-            )
+            count = add(paths, **self._narration_settings())
         except OSError as exc:
             QMessageBox.warning(self, "Add files failed", str(exc))
             return
         if not count:
             self.status_label.setText("No new supported documents found.")
+            if len(self.project.directories) != directory_count:
+                self.set_processing(False)
+                self.project_changed()
             return
         self.output_dir_edit.setText(str(self.project.output_dir))
         if not self.project_path:
@@ -703,6 +754,7 @@ class TextToSpeechWindow(QMainWindow):
         """Assign the selected model and a matching voice to just the current row."""
         model = self.current_model()
         if model not in self.models:
+            self._update_bulk_controls()
             return
         self.settings.setValue(TTS_MODEL_SETTING, model)
         self.update_voice_options()
@@ -736,9 +788,20 @@ class TextToSpeechWindow(QMainWindow):
             self.voice_combo.addItem(voice)
         self.voice_combo.setCurrentText(voice or "")
         self.voice_combo.blockSignals(False)
+        self._update_bulk_controls()
+
+    def _update_bulk_controls(self):
+        """Require an available model and a usable fallback voice for queue edits."""
+        enabled = (
+            self.model_combo.isEnabled() and bool(self.project.jobs)
+            and self.voice_supported(self.current_model(), self.voice_combo.currentText().strip())
+        )
+        self.apply_model_button.setEnabled(enabled)
+        self.apply_voice_button.setEnabled(enabled)
 
     def remember_voice(self, voice):
         """Keep voice preferences per model and update the selected document."""
+        self._update_bulk_controls()
         info = self.models.get(self.current_model())
         if info and self.voice_supported(self.current_model(), voice.strip()):
             self.settings.setValue(f"{TTS_VOICE_SETTING_PREFIX}/{self.current_model()}", voice.strip())
@@ -759,15 +822,40 @@ class TextToSpeechWindow(QMainWindow):
         review = self.review_html_check.isChecked()
         if not self.voice_supported(model, voice):
             return
-        if (job.model, job.voice, job.review_html) == (model, voice, review):
+        index = self.queue_list.indexOfTopLevelItem(self.queue_list.currentItem())
+        if self._assign_job(index, model, voice, review):
+            self.update_playback_target()
+            self.set_processing(False)
+            self.project_changed()
+
+    def apply_to_queue(self, *, use_one_voice):
+        """Apply the displayed model to every document, optionally sharing its voice."""
+        model = self.current_model()
+        voice = self.voice_combo.currentText().strip()
+        if self.thread is not None or not self.voice_supported(model, voice):
             return
+        changed = 0
+        for index, job in enumerate(self.project.jobs):
+            job_voice = voice
+            if not use_one_voice and self.voice_supported(model, job.voice):
+                job_voice = job.voice
+            if self._assign_job(index, model, job_voice, job.review_html):
+                changed += 1
+        if changed:
+            self.set_processing(False)
+            self.project_changed()
+        self.status_label.setText(f"Updated {changed} of {len(self.project.jobs)} documents.")
+
+    def _assign_job(self, index, model, voice, review):
+        """Requeue a document only when its narration settings change."""
+        job = self.project.jobs[index]
+        if (job.model, job.voice, job.review_html) == (model, voice, review):
+            return False
         job.model, job.voice, job.review_html = model, voice, review
         job.response_format = self.models[model].response_format
         job.status, job.error = "queued", ""
-        self.update_row(self.queue_list.indexOfTopLevelItem(self.queue_list.currentItem()))
-        self.update_playback_target()
-        self.set_processing(False)
-        self.project_changed()
+        self.update_row(index)
+        return True
 
     def update_row(self, index):
         """Display the document's identity, settings and current conversion state."""
@@ -814,18 +902,81 @@ class TextToSpeechWindow(QMainWindow):
         self.player.setSource(QUrl.fromLocalFile(str(job.output)) if self.playable() else QUrl())
         self.update_playback_buttons(self.player.playbackState())
 
-    def start_conversion(self):
-        """Start pending documents and retry failures only on an explicit request."""
+    def start_conversion(self, *, regenerate=False, clear_output=False):
+        """Convert pending documents or regenerate all, optionally deleting existing MP3s first."""
         if self.thread is not None:
             return
+        regenerate = regenerate or clear_output
         job = self.selected_job()
         if job and self.voice_combo.currentText().strip() != job.voice:
             QMessageBox.warning(self, "Invalid voice", "Choose a supported voice for the selected document.")
             return
-        for job in self.project.jobs:
-            if job.status == "failed":
+        try:
+            new_files = scan_directories(self.project)
+        except OSError as exc:
+            QMessageBox.warning(self, "Directory scan failed", str(exc))
+            return
+        if new_files and not self.voice_supported(self.current_model(), self.voice_combo.currentText().strip()):
+            QMessageBox.warning(self, "Choose speech settings", "Select a supported model and voice for new files.")
+            return
+        if regenerate:
+            count = len(self.project.jobs) + len(new_files)
+            message = f"Send new speech requests for {count} documents? Venice may charge for these requests."
+            if clear_output:
+                message = (
+                    f"Permanently delete every MP3 assigned to this queue in\n{self.project.output_dir}\n"
+                    "before starting conversion? Deleted recordings will be lost even if conversion fails.\n\n"
+                    f"{message}"
+                )
+            else:
+                message += " Each successful conversion replaces its MP3."
+            if QMessageBox.question(
+                self, self.clear_output_button.text() if clear_output else self.regenerate_button.text(),
+                message, QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            ) != QMessageBox.Yes:
+                return
+        if new_files:
+            try:
+                self.project.add_files(new_files, **self._narration_settings())
+            except OSError as exc:
+                QMessageBox.warning(self, "Add files failed", str(exc))
+                return
+            self.output_dir_edit.setText(str(self.project.output_dir))
+            self.populate_rows()
+            if job is None:
+                self.queue_list.setCurrentItem(self.queue_list.topLevelItem(0))
+        self._stop_requested.clear()
+        for index, job in enumerate(self.project.jobs):
+            if job.status == "failed" or (regenerate and job.status == "done"):
                 job.status, job.error = "queued", ""
+                self.update_row(index)
+        if regenerate:
+            self.update_playback_target()
+        if clear_output and not self._clear_outputs():
+            self.set_processing(False)
+            return
         self.process_next_queue_item()
+
+    def _clear_outputs(self):
+        """Save the pending queue before deleting its assigned recordings."""
+        self.project_changed()
+        if self.project_path and self.dirty:
+            return False
+        for job in self.project.jobs:
+            try:
+                job.output.unlink(missing_ok=True)
+            except OSError as exc:
+                self.status_label.setText("Output removal stopped. The queue is ready to retry.")
+                QMessageBox.warning(self, "Clear Output and Regenerate", f"Could not remove {job.output}\n{exc}")
+                return False
+        return True
+
+    def stop_queue(self):
+        """Stop after the active request returns and keep unfinished documents queued."""
+        if self.thread is not None:
+            self._stop_requested.set()
+            self.stop_queue_button.setEnabled(False)
+            self.status_label.setText("Stopping after the current request…")
 
     def process_next_queue_item(self):
         """Run one queued document at a time, skipping missing or unavailable inputs."""
@@ -850,14 +1001,16 @@ class TextToSpeechWindow(QMainWindow):
             self.progress.setRange(0, 0)
             self.status_label.setText(f"Starting {job.source.name}…")
             self.thread = QThread(self)
-            self.worker = TtsWorker(index, job)
+            self.worker = TtsWorker(index, job, stop_requested=self._stop_requested)
             self.worker.moveToThread(self.thread)
             self.thread.started.connect(self.worker.run)
             self.worker.progress_changed.connect(self.update_progress)
             self.worker.failed.connect(self.conversion_failed)
             self.worker.finished.connect(self.conversion_finished)
+            self.worker.cancelled.connect(self.conversion_cancelled)
             self.worker.failed.connect(self.thread.quit)
             self.worker.finished.connect(self.thread.quit)
+            self.worker.cancelled.connect(self.thread.quit)
             self.thread.finished.connect(self.worker.deleteLater)
             self.thread.finished.connect(self.thread.deleteLater)
             self.thread.finished.connect(self.clear_thread)
@@ -869,6 +1022,8 @@ class TextToSpeechWindow(QMainWindow):
 
     def update_progress(self, queue_index, current, total, message):
         """Show conversion progress for the active document."""
+        if self._stop_requested.is_set():
+            return
         self.progress.setRange(0, total)
         self.progress.setValue(current)
         self.status_label.setText(f"{self.project.jobs[queue_index].source.name} — {message}")
@@ -894,10 +1049,22 @@ class TextToSpeechWindow(QMainWindow):
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
 
+    def conversion_cancelled(self, queue_index):
+        """Return the interrupted document to the queue for the next run."""
+        self.project.jobs[queue_index].status = "queued"
+        self.update_row(queue_index)
+        self.project_changed()
+
     def clear_thread(self):
-        """Release the completed worker and advance the queue."""
+        """Release the worker and advance only if the queue is still running."""
         self.thread = None
         self.worker = None
+        if self._stop_requested.is_set():
+            self.progress.setRange(0, 1)
+            self.progress.setValue(0)
+            self.set_processing(False)
+            self.status_label.setText("Queue stopped. Select Convert Queue to resume.")
+            return
         self.process_next_queue_item()
 
     def queue_summary(self):
@@ -941,8 +1108,14 @@ class TextToSpeechWindow(QMainWindow):
             not processing and (job is None or job.source.suffix.lower() in {".html", ".htm"})
         )
         self.remove_button.setEnabled(not processing and job is not None)
+        self.stop_queue_button.setEnabled(processing and not self._stop_requested.is_set())
+        self.clear_output_button.setEnabled(not processing and bool(self.project.jobs))
+        self._update_bulk_controls()
         self.convert_button.setEnabled(
-            not processing and any(job.status != "done" for job in self.project.jobs)
+            not processing and (bool(self.project.directories) or any(job.status != "done" for job in self.project.jobs))
+        )
+        self.regenerate_button.setEnabled(
+            not processing and any(job.status == "done" for job in self.project.jobs)
         )
 
     def closeEvent(self, event):

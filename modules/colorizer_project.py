@@ -7,10 +7,11 @@ from uuid import UUID
 
 from PySide6.QtCore import QIODevice, QSaveFile
 
+from modules import document_queue
 from modules.colorizer import colorize_text
 from modules.dictionary_library import SAMPLE_UUID
 from modules.document_queue import (
-    SOURCE_SUFFIXES, add_documents, create_project, read_path, scan_directory, stored_path,
+    SOURCE_SUFFIXES, add_documents, create_project, read_directories, read_path, scan_directory, stored_path,
 )
 from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules.markdown_converter import markdown_to_html
@@ -63,6 +64,7 @@ class ColorizerProject:
     dictionary_uuid: str = SAMPLE_UUID
     include_frequencies: bool = True
     jobs: list[ColorizerJob] = field(default_factory=list)
+    directories: list[Path] = field(default_factory=list)
 
     @classmethod
     def create(cls, parent, name):
@@ -74,8 +76,8 @@ class ColorizerProject:
         return add_documents(self, files, ".html", ColorizerJob, exclude_output=True)
 
     def add_directory(self, directory):
-        """Scan a directory recursively in path order and return the number of new documents."""
-        return self.add_files(scan_directory(directory, exclude=self.output_dir))
+        """Remember a recursive scan root and return the number of new documents."""
+        return document_queue.add_directory(self, directory, self.add_files, exclude=self.output_dir)
 
     def configure(self, dictionary_uuid, include_frequencies, *, rules_changed=False):
         """Queue all documents again when the dictionary, its rules or report settings change."""
@@ -94,6 +96,7 @@ class ColorizerProject:
             "version": 1,
             "dictionary_uuid": self.dictionary_uuid,
             "include_frequencies": self.include_frequencies,
+            "directories": [stored_path(folder, path.parent) for folder in self.directories],
             "files": [
                 {"source": stored_path(job.source, path.parent), "output": job.output.name,
                  "status": job.status, "error": job.error}
@@ -114,7 +117,8 @@ class ColorizerProject:
                 or not isinstance(data.get("dictionary_uuid"), str)
                 or str(UUID(data["dictionary_uuid"])) != data["dictionary_uuid"]):
             raise ValueError("Choose a version 1 Text Colorizer project.")
-        project = cls(path.parent / "output", data["dictionary_uuid"], data["include_frequencies"])
+        project = cls(path.parent / "output", data["dictionary_uuid"], data["include_frequencies"],
+                      directories=read_directories(data, path.parent))
         if project.output_dir.is_symlink():
             raise ValueError("The output directory must be local to the project.")
         sources = set()

@@ -43,9 +43,15 @@ the affected rows and click **Requeue** to refresh their reports.
 
 ## Convert and inspect reports
 
-Click **Convert Queue** to process queued and failed rows in order. The app
-skips completed rows. **Stop** finishes the current document and leaves the
-remaining rows for the next run.
+Click **Convert Queue** to process new, queued and failed rows in order. The app
+skips completed rows. Click **Regenerate All** to rebuild every report with the
+current dictionary and word frequency setting. **Stop** finishes the current
+document and leaves the remaining rows for the next run.
+
+Both actions rescan folders added through **Add Directory…**, including their
+subfolders. New documents join the end of the queue. A removed row can return
+if its source is still in a saved folder. For older projects, select each
+folder once with **Add Directory…** to save it for future scans.
 
 Text and Markdown files use UTF-8. Plain text retains its line breaks.
 Markdown and HTML become readable text with dictionary highlights. The report

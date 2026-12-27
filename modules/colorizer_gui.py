@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from modules.colorizer_project import ColorizerProject
 from modules.dictionary_menu import DictionaryMenu
-from modules.document_queue import stored_path
+from modules.document_queue import scan_directories, stored_path
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
@@ -124,8 +124,11 @@ class ColorizerWindow(QMainWindow):
         actions.addWidget(self.progress)
         self.stop_button = QPushButton("Stop", clicked=self._stop)
         self.start_button = QPushButton("Convert Queue", clicked=self.start_conversion)
+        self.regenerate_button = QPushButton("Regenerate All", clicked=lambda: self.start_conversion(regenerate=True))
+        self.regenerate_button.setToolTip("Rescan folders and rebuild every HTML report with the current settings.")
         actions.addWidget(self.stop_button)
         actions.addWidget(self.start_button)
+        actions.addWidget(self.regenerate_button)
         layout.addLayout(actions)
 
     def _project_directory(self):
@@ -196,7 +199,8 @@ class ColorizerWindow(QMainWindow):
 
     def _settings_changed(self):
         entry = self.dictionary_menu.active
-        if self.project and not self._worker:
+        # A pending dictionary notification can arrive after the project lock is released.
+        if self.project and self._lock and not self._worker:
             if entry:
                 groups = self.dictionary_menu.groups
                 rules_changed = self._groups is not None and groups != self._groups
@@ -266,8 +270,11 @@ class ColorizerWindow(QMainWindow):
         self.requeue_button.setEnabled(ready and bool(selected))
         self.report_button.setEnabled(len(selected) == 1 and self.project.jobs[selected[0]].output.is_file())
         self.output_button.setEnabled(self.project is not None)
-        self.start_button.setEnabled(ready and self.dictionary_menu.active is not None
-                                     and any(job.status != "done" for job in self.project.jobs))
+        can_convert = ready and self.dictionary_menu.active is not None
+        self.start_button.setEnabled(
+            can_convert and (bool(self.project.directories) or any(job.status != "done" for job in self.project.jobs))
+        )
+        self.regenerate_button.setEnabled(can_convert and any(job.status == "done" for job in self.project.jobs))
         self.stop_button.setEnabled(not idle and bool(self._pending))
 
     def _remove(self):
@@ -294,11 +301,28 @@ class ColorizerWindow(QMainWindow):
     def _open_output(self):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.project.output_dir)))
 
-    def start_conversion(self):
-        """Process queued and failed rows in order with a fixed dictionary for this run."""
-        if not self.start_button.isEnabled() or not self.save_project():
+    def start_conversion(self, *, regenerate=False):
+        """Process pending reports or regenerate the entire queue with the current dictionary."""
+        button = self.regenerate_button if regenerate else self.start_button
+        if not button.isEnabled():
             return
+        try:
+            new_files = scan_directories(self.project, exclude=self.project.output_dir)
+            self.project.add_files(new_files)
+        except (OSError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(self, "Directory scan failed", str(exc))
+            return
+        if regenerate:
+            for job in self.project.jobs:
+                job.requeue()
+        if regenerate or new_files:
+            self._populate()
         self._pending = deque(row for row, job in enumerate(self.project.jobs) if job.status != "done")
+        if not self._pending:
+            self.statusBar().showMessage("No new documents found.")
+            return
+        if not self.save_project():
+            return
         self.progress.setRange(0, len(self._pending))
         self.progress.setValue(0)
         self.progress.show()
