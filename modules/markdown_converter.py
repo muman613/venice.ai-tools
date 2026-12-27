@@ -22,15 +22,20 @@ img { max-width: 100%; }
 """.strip()
 
 
-def markdown_to_html(markdown_text, title="Document"):
-    """Render Markdown text as a complete, standalone HTML document."""
+def markdown_body(markdown_text):
+    """Convert Markdown to an HTML fragment using the suite’s shared extensions."""
     import markdown
 
-    body = markdown.markdown(
+    return markdown.markdown(
         markdown_text,
         extensions=["extra", "sane_lists"],
         output_format="html5",
     )
+
+
+def markdown_to_html(markdown_text, title="Document"):
+    """Render Markdown text as a complete, standalone HTML document."""
+    body = markdown_body(markdown_text)
     return (
         "<!doctype html>\n"
         '<html lang="en">\n<head>\n<meta charset="utf-8">\n'

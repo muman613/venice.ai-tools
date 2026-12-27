@@ -37,6 +37,7 @@ shows how the desktop applications use the resulting files.
 - [23. Text Colorizer](#23-text-colorizer)
 - [24. Build a local catalog and video](#24-build-a-local-catalog-and-video)
 - [25. Story Writer projects](#25-story-writer-projects)
+- [26. Illustrated Story](#26-illustrated-story)
 
 ## 1. Development environment
 
@@ -147,6 +148,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Application or utility | Entry point | Principal shared dependencies |
 | --- | --- | --- |
 | Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `story_project` for history and exports, `tts` for narration. Venice chat runs in the script. |
+| Illustrated Story | [venice-ai-illustrated-story.py](../venice-ai-illustrated-story.py) | `illustrated_story`, `markdown_converter`, WeasyPrint and Qt PDF. |
 | Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library). |
 | Image Editor | [venice-ai-image-edit.py](../venice-ai-image-edit.py) | `image_edit`, `image_edit_gui`. The executable dispatches to the CLI when arguments are supplied. |
 | Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_catalog`, `image_catalog_gui`, `image_edit` for image decoding and `colorizer` for highlighting. Arguments select CLI mode. |
@@ -1690,7 +1692,7 @@ print(draft["style"])
 
 Source file [modules/qt_theme.py](../modules/qt_theme.py).
 
-`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 17 graphical applications use the shared palette.
+`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 18 graphical applications use the shared palette.
 
 After creating the File menu with `modules.qt_menus.add_quit_action`, call
 `add_theme_menu(window, settings, default="dark", on_change=None)` to insert
@@ -2339,8 +2341,10 @@ object to `compile_config(config)`. Both return compiled groups
 sorted by pattern length. Each group contains its name, label, style, CSS
 class, pattern list, sort length and original index. Invalid configurations
 raise `ValueError` and file errors raise `OSError`.
+`markdown_converter.markdown_body(markdown_text)` returns an HTML fragment
+using Markdown's `extra` and `sane_lists` extensions.
 `markdown_converter.markdown_to_html(markdown_text, title="Document")`
-returns HTML using Markdown's `extra` and `sane_lists` extensions.
+wraps that fragment in a standalone HTML document.
 `colorize_markdown(markdown_text, groups, font_family=None, font_size=None, *, include_frequencies=True)`
 uses an empty HTML title for extraction and passes the normalized text to
 `colorize_text(title, text, groups, font_family=None, font_size=None, *, include_frequencies=True)`.
@@ -2874,3 +2878,32 @@ entry's original formats. `document_queue.write_new_file(path, data)` writes
 bytes to a new file exclusively. A failed export can be retried from the
 manifest. A stale writer raises `OSError` if another window changed the
 project. Invalid records or format selections raise `ValueError`.
+
+## 26. Illustrated Story
+
+[The layout module](../modules/illustrated_story.py) uses WeasyPrint and
+Pango for pagination. Install the [native libraries](linux-installer-user-manual.md#install-from-a-source-checkout)
+and the root Python requirements. The following example runs without Qt.
+
+```python
+from pathlib import Path
+from modules.illustrated_story import render_story
+
+source = Path("keeper.md")
+render_story(source, source.with_suffix(".pdf"), page_size="A4")
+```
+
+`render_story(source, output, page_size="Letter")` accepts strings or paths,
+reads UTF-8 Markdown and resolves local images relative to the source file.
+`PAGE_SIZES` maps `Letter` and `A4` to page dimensions in points. The function
+returns `None` and replaces the output only after successful rendering.
+Invalid layout attributes, unsupported page sizes and unreadable images raise
+`ValueError`. Source and destination file errors can raise `OSError`.
+The [user manual](venice-ai-illustrated-story-user-manual.md) lists the image
+attributes. The renderer embeds image data and limits URL fetching to data URLs.
+
+`image_size(pixels, available, width=None, height=None)` accepts a pixel
+size pair, a printable width and height in points, and optional Markdown
+dimension strings. It returns a fitted width and height in points. The
+desktop window runs `render_story` in a worker thread and loads the temporary
+PDF into `QPdfView`. Export copies that PDF to the chosen destination.

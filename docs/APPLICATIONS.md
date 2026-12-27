@@ -20,6 +20,7 @@ Image to Text also accept [command-line options](#command-line-applications-cli)
 | Audio Post-Processing | `venice-ai-audio-post-processing.py` | Arrange recordings, isolate instruments and vocals, edit waveforms and export a WAV mix or individual stems. | [Audio Post-Processing](venice-ai-audio-post-processing-user-manual.md) |
 | Character Editor | `venice-ai-character-editor.py` | Create front, side and back views of a character and save them for use in one project or across projects. | [Character Editor](venice-ai-character-editor-user-manual.md) |
 | Classic Video Generator | `venice-ai-video-classic.py` | Turn a starting image into a one-minute video by joining four 15-second Wan 2.7 clips. | [Classic video workflow](../README.md#classic-one-minute-video-generator) |
+| Illustrated Story | `venice-ai-illustrated-story.py` | Preview paginated Markdown with wrapped images and export the reviewed PDF offline. | [Illustrated Story](venice-ai-illustrated-story-user-manual.md) |
 | Image Browser | `venice-ai-image-browser.py` | Search a local image catalog offline and view colorized HTML descriptions. | [Image Browser](venice-ai-image-browser-user-manual.md) |
 | Image Editor | `venice-ai-image-edit.py` | Apply successive edits with text prompts, compare revisions with the original and export a selected version. | [Image Editor](venice-ai-image-edit-user-manual.md) |
 | Image Generator | `venice-ai-image.py` | Generate image variants from a prompt or reference image with a chosen model, style and size. | [Image Generator](../README.md#image-generator) |

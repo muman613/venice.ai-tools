@@ -19,6 +19,7 @@ VERSION = "0.1.0"
 PACKAGING = SOURCE / "packaging/debian"
 DEPENDENCIES = (
     "python3 (>= 3.10), python3-venv, ffmpeg, ca-certificates, "
+    "libpango-1.0-0, libpangoft2-1.0-0, "
     "fonts-dejavu-core, libegl1, libgl1, libglib2.0-0t64 | libglib2.0-0, "
     "libpulse0, libasound2t64 | libasound2, libdbus-1-3, libfontconfig1, "
     "libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxcb-cursor0, "

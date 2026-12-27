@@ -204,6 +204,12 @@ has a number and a Markdown file, an HTML file or both in the project's
 or turn the latest response into an MP3 narration. This is particularly useful
 for creators who want to work in both written and spoken formats.
 
+**Illustrated Story** opens a Markdown draft and its local artwork. Authors
+can specify each illustration’s width, height, alignment and text wrapping.
+WeasyPrint lays out Letter or A4 pages offline. Review the pages, refresh
+after editing the source and export the preview as a PDF. See the
+[Illustrated Story manual](venice-ai-illustrated-story-user-manual.md).
+
 ### Highlight documents in batches
 
 **Text Colorizer** scans a directory tree or accepts individual text, Markdown
