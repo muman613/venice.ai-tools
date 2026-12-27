@@ -384,6 +384,152 @@ class SuiteMenuTests(unittest.TestCase):
                     poll.assert_called_once()
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg and FFprobe")
+    def test_video_generator_manual_scenes(self):
+        """Review a plan, reuse a saved clip, render one authored prompt and assemble locally."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / "Manual.venice-render.json"
+            plan = root / "previous-segments.json"
+            clip = root / "previous-segment-01.mp4"
+            subprocess.run([
+                "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=blue:s=64x64:d=1",
+                "-c:v", "libx264", str(clip),
+            ], check=True)
+            model = module.VideoModelOption("test-text-to-video", "Test", durations=("1s",))
+            plan.write_text(json.dumps([
+                {"model": model.model_id, "mode": module.TEXT_TO_VIDEO_MODE, "duration": "1s",
+                 "description": f"Wave {n}", "final_frame": f"Shore {n}"} for n in (1, 2)
+            ]))
+            queued = []
+
+            def queue(worker, segment, output_path, payload):
+                queued.append(payload)
+                shutil.copyfile(clip, output_path)
+
+            def wait_for_worker(window):
+                deadline = time.monotonic() + 10
+                while window.thread is not None and time.monotonic() < deadline:
+                    self.app.processEvents()
+                    time.sleep(0.01)
+                self.assertIsNone(window.thread)
+
+            with (patch.object(module.VideoWindow, "ensure_api_key", return_value=True) as credentials,
+                  patch.object(module.VeniceVideoWorker, "post_json", return_value={"quote": 1}) as post,
+                  patch.object(module.VeniceVideoWorker, "queue_video_segment", queue),
+                  patch.object(QMessageBox, "information"), patch.object(QMessageBox, "critical") as error):
+                with isolated_window(command, module, window_class, root) as (window, _):
+                    window.generation_mode_combo.setCurrentIndex(1)
+                    window.populate_models(model)
+                    window.multiplier_spin.setValue(2)
+                    window.prompt_input.setPlainText("Original overview")
+                    window.manual_scenes.setChecked(True)
+                    window.output_dir_edit.setText(str(root))
+                    with patch.object(QFileDialog, "getSaveFileName", return_value=(str(project), "")):
+                        self.assertTrue(window.new_project())
+                    with (patch.object(QFileDialog, "getOpenFileName", return_value=(str(plan), "")),
+                          patch.object(QMessageBox, "question", return_value=QMessageBox.Yes)):
+                        window.load_scene_plan_button.click()
+                    post.assert_not_called()
+                    self.assertEqual(window.scene_combo.currentText(), "Scene 2 · 1–2 s")
+                    self.assertIn("Wave 2", window.scene_input.toPlainText())
+                    self.assertIn("Shore 2", window.scene_input.toPlainText())
+                    window.scene_input.setPlainText("A boat drifts into view.")
+                    window.generate_button.click()
+                    wait_for_worker(window)
+                    self.assertEqual([item["prompt"] for item in queued], ["A boat drifts into view."])
+                    post.assert_called_once()
+                    self.assertEqual(post.call_args.args[0], module.VIDEO_QUOTE_URL)
+                    self.assertFalse((root / "Manual-1.mp4").exists())
+                with isolated_window(command, module, window_class, root) as (window, _):
+                    self.assertTrue(window.activate_project(project))
+                    self.assertTrue(window.manual_scenes.isChecked())
+                    self.assertEqual(window.scene_input.toPlainText(), "A boat drifts into view.")
+                    window.assemble_button.click()
+                    wait_for_worker(window)
+                    error.assert_not_called()
+                    credentials.assert_called_once()
+                    post.assert_called_once()
+                    self.assertEqual(len(queued), 1)
+                    saved = module.RenderProject.load(project)
+                    self.assertEqual(saved.prompt, "Original overview")
+                    self.assertEqual(saved.renders[0]["segment_prompts"], saved.scene_prompts)
+                    self.assertTrue((root / "Manual-1.mp4").is_file())
+                    self.assertTrue(clip.is_file())
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg and FFprobe")
+    def test_video_generator_manual_reference_continuation(self):
+        """Reuse a reference-only clip and retain its references alongside the last frame."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "Harbor.venice-render.json"
+            reference = root / "boat.png"
+            start = root / "harbor.png"
+            Image.new("RGB", (64, 64), "red").save(reference)
+            Image.new("RGB", (64, 64), "green").save(start)
+            clip = root / "fixture.mp4"
+            subprocess.run([
+                "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=blue:s=64x64:d=1",
+                "-c:v", "libx264", str(clip),
+            ], check=True)
+            model = module.VideoModelOption(
+                "minimax-h3-hyper-reference-to-video", "Test", durations=("1s",), max_reference_images=7,
+            )
+            project = module.RenderProject(
+                "Harbor", module.IMAGE_TO_VIDEO_MODE, model, str(root), reference_images=[str(reference)],
+                clip_seconds=1, multiplier=2, manual_scenes=True, scene_prompts=["Depart", "Return"],
+            )
+            queued = []
+
+            def queue(worker, segment, output_path, payload):
+                queued.append(payload)
+                shutil.copyfile(clip, output_path)
+
+            def render(window):
+                window.generate_button.click()
+                deadline = time.monotonic() + 10
+                while window.thread is not None and time.monotonic() < deadline:
+                    self.app.processEvents()
+                    time.sleep(0.01)
+                self.assertIsNone(window.thread)
+
+            with (patch.object(module.VideoWindow, "ensure_api_key", return_value=True),
+                  patch.object(module.VeniceVideoWorker, "estimate_generation_cost"),
+                  patch.object(module.VeniceVideoWorker, "queue_video_segment", queue),
+                  patch.object(QMessageBox, "critical") as error, patch.object(QMessageBox, "warning") as warning,
+                  isolated_window(command, module, window_class, root) as (window, _)):
+                self.assertTrue(window.activate_project(path, project))
+                window.restore_project(project)
+                self.assertTrue(window.continue_from_previous.isEnabled())
+                render(window)
+                original = window.project.manual_clip_paths([1, 1], [reference])
+                window.continue_from_previous.setChecked(True)
+                render(window)
+                saved = module.RenderProject.load(path)
+                self.assertTrue(saved.continue_from_previous)
+                chained = saved.manual_clip_paths([1, 1], [reference])
+                self.assertEqual(chained[0], original[0])
+                self.assertNotEqual(chained[1], original[1])
+                window.source_file_edit.setText(str(start))
+                self.assertFalse(window.continue_from_previous.isEnabled())
+                window.scene_combo.setCurrentIndex(0)
+                render(window)
+                render(window)
+                error.assert_not_called()
+                warning.assert_not_called()
+                self.assertEqual([item["prompt"] for item in queued], ["Depart", "Return"] * 2)
+                self.assertNotIn("image_url", queued[0])
+                self.assertEqual(queued[2]["image_url"], module.VeniceVideoWorker.image_to_data_url(start))
+                for payload in queued:
+                    self.assertEqual(payload["reference_image_urls"], [module.VeniceVideoWorker.image_to_data_url(reference)])
+                for index in (1, 3):
+                    data = queued[index]["image_url"].split(",", 1)[1]
+                    with Image.open(BytesIO(base64.b64decode(data))) as frame:
+                        red, _, blue = frame.convert("RGB").getpixel((32, 32))
+                        self.assertGreater(blue, red)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg and FFprobe")
     def test_video_generator_stitches_and_numbers_successful_renders(self):
         """Run the worker with local clips and verify the saved history across failure and restart."""
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")

@@ -327,6 +327,12 @@ creates the clips in order and assembles one MP4 per render, using the
 project name and render number. The project keeps each video's prompt and
 clip plan for later comparison.
 
+**Manual scenes** lets you write each timed prompt and render one clip at a
+time. You can review an earlier segment plan, reuse its completed clips and
+assemble the finished video locally. For compatible reference models, **Use
+previous frame** carries the last frame of each clip into the next scene
+alongside the selected references, even when scene 1 starts from references alone.
+
 It is well suited to concept films, short promos, atmospheric footage, and quick
 experiments with video models. A Classic Video Generator also provides a
 dedicated, fixed one-minute image-to-video workflow using four Wan 2.7 clips.

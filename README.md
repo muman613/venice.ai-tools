@@ -514,6 +514,14 @@ venice-ai-video
 
 The generator uses a Venice chat model to divide the prompt into timed segments. It requests quotes when available, generates the clips in order and stitches them with FFmpeg. When you supply a starting image, the last decoded frame of each clip starts the next one. With references alone, each clip uses those references and its own prompt.
 
+### Manual scenes
+
+Check **Manual scenes** to write each clip's prompt yourself. Select a time range, enter the scene text and choose **Render Scene**. The editor sends only that text as the prompt, with selected image references supplied separately. It advances to the next scene for review and waits for another click. **Save** retains the scene drafts and the project keeps the clips in a separate scene folder. **Assemble Video** joins the matching clips locally.
+
+For models that accept both inputs, choose a **Starting image** alongside **Reference images** or **Characters**. To start scene 1 from references alone, leave **Starting image** empty and check **Use previous frame**. Each later scene receives the preceding clip's last frame and the same references. You can enable this after rendering scene 1 and reuse that clip. Grok reference-to-video accepts references only.
+
+To review an earlier plan, select **Load Scene Plan…** and choose its `*-segments.json` file. Match the model, mode and clip lengths first. The editor reconstructs the prompts using the current character and reference settings. If matching clips are beside the plan, you can choose to reuse them. Only reuse clips from the same inputs. Changing a scene's text requires a new clip for it and for any later scenes that depend on its last frame.
+
 Venice evaluates each clip separately. **Preferred** indicates a local catalog preference. Only an explicit **uncensored** label indicates the catalog designation. The status log identifies the failed clip, the queue or retrieval step and the error Venice returned. A final job error stops polling. [Venice video errors](https://docs.venice.ai/guides/media/video-generation#errors)
 
 Each video uses the project name and render number, starting with `Harbor Light-1.mp4`. The next render is `Harbor Light-2.mp4`, even after reopening the project or changing the output directory. The generator skips existing files. A failed generation leaves the index available for retry.

@@ -299,7 +299,25 @@ For a scene without a starting frame, choose **Text-to-video**. Include the fram
 
 Choose **Automatic** in **Clip length** to enter a total duration. The generator finds the smallest number of clips that fit. If you see **Unsupported total**, change the total or choose a fixed length and multiplier. Enable **Retain intermediate files** to keep the separate clips, continuation frames and segment plan in a folder alongside the output. Use **Save Prompt** to export the current prompt separately.
 
-For a failed render, check **Status log** for the clip number and the Venice error. A queue error occurs during submission. A retrieval error occurs after the clip has been queued. When a starting image is present, the next clip starts from the last decoded frame. With character references alone, the generator reuses the references for each clip.
+For a failed render, check **Status log** for the clip number and the Venice error. A queue error occurs during submission. A retrieval error occurs after the clip has been queued. In automatic mode, a starting image enables continuity from the last decoded frame. With character references alone, the generator reuses the references for each clip.
+
+### Write and render individual scenes
+
+1. Set the model, clip length and multiplier, then check **Manual scenes**. The time selector shows each scene's start and end. For four 15-second clips, the third scene covers 30–45 seconds.
+2. Write the scene prompt, or use **Load Scene Plan…** to inspect a saved `*-segments.json` file from a render's parts folder. Match the plan's model, mode and clip lengths. The editor reconstructs the prompts with the current character and reference settings. You can accept existing clips from the same plan if they used those inputs.
+3. Select **Render Scene**. The editor submits the scene text as written, with any reference images sent separately. It saves the clip and opens the next prompt for review. Select **Render Scene** again when ready. **Save** keeps the prompts and selected scene between sessions.
+4. Choose **Assemble Video** when all clips are ready. FFmpeg joins them locally into the next numbered MP4.
+
+### Combine references with a starting frame
+
+Choose a reference-to-video model in **Image-to-video** mode. Add **Reference images**, select **Characters**, or use both. The generator sends the same reference images with each scene. Support for combining them with a starting frame depends on the model. Grok reference-to-video accepts references only. [Venice reference-to-video guide](https://docs.venice.ai/guides/media/reference-to-video)
+
+- To supply the first frame yourself, choose a **Starting image**. Each later scene starts from the previous clip's final frame.
+- To begin with references alone, leave **Starting image** empty and check **Use previous frame** in **Manual scenes**. Scene 1 uses the references. Scene 2 and later receive the previous clip's final frame alongside the references. You can turn this on after rendering or importing scene 1.
+
+Render in order when using either method. Changing a scene's prompt requires rendering that scene and its dependent scenes again. **Save** stores the frame setting with the project.
+
+![Manual scene 2 with Use previous frame checked and a reference image selected](../images/video-generator-manual-scenes.png)
 
 ### Classic Video Generator and model lookup
 
