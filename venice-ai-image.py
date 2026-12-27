@@ -7,6 +7,7 @@ import json
 import subprocess
 import struct
 import sys
+import tempfile
 import zlib
 from dataclasses import dataclass
 from datetime import datetime
@@ -589,11 +590,13 @@ class ImageGenerationWorker(QObject):
             payload = dict(self.payload)
             if self.reference_paths:
                 encoded = []
-                for path in self.reference_paths:
-                    image = path.read_bytes()
-                    if not image or len(image) >= 25_000_000:
-                        raise ValueError(f"Reference image must be nonempty and smaller than 25 MB: {path}")
-                    encoded.append(base64.b64encode(image).decode("ascii"))
+                with tempfile.TemporaryDirectory(prefix="venice-image-refs-") as directory:
+                    for source in self.reference_paths:
+                        path = source.reference_image(Path(directory)) if isinstance(source, Character) else source
+                        image = path.read_bytes()
+                        if not image or len(image) >= 25_000_000:
+                            raise ValueError(f"Reference image must be nonempty and smaller than 25 MB: {path}")
+                        encoded.append(base64.b64encode(image).decode("ascii"))
                 if self.endpoint == IMAGE_EDIT_URL:
                     payload["image"] = encoded[0]
                 else:
@@ -1379,16 +1382,16 @@ class ImageGenerationWindow(QMainWindow):
             self.reference_list.takeItem(row)
 
     def edit_inputs(self, prompt):
-        """Resolve ordered image paths and add numbered character descriptions to the prompt."""
+        """Prepare ordered paths or deferred MediaMan characters and number the prompt references."""
         paths = []
         character_notes = []
         for row in range(self.reference_list.count()):
             value = self.reference_list.item(row).data(Qt.UserRole)
-            filename = value.reference_image() if isinstance(value, Character) else value
+            filename = value.reference_source() if isinstance(value, Character) else value
             image_number = None
             if filename:
-                path = Path(filename).expanduser().resolve()
-                if not path.is_file():
+                path = filename if isinstance(filename, Character) else Path(filename).expanduser().resolve()
+                if not isinstance(path, Character) and not path.is_file():
                     raise ValueError(f"Reference image file is missing: {path}")
                 if path not in paths:
                     paths.append(path)
@@ -1671,7 +1674,10 @@ class ImageGenerationWindow(QMainWindow):
 
         parameters = dict(payload)
         if editing:
-            parameters["reference_files"] = [str(path) for path in reference_paths]
+            parameters["reference_files"] = [
+                [str(view) for _, view in path.reference_views] if isinstance(path, Character) else str(path)
+                for path in reference_paths
+            ]
         self.active_generation_log = {
             "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
             "model": option.model_id,

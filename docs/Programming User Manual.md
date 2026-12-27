@@ -832,10 +832,11 @@ Remote input and completed output fields use `mediaman:https://media.example/v1/
 | `project.validate_name()` | Raises `ValueError` for an empty name, path separators, a null character or a dot directory name. |
 | `project.validate_media()` | Checks MediaMan references and pending destinations on save and load. |
 | `mediaman.remote(value)` | Tests for a MediaMan reference prefix. |
-| `mediaman.parse(value, *, output=False)` | Returns `(server, resource_id, filename)` or, for an output destination, `(server, container_and_folder, filename)`. |
-| `mediaman.pick(parent, *, limit=1, filename="", current="")` | Returns a list of selected references, empty on cancel. A suggested filename opens the destination picker. |
+| `mediaman.parse(value, *, output=False, suffix=".mp4")` | Returns `(server, resource_id, filename)` or, for an output destination, `(server, container_and_folder, filename)`. Set `suffix=".png"` for a character destination. |
+| `mediaman.pick(parent, *, limit=1, filename="", current="", server="")` | Returns a list of selected references, empty on cancel. A suggested filename opens the destination picker. An existing reference takes precedence over the suggested server. |
 | `mediaman.download(parent, value, directory)` | Returns the staged path as a string. |
-| `mediaman.upload(parent, destination, source)` | Returns the assigned resource reference after upload. |
+| `mediaman.upload(parent, destination, source, *, suffix=".mp4")` | Returns the assigned resource reference after upload. |
+| `mediaman.view_destination(destination, view)` | Appends the lower-case view name to a PNG base name for a character upload. |
 | `VideoWindow.stage_images(source, references, settings)` | Resolves remote inputs into a temporary workspace and updates the worker's end-image setting. `clear_images()` releases it. |
 | `VideoWindow.local_directory()` | Returns the project parent for remote output, or the selected local directory. |
 | `VideoWindow.publish_remote(render)` and `retry_upload()` | Save upload receipts and retry completed renders without contacting Venice. |
@@ -843,7 +844,7 @@ Remote input and completed output fields use `mediaman:https://media.example/v1/
 | `project.save(path)` | Writes UTF-8 JSON using `QSaveFile`. The window holds a `QLockFile` while a project is open. |
 | `project.next_output(directory=None)` | Returns the next `(index, Path)` after the highest recorded index, skipping occupied filenames. The directory defaults to `output_directory`. |
 | `VideoWindow.character_library()` | Returns shared characters and, for an open project, local entries under the JSON file’s parent. |
-| `VideoWindow.character_inputs(option, reference_count)` | Resolves the selected keys and returns `(continuity_text, image_paths)`. Missing characters raise `ValueError`. On models supporting flat references, the first character image uses index `reference_count + 1`. |
+| `VideoWindow.character_inputs(option, reference_count)` | Resolves the selected keys and returns continuity text and ordered image paths or deferred MediaMan characters. Missing characters raise `ValueError`. On models supporting flat references, the first character image uses index `reference_count + 1`. |
 | `VideoWindow.planned_durations()` | Returns a list of seconds. Fixed length repeats `clip_seconds` exactly `multiplier` times. A zero `clip_seconds` selects automatic planning for `automatic_seconds`. |
 | `model_aspect_ratios(model, *, reference_video=False)` | Returns the model's catalog choices or fallback ratios for Seedance reference models. With a Seedance reference video, includes `adaptive` and `auto` for source matching. |
 | `default_model_settings(model, mode)` | Returns the initial resolution and aspect ratio. Prefers 16:9 when supported, with automatic source framing for compatible image models. Models without selectable ratios use `None`. |
@@ -888,13 +889,15 @@ This module manages global and project-local character descriptions and referenc
 
 ### Data classes
 
-`Character(name, description="", image_path="", generation_prompt="", side_image_path="", back_image_path="", scope="global")` is a mutable dataclass representing a reusable character identity. `image_path` occupies the front view in the Character Editor. The side and back references and generation prompt are optional. `Character.from_dict(value)` restores the persisted fields and accepts legacy single-image records. `scope` is runtime metadata and is excluded from the library JSON.
+`Character(name, description="", image_path="", generation_prompt="", side_image_path="", back_image_path="", scope="global", media_destination="")` is a mutable dataclass representing a reusable character identity. `image_path` occupies the front view in the Character Editor. The side and back references and generation prompt are optional. `Character.from_dict(value)` restores the persisted fields and accepts legacy single-image records. `scope` is runtime metadata and is excluded from the library JSON. The optional `media_destination` specifies a MediaMan folder and PNG base name for uploads.
 
 - `selection_key` is the legacy plain character name for global characters and `project:<name>` for project-local characters. The project builders store these keys in the existing `character_names` list.
 - `display_name` returns the plain name for global characters, or the name with a `(Project)` suffix for project-local characters.
-- `reference_views` returns configured `(view, Path)` pairs in front, side, back order.
+- `reference_views` returns configured `(view, source)` pairs in front, side, back order. A source is a local `Path` or a MediaMan reference string.
 - `reference_sheet_instruction` returns a prompt instruction identifying the views of a single character when multiple views are configured, or an empty string for zero or one view.
-- `reference_image()` returns `None` for a description-only character, the original `Path` for a single view, or the path to a combined JPEG for multiple views. The sheet fits each view into an equal panel and is cached beside the source images under `.reference-sheets/` using the source contents. Missing configured images raise `FileNotFoundError`.
+- `reference_source()` returns the character for deferred MediaMan loading or the result of `reference_image()` for local views.
+- `reference_identity()` returns ordered view identities using remote server and ID pairs or local image hashes.
+- `reference_image(directory=None, *, parent=None)` returns `None` for a description-only character, a single image path, or a combined JPEG. Local sheets are cached under `.reference-sheets/` beside the images. For any remote view, supply a temporary directory for the downloads and sheet. A Qt parent displays transfer progress. Background workers omit the parent. Missing local images raise `FileNotFoundError`.
 - `CHARACTER_IMAGE_FIELDS` lists the three persisted reference-path attributes.
 
 `Scene(number, duration_seconds, prompt="", character_names=[])` is a mutable dataclass representing a numbered clip, duration, prompt and list of selection keys referring to the global and project-local libraries. Each instance owns its character-name list. `Scene.from_dict(value)` restores scene values and accepts missing optional fields.
@@ -909,8 +912,8 @@ with two characters of the same name.
 
 | Signature | Behavior |
 | --- | --- |
-| `load_characters(path=CHARACTERS_PATH)` | Reads character records and resolves their reference images to absolute paths. Imports available legacy external references into the library's image directory when needed. Returns a list of `Character` values, or an empty list for a missing library. |
-| `save_characters(characters, path=CHARACTERS_PATH, *, expected_contents=None)` | Imports external image files, persists library-relative references using a locked atomic JSON update, and returns resolved character records. The optional prior-content check avoids overwriting a concurrent library update during migration. |
+| `load_characters(path=CHARACTERS_PATH)` | Resolves local images to absolute paths, imports available legacy references when needed and preserves MediaMan IDs. Returns a list of `Character` values, or an empty list for a missing library. |
+| `save_characters(characters, path=CHARACTERS_PATH, *, expected_contents=None)` | Imports external local image files, persists relative paths or MediaMan references using a locked atomic JSON update, and returns resolved character records. The optional prior-content check avoids overwriting a concurrent library update during migration. |
 | `update_character(original, updated, path=CHARACTERS_PATH)` | Creates (`original=None`), replaces or deletes (`updated=None`) one character under a write lock. Checks that the existing record still matches `original`, rejects duplicate names in that library, and returns the saved character or `None` after deletion. |
 | `load_project_characters(paths, global_characters=None)` | Combines the global library (or a supplied list) with characters from `paths.character_library`, marking the latter as project-local. Returns a combined list with distinct selection keys. |
 | `project_document_root(project_file, data)` | Resolves a video project's recorded media root, including legacy relative or absolute paths. |
@@ -956,7 +959,10 @@ updates both selectors together. The editor stores the selected IDs in
 QSettings and passes the model objects to the generation functions. It
 updates the estimates when the selected models, aspect ratio or draft views
 change. **Generate Front** uses the current text and stages only the front.
-**Generate Missing Views** treats empty, unreadable and blank views as missing.
+**Generate Missing Views** treats empty, unreadable local and blank views as missing.
+It pauses when an existing MediaMan view is unavailable. **Save Character** uploads
+the staged PNGs for a configured destination and retains confirmed IDs in the draft
+on failure. See the [character storage workflow](character-system-programmers-guide.md#what-gets-saved).
 
 Each **Full Screen** button opens a window-modal `QDialog` with the `Qt.Window`
 type and the full geometry of the editor's screen. On GNOME, this lets the
@@ -1333,13 +1339,13 @@ The slideshow module manages soundtrack-driven presentations in which every slid
 | `fetch_text_image_models(api_key, *, timeout=30)` | Discovers the live text-to-image catalog, returning `TextImageModel` objects with constraints and pricing. |
 | `fetch_image_models(api_key)` | Discovers text-to-image models and edit models, returning `(text_models, edit_models)` lists. |
 | `text_image_payload(settings, prompt, model)` | Builds a text-to-image request with model-aware sizing. Includes optional `safe_mode` and `quality` when supplied. Used by still generation and video-project title requests. |
-| `slide_inputs(project, slide, characters)` | Returns `(prompt, references)` using overall style, selected character descriptions resolved by selection key, and ordered, deduplicated paths to single images or combined reference sheets. Validates reference mode and nonempty instructions. |
+| `slide_inputs(project, slide, characters)` | Returns `(prompt, references)` using overall style, selected character descriptions resolved by selection key, and ordered, deduplicated local paths or deferred MediaMan characters. Validates reference mode and nonempty instructions. |
 | `image_plan(project, slide, characters)` | Returns `(destination, prompt, references)`. For a manual image it returns the existing path, empty prompt and empty reference list. Generated stills use a signature-based filename for cache reuse. |
 | `title_plan(project)` | Returns the equivalent plan for the existing or generated title still, or `None` when the title is disabled. |
 | `usable_image(path)` | Returns whether a still can be loaded and decoded. |
-| `validate_still_request(project, plan, text_models, edit_models)` | Resolves the selected model, checks prompt and reference upload constraints, and returns `(model, images)`, where images contains decoded `EditImage` references. |
+| `validate_still_request(project, plan, text_models, edit_models, *, workspace=None)` | Checks prompt and upload constraints and returns `(model, images)` with decoded references. The optional temporary workspace shares MediaMan downloads across a batch. |
 | `generate_text_image(settings, prompt, model, api_key)` | Sends a single text-to-image request using model-aware `image_sizing`, `image_resolution` and `aspect_ratio` settings, decodes the response and returns an `EditImage`. |
-| `generate_still(project, plan, api_key, text_models, edit_models, cancel)` | Reuses a readable cached image or generates the missing still. Uses text generation, single editing or multi-image editing depending on the references. Returns the image `Path`, validating the service result before saving it. |
+| `generate_still(project, plan, api_key, text_models, edit_models, cancel, *, workspace=None)` | Reuses a cached image or generates the missing still, sharing an optional temporary workspace with validation. Returns the image `Path`, validating the service result before saving it. |
 
 The still cache key changes with the prompt, model, framing, reference-image contents, slide identity and revision. Increment the slide revision when requesting a new generation from the same inputs. The same mechanism supports title regeneration through `title_revision`. Cancellation during a service call can still leave a completed, validated still in the cache for reuse.
 

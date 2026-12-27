@@ -19,6 +19,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from PIL import Image, ImageOps
 from PySide6.QtCore import QLockFile
 
+from modules import mediaman
 from modules.music_video import ProjectPaths, resolve_project_path, run_cancellable, stored_project_path
 
 
@@ -39,15 +40,22 @@ class Character:
     side_image_path: str = ""
     back_image_path: str = ""
     scope: str = field(default="global", compare=False, repr=False)
+    media_destination: str = ""
 
     @classmethod
     def from_dict(cls, value):
         """Restore a character, including older single-reference records."""
-        return cls(**{
+        character = cls(**{
             key: str(value.get(key, "")).strip()
             for key in ("name", "description", "image_path", "generation_prompt",
-                        "side_image_path", "back_image_path")
+                        "side_image_path", "back_image_path", "media_destination")
         })
+        if character.media_destination:
+            mediaman.parse(character.media_destination, output=True, suffix=".png")
+        for _, source in character.reference_views:
+            if mediaman.remote(source):
+                mediaman.parse(source)
+        return character
 
     @property
     def selection_key(self):
@@ -61,8 +69,8 @@ class Character:
 
     @property
     def reference_views(self):
-        """Return the configured view names and paths in front, side, back order."""
-        return [(view, Path(path).expanduser()) for view, path in (
+        """Return local paths or MediaMan references in front, side, back order."""
+        return [(view, path if mediaman.remote(path) else Path(path).expanduser()) for view, path in (
             ("front", self.image_path), ("side", self.side_image_path), ("back", self.back_image_path),
         ) if path]
 
@@ -76,11 +84,31 @@ class Character:
         return (f" The reference sheet shows one character from {angles}, left to right."
                 " Use the relevant view for identity and appearance in a single scene.")
 
-    def reference_image(self):
-        """Return one reference path, composing available views into a cached sheet when needed."""
+    def reference_source(self):
+        """Defer remote downloads until a job needs the image, including for mixed turnarounds."""
+        if any(mediaman.remote(path) for _, path in self.reference_views):
+            return self
+        return self.reference_image()
+
+    def reference_identity(self):
+        """Identify a turnaround without downloading views or depending on temporary paths."""
+        return tuple((view, mediaman.parse(path)[:2] if mediaman.remote(path)
+                      else hashlib.sha256(path.read_bytes()).hexdigest())
+                     for view, path in self.reference_views)
+
+    def reference_image(self, directory=None, *, parent=None):
+        """Build a reference sheet, staging remote views and their sheet inside the job directory."""
         views = self.reference_views
         if not views:
             return None
+        if any(mediaman.remote(path) for _, path in views):
+            if directory is None:
+                raise ValueError("A temporary workspace is required for MediaMan character views.")
+            views = [(view, Path(mediaman.download(parent, path, directory)) if mediaman.remote(path) else path)
+                     for view, path in views]
+            cache = directory / ".reference-sheets"
+        else:
+            cache = views[0][1].resolve().parent / ".reference-sheets"
         for view, path in views:
             if not path.is_file():
                 raise FileNotFoundError(f"{self.name}: {view} reference image is missing:\n{path}")
@@ -95,7 +123,6 @@ class Character:
             digest.update(view.encode("ascii"))
             digest.update(hashlib.sha256(data).digest())
             sources.append(data)
-        cache = views[0][1].resolve().parent / ".reference-sheets"
         sheet_path = cache / f"{digest.hexdigest()}.jpg"
         if sheet_path.is_file():
             return sheet_path
@@ -170,7 +197,7 @@ def load_characters(path=CHARACTERS_PATH):
     for character, record in zip(characters, records):
         for key in CHARACTER_IMAGE_FIELDS:
             value = getattr(character, key)
-            if value and Path(value).is_file() and (
+            if value and not mediaman.remote(value) and Path(value).is_file() and (
                 not Path(value).is_relative_to(images)
                 or Path(str(record.get(key, ""))).is_absolute()
             ):
@@ -207,8 +234,15 @@ def _save_character_records(characters, path):
     for character in characters:
         record = asdict(character)
         record.pop("scope")
+        if not record["media_destination"]:
+            record.pop("media_destination")
+        else:
+            mediaman.parse(record["media_destination"], output=True, suffix=".png")
         for key in CHARACTER_IMAGE_FIELDS:
             if not record[key]:
+                continue
+            if mediaman.remote(record[key]):
+                mediaman.parse(record[key])
                 continue
             source = Path(record[key]).expanduser().resolve()
             if source.is_file() and not source.is_relative_to(images):
@@ -292,7 +326,7 @@ def _character_from_record(record, directory):
     character = Character.from_dict(record)
     for key in CHARACTER_IMAGE_FIELDS:
         value = getattr(character, key)
-        if value:
+        if value and not mediaman.remote(value):
             image = Path(value).expanduser()
             if not image.is_absolute() and image.parts[:1] == ("images",):
                 image = directory / image

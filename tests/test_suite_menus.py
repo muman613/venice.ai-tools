@@ -293,6 +293,43 @@ class SuiteMenuTests(unittest.TestCase):
                     self.assertNotIn("pending_upload", render)
                     self.assertEqual(module.mediaman.parse(render["output"]), (server, "b" * 32, "scene (2).mp4"))
 
+    def test_video_generator_mediaman_character(self):
+        """Use a temporary turnaround without changing the manual clip key on each render."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model = module.VideoModelOption("test-reference-to-video", "Test", durations=("5s",),
+                                           max_reference_images=1)
+            base = "mediaman:https://media.example/v1/resources/"
+            character = Character("Mara", "Blue coat", base + "a" * 32 + "#front.png",
+                                  side_image_path=base + "b" * 32 + "#side.png")
+
+            def download(parent, title, args):
+                """Write a local image fixture for the requested view."""
+                Image.new("RGB", (64, 64), "blue").save(args[-1])
+
+            with (isolated_window(command, module, window_class, root) as (window, _),
+                  patch.object(window, "character_library", return_value=[character]),
+                  patch.object(module.mediaman, "_run", download)):
+                window.populate_models(model)
+                window.set_character_names(["Mara"])
+                window.manual_scenes.setChecked(True)
+                window.scene_input.setPlainText("Walking")
+                project = window.project_snapshot("Cast", str(root), [])
+                prompt, references = window.character_inputs(model, 0)
+                self.assertIn("front, side", prompt)
+                original = project.manual_clip_paths([5], references)
+                for _ in range(2):
+                    _, paths = window.stage_images("", references, {})
+                    self.assertEqual(len(paths), 1)
+                    with Image.open(paths[0]) as image:
+                        self.assertEqual(image.size, (1360, 1024))
+                    window.clear_images()
+                    self.assertFalse(Path(paths[0]).exists())
+                    self.assertEqual(project.manual_clip_paths([5], references), original)
+                character.side_image_path = base + "c" * 32 + "#side.png"
+                self.assertNotEqual(project.manual_clip_paths([5], references), original)
+
     def test_video_generator_reference_model_aspect_ratio(self):
         """Restore a legacy null ratio and send the selected ratio to both quote and queue."""
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")

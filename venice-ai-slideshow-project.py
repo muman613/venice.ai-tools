@@ -7,6 +7,7 @@ import argparse
 import shutil
 import sys
 import threading
+import tempfile
 from dataclasses import replace
 from pathlib import Path
 
@@ -633,7 +634,7 @@ class SlideshowWindow(QMainWindow):
         for name in dict.fromkeys([*known, *names]):
             char = known.get(name)
             label = char.display_name if char else f"{name} (missing)"
-            if char and char.image_path:
+            if char and char.reference_views:
                 label += " (reference image)"
             item = QListWidgetItem(label)
             item.setData(Qt.UserRole, name)
@@ -929,16 +930,18 @@ class SlideshowWindow(QMainWindow):
         text_models, edit_models = self.text_models, self.edit_models
 
         def operation(cancel, progress):
-            for plan in missing:
-                if cancel.is_set():
-                    raise OperationCancelled("Image generation cancelled.")
-                validate_still_request(project, plan, text_models, edit_models)
-            for index, plan in enumerate(all_plans, 1):
-                if cancel.is_set():
-                    raise OperationCancelled("Image generation cancelled.")
-                if not usable_image(plan[0]):
-                    progress(f"Generating image {index} of {len(all_plans)}…")
-                    generate_still(project, plan, key, text_models, edit_models, cancel)
+            with tempfile.TemporaryDirectory(prefix="venice-slide-refs-") as directory:
+                workspace = Path(directory)
+                for plan in missing:
+                    if cancel.is_set():
+                        raise OperationCancelled("Image generation cancelled.")
+                    validate_still_request(project, plan, text_models, edit_models, workspace=workspace)
+                for index, plan in enumerate(all_plans, 1):
+                    if cancel.is_set():
+                        raise OperationCancelled("Image generation cancelled.")
+                    if not usable_image(plan[0]):
+                        progress(f"Generating image {index} of {len(all_plans)}…")
+                        generate_still(project, plan, key, text_models, edit_models, cancel, workspace=workspace)
             if render:
                 return render_slideshow(project, [plan[0] for plan in plans], title[0] if title else None, cancel, progress)
             return None

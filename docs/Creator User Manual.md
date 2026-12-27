@@ -151,6 +151,11 @@ Run `venice-ai-character-editor`. A turnaround shows the same character from the
 
 ![A character turnaround in the editor with front, side and back views.](../images/character-editor/01-turnaround.png)
 
+For [MediaMan storage](venice-ai-character-editor-user-manual.md#use-mediaman-for-character-views),
+choose **MediaMan…** in a view to select an existing image. Choose **Save views to MediaMan…**
+before **Save Character** to upload generated or edited views to the chosen folder.
+The character definition stays in your local library.
+
 Use **Copy to Other Library** and save the copy if you want a project version of a global character. Keep the project's `characters/` folder with the manifest.
 
 ## 4. Describe and find images

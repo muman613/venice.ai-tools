@@ -59,7 +59,7 @@ from PySide6.QtWidgets import (
 from modules import mediaman
 from modules.music_video import OperationCancelled, ProjectPaths, run_cancellable
 from modules.video_project import (
-    character_continuity, load_characters, load_project_characters, probe_video_duration, publish_new_file,
+    Character, character_continuity, load_characters, load_project_characters, probe_video_duration, publish_new_file,
     reference_image_tag, scene_duration_matches, supported_scene_durations,
 )
 from modules.qt_window import fit_window_to_available_screen
@@ -356,6 +356,9 @@ class RenderProject:
             files.insert(0, self.starting_image)
         media = []
         for filename in files:
+            if isinstance(filename, Character):
+                media.append(filename.reference_identity())
+                continue
             if mediaman.remote(filename):
                 media.append(mediaman.parse(filename)[:2])
                 continue
@@ -3939,7 +3942,7 @@ class VideoWindow(QMainWindow):
             QMessageBox.warning(self, "Character Editor", "Could not start the Character Editor.")
 
     def character_inputs(self, option, reference_count):
-        """Resolve selected identities and append their views after explicit references."""
+        """Append local sheets or deferred MediaMan characters after explicit references."""
         if not self.character_names:
             return "", []
         library = {character.selection_key: character for character in self.character_library()}
@@ -3952,7 +3955,10 @@ class VideoWindow(QMainWindow):
         images = []
         if self.selected_generation_mode() == IMAGE_TO_VIDEO_MODE and option.max_reference_images:
             first_index = reference_count + 1
-            images = [str(character.reference_image()) for character in selected if character.reference_views]
+            for character in selected:
+                if character.reference_views:
+                    source = character.reference_source()
+                    images.append(source if isinstance(source, Character) else str(source))
         return character_continuity(selected, option.model_id, first_image_index=first_index), images
 
     def choose_remote_source(self):
@@ -4492,7 +4498,9 @@ class VideoWindow(QMainWindow):
                 api_key="", prompt="", source_file=self.source_file_edit.text().strip(),
                 output_file=filename, video_model=option.model_id, generation_mode=mode,
                 total_seconds=sum(durations), segment_durations=durations, video_resolution=None,
-                video_aspect_ratio=None, reference_files=references + images,
+                video_aspect_ratio=None, reference_files=references + [
+                    image.name if isinstance(image, Character) else image for image in images
+                ],
                 retain_intermediate_files=False, character_prompt=character_prompt,
             )
             try:
@@ -4804,12 +4812,14 @@ class VideoWindow(QMainWindow):
     def stage_images(self, source, references, settings):
         """Download remote frames once per job, leaving the saved settings untouched."""
         end = settings.get("end_image_url")
-        if not any(mediaman.remote(value) for value in (source, *references, end)):
+        if not any(mediaman.remote(value) or isinstance(value, Character) for value in (source, *references, end)):
             return source, references
         self.input_workspace = tempfile.TemporaryDirectory(prefix="venice-images-")
         directory = Path(self.input_workspace.name)
 
         def resolve(value):
+            if isinstance(value, Character):
+                return str(value.reference_image(directory, parent=self))
             return mediaman.download(self, value, directory) if mediaman.remote(value) else value
 
         if mediaman.remote(end):
@@ -4930,7 +4940,7 @@ class VideoWindow(QMainWindow):
             missing_reference_files = [
                 path
                 for path in reference_files
-                if not mediaman.remote(path) and not Path(path).is_file()
+                if not isinstance(path, Character) and not mediaman.remote(path) and not Path(path).is_file()
             ]
             if missing_reference_files:
                 QMessageBox.warning(
@@ -5040,6 +5050,8 @@ class VideoWindow(QMainWindow):
                 return
             if not assemble:
                 source_file, reference_files = self.stage_images(source_file, reference_files, settings)
+            else:
+                reference_files = []
             output_path.parent.mkdir(parents=True, exist_ok=True)
             # Isolate the worker's temporary files even if another project uses the same name.
             parts = Path(tempfile.mkdtemp(prefix=f"{output_path.stem}-parts-", dir=output_path.parent))

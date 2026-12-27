@@ -8,6 +8,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -17,6 +18,7 @@ from PySide6.QtGui import QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from modules import mediaman
 from modules.character_editor import (
     character_image_has_detail, character_project_paths, estimate_character_costs,
     generate_character_view, generate_character_views,
@@ -26,7 +28,8 @@ from modules.image_edit import EditImage, EditModel
 from modules.image_edit_gui import ImagePreview
 from modules.music_video import ProjectPaths
 from modules.slideshow_project import (
-    DEFAULT_REFERENCE_MODEL, DEFAULT_TEXT_MODEL, Slide, SlideshowProject, TextImageModel, slide_inputs,
+    DEFAULT_REFERENCE_MODEL, DEFAULT_TEXT_MODEL, Slide, SlideshowProject, TextImageModel, image_plan, slide_inputs,
+    validate_still_request,
 )
 from modules.video_project import (Character, Scene, build_scene_prompt, load_characters, load_project_characters,
                                    misplaced_project_assets, save_characters, update_character)
@@ -188,6 +191,45 @@ class CharacterEditorTests(unittest.TestCase):
         self.assertEqual(local.generation_prompt, "Ink drawing")
         self.assertEqual(EditImage.from_file(local.back_image_path), self.images[2])
         self.assertEqual(character_project_paths(moved / project.file.name).root, moved)
+
+    def test_mediaman_character_references(self):
+        """Resolve ordered remote views only for a job and reuse the IDs in a local project."""
+        project = SlideshowProject.create(self.root, "Private Cast")
+        resources = [f"mediaman:https://media.example/v1/resources/{key * 32}#{key}.png" for key in "abc"]
+        character = Character("Mara", image_path=resources[0], side_image_path=resources[1],
+                              back_image_path=resources[2])
+        save_characters([character], project.paths.character_library)
+        saved, = load_project_characters(project.paths, [])
+        self.assertEqual(saved, character)
+        self.assertEqual(list(project.paths.character_images.iterdir()), [])
+        slide = Slide(prompt="Walk", character_names=["project:Mara"], mode="reference")
+        with patch.object(mediaman, "_run") as transfer:
+            plan = image_plan(project, slide, [saved])
+            transfer.assert_not_called()
+            self.assertEqual(plan[2], [saved])
+            self.assertIn("front, side, back", plan[1])
+
+        def download(parent, title, args):
+            """Supply an image for each of the three resource IDs."""
+            self.images["abc".index(args[-2][0])].save(args[-1])
+
+        with patch.object(mediaman, "_run", download), tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            sheet = saved.reference_image(directory)
+            self.assertTrue(sheet.is_relative_to(directory))
+            self.assertEqual(saved.reference_image(directory), sheet)
+            with Image.open(sheet) as image:
+                self.assertEqual(image.size, (2040, 1024))
+                for index, expected in enumerate(((255, 0, 0), (0, 128, 0), (0, 0, 255))):
+                    pixel = image.getpixel((340 + index * 680, 512))
+                    self.assertTrue(all(abs(a - b) < 5 for a, b in zip(pixel, expected)))
+            _, references = validate_still_request(project, plan, [], [], workspace=directory)
+            self.assertEqual(len(references), 1)
+            self.assertEqual(references[0].data, sheet.read_bytes())
+        self.assertFalse(sheet.exists())
+        self.assertEqual(list(project.paths.character_images.iterdir()), [])
+        revised = replace(saved, back_image_path=resources[0])
+        self.assertNotEqual(image_plan(project, slide, [revised])[0], plan[0])
 
     def test_reference_sheet_refreshes_after_view_edit(self):
         """Reuse the derived image until a source changes, and support incomplete turnarounds."""
@@ -453,6 +495,70 @@ class CharacterEditorTests(unittest.TestCase):
         self.assertTrue(window.close())
         self.assertEqual(settings.value(f"models/{DEFAULT_TEXT_MODEL}"), DEFAULT_TEXT_MODEL)
         self.assertEqual(settings.value(f"models/{DEFAULT_REFERENCE_MODEL}"), DEFAULT_REFERENCE_MODEL)
+
+    def test_mediaman_editor_saves_reviewed_views_and_retries(self):
+        """Import a front, generate the other angles and retry only the failed upload."""
+        app = QApplication.instance() or QApplication([])
+        settings = QSettings(str(self.root / "settings.ini"), QSettings.IniFormat)
+        server = "https://media.example"
+        attempts = []
+        uploads = {}
+
+        def transfer(parent, title, args):
+            """Simulate the picker, a failed back upload, and the collision-adjusted side name."""
+            if args[0] == "browser":
+                if "input" in args:
+                    return {"server": server, "resources": [{"id": "a" * 32, "filename": "front.png"}]}
+                return {"server": server, "container": "cast", "folder": "heroes", "filename": "Mara.png"}
+            if args[0] == "download":
+                image = self.images[0] if args[-2] == "a" * 32 else uploads[args[-2]]
+                image.save(args[-1])
+                return None
+            filename = args[args.index("--filename") + 1]
+            attempts.append(filename)
+            if len(attempts) == 2:
+                raise RuntimeError("Offline")
+            identifier = "b" * 32 if "side" in filename else "c" * 32
+            uploads[identifier] = EditImage.from_file(args[-1])
+            return {"id": identifier, "filename": filename.replace("side.png", "side (2).png")}
+
+        with (patch("modules.character_editor_gui.get_venice_api_key", return_value="test-key"),
+              patch("modules.character_editor_gui.QSettings", return_value=settings),
+              patch.object(mediaman, "_run", transfer),
+              patch.object(QMessageBox, "warning") as warning):
+            window = CharacterEditorWindow(global_library=self.global_file)
+            window.new_button.click()
+            window.name_edit.setText("Mara")
+            window.remote_buttons["Front"].click()
+            window.storage_button.click()
+            with patch("modules.character_editor.edit_image", side_effect=self.images[1:]) as edit:
+                window.complete_button.click()
+                self._wait_for_request(window)
+            self.assertEqual(edit.call_count, 2)
+            self.assertEqual(edit.call_args.args[0], self.images[0])
+            self.assertEqual(attempts, [])
+            self.assertFalse(window._save())
+            warning.assert_called_once()
+            self.assertFalse(self.global_file.exists())
+            self.assertTrue(window._save())
+            self.assertEqual(attempts, ["Mara-side.png", "Mara-back.png", "Mara-back.png"])
+            self.assertEqual(uploads, {"b" * 32: self.images[1], "c" * 32: self.images[2]})
+            saved, = load_characters(self.global_file)
+            self.assertEqual(mediaman.parse(saved.side_image_path)[2], "Mara-side (2).png")
+            self.assertTrue(all(mediaman.remote(path) for _, path in saved.reference_views))
+            self.assertNotIn(window.temporary.name, self.global_file.read_text())
+            self.assertEqual(list((self.global_file.parent / "images").iterdir()), [])
+            window.close()
+            app.processEvents()
+            window = CharacterEditorWindow(global_library=self.global_file)
+            self.assertTrue(all(not preview.source.isNull() for preview in window.previews.values()))
+            self.assertEqual(window._draft(), saved)
+            window.close()
+            with patch.object(mediaman, "_run", side_effect=RuntimeError("Offline")):
+                window = CharacterEditorWindow(global_library=self.global_file)
+                self.assertFalse(window.complete_button.isEnabled())
+                self.assertEqual(window._draft(), saved)
+                window.close()
 
     def test_gui_generate_individual_reference_views(self):
         """Generate from a file and existing views, preserving other views and failed targets."""
