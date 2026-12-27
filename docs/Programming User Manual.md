@@ -152,7 +152,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_catalog`, `image_catalog_gui`, `image_edit` for image decoding and `colorizer` for highlighting. Arguments select CLI mode. |
 | Image Browser | [venice-ai-image-browser.py](../venice-ai-image-browser.py) | `image_catalog`, `image_catalog_browser_gui`, `image_edit_gui`, `qt_theme`, `qt_window`. An optional argument opens a catalog file or directory. |
 | Character Editor | [venice-ai-character-editor.py](../venice-ai-character-editor.py) | `character_editor`, `character_editor_gui`, `video_project`, `slideshow_project`, `image_edit`, `image_edit_gui`, `qt_theme`. |
-| Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution, `video_project` for duration choices and exclusive file publication. The Project Builder reuses the video generation worker. |
+| Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution, `video_project` for duration choices and exclusive file publication, `mediaman` for remote selection and transfers. The Project Builder reuses the video generation worker. |
 | Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `music_video`, `project_wizard`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
 | Music Slideshow | [venice-ai-slideshow-project.py](../venice-ai-slideshow-project.py) | `slideshow_project`, `image_edit`, `music_video`, `video_project`, `project_wizard`, `title_preview`, `tts`, `qt_theme`. |
 | Suno Library CLI | [suno-library.py](../suno-library.py) | `suno_mcp`, SQLite, CSV, JSON. |
@@ -820,12 +820,26 @@ Failed queue and retrieval requests report the segment number and stage.
 `poll_video_job()` stops on a terminal response with `credits_refunded`,
 `retryable: false` or `provider_content_policy`, even for a transient HTTP status.
 
-The [Video Generator](../venice-ai-video.py) uses version 1 `*.venice-render.json` documents. Its `RenderProject(name, mode, model, output_directory, ...)` dataclass holds a `VideoModelOption` snapshot, `model_settings`, `starting_image`, ordered `reference_images`, `character_names`, the current `prompt` and `retain_intermediate_files`. The mode is `image-to-video` or `text-to-video`. The JSON stores paths to the input files.
+The [Video Generator](../venice-ai-video.py) uses version 1 `*.venice-render.json` documents. Its `RenderProject(name, mode, model, output_directory, ...)` dataclass holds a `VideoModelOption` snapshot, `model_settings`, `starting_image`, ordered `reference_images`, `character_names`, the current `prompt` and `retain_intermediate_files`. The mode is `image-to-video` or `text-to-video`. The JSON stores local paths or MediaMan references.
+
+The optional [MediaMan client](../modules/mediaman.py) runs `mediaman browser --pick`, `download` and `upload` through Qt's `QProcess`. The CLI handles GNOME Keyring, private HTTPS certificates and previews. The transfer dialog reads progress from stderr and the receipt from stdout. The [setup instructions](../README.md#use-mediaman) cover the executable and environment.
+
+Remote input and completed output fields use `mediaman:https://media.example/v1/resources/ID#frame.png`. A destination uses `mediaman:https://media.example/library/scenes#scene.mp4`. Path components and filenames are URL encoded. A pending upload stores its local MP4 path in `output` and destination in `pending_upload`. Success replaces the path with the returned resource reference and removes `pending_upload`.
 
 | API | Behavior |
 | --- | --- |
 | `RenderProject.load(path)` | Reads a `Path` and returns a validated project. Invalid data raises `ValueError`. |
 | `project.validate_name()` | Raises `ValueError` for an empty name, path separators, a null character or a dot directory name. |
+| `project.validate_media()` | Checks MediaMan references and pending destinations on save and load. |
+| `mediaman.remote(value)` | Tests for a MediaMan reference prefix. |
+| `mediaman.parse(value, *, output=False)` | Returns `(server, resource_id, filename)` or, for an output destination, `(server, container_and_folder, filename)`. |
+| `mediaman.pick(parent, *, limit=1, filename="", current="")` | Returns a list of selected references, empty on cancel. A suggested filename opens the destination picker. |
+| `mediaman.download(parent, value, directory)` | Returns the staged path as a string. |
+| `mediaman.upload(parent, destination, source)` | Returns the assigned resource reference after upload. |
+| `VideoWindow.stage_images(source, references, settings)` | Resolves remote inputs into a temporary workspace and updates the worker's end-image setting. `clear_images()` releases it. |
+| `VideoWindow.local_directory()` | Returns the project parent for remote output, or the selected local directory. |
+| `VideoWindow.publish_remote(render)` and `retry_upload()` | Save upload receipts and retry completed renders without contacting Venice. |
+| `project.manual_clip_paths(durations, reference_files, directory=None)` | Computes local scene paths using the stable media IDs for remote inputs. Pass the project parent for remote output. |
 | `project.save(path)` | Writes UTF-8 JSON using `QSaveFile`. The window holds a `QLockFile` while a project is open. |
 | `project.next_output(directory=None)` | Returns the next `(index, Path)` after the highest recorded index, skipping occupied filenames. The directory defaults to `output_directory`. |
 | `VideoWindow.character_library()` | Returns shared characters and, for an open project, local entries under the JSON file’s parent. |

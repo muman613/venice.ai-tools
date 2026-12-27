@@ -279,11 +279,15 @@ Save with **File → Save Project**. Check mute and solo settings before selecti
 
 Run `venice-ai-video`. Select **New…** in the **Project name** row and save `Harbor Light.venice-render.json` in your `projects` folder. Choose **Image-to-video**, select **Refresh Models** and pick a model that supports 5-second clips. Choose **16:9** under **Aspect ratio** if the model offers it. Use **Model Settings…** to choose the resolution and other supported parameters. Browse to `sources/harbor-light.png` for the **Starting image**.
 
-Set **Clip length** to **5 s** and **Multiplier** to **× 3**. Check that the total reads **15 s total · 3 clips**. Choose your `exports` folder under **Output directory**. The **Next render** field shows `Harbor Light-1.mp4` in an empty folder.
+Set **Clip length** to **5 s** and **Multiplier** to **× 3**. Check that the total reads **15 s total · 3 clips**. Choose your `exports` folder under **Output destination**. The **Next render** field shows `Harbor Light-1.mp4` in an empty folder.
 
 Use **Uncensored models only** beside **Video model** to show models that Venice marks as uncensored. **Preferred** identifies an app preference. If the current model disappears, choose a listed model or clear the checkbox to restore your previous selection. The filter resets when you open a project or change modes. Each video model applies its own content rules to each clip.
 
-![Video Generator showing the Harbor Light project, the model filter, three five-second clips and the next render filename.](../images/video-generator.png)
+![Video Generator showing the Harbor Light project, MediaMan buttons, three five-second clips and the next render filename.](../images/video-generator.png)
+
+With the [MediaMan picker installed](../README.md#use-mediaman), select **MediaMan…** next to an image field. Choose **Unlock & connect** or enter a token and choose **Connect and save**. Click a file to preview it. Check the images in the order the model should receive them and select **Use selected**. For a remote MP4, use **MediaMan…** beside **Output destination** and choose a writable folder and filename. Select an existing video to preview a still from its midpoint.
+
+The generator shows download and upload progress. The project stays local and remembers the selected resources by ID. If an upload fails, use **File → Retry MediaMan Upload** to send the completed video again. The **Status log** shows the filename MediaMan assigned.
 
 To include a recurring character, select **Character Editor…** and save the design in the global or project library. Back in the generator, select **Choose…** next to **Characters**, check the names you want and select **OK**. Mention the characters in the action. For example, add *Mara steps onto the dock* to the prompt below.
 
@@ -295,7 +299,7 @@ Describe the motion in order.
 
 Select **Generate**. The app saves the project, divides the prompt into timed parts and requests quotes when available. It generates each clip in sequence and uses the preceding clip's last frame to start the next one. FFmpeg joins all three into one MP4. For a reference-to-video model, add reference images in the intended order within the model's limit.
 
-Use **Open…** to return to the project. **Project name** controls the MP4 filename. Editing it changes future filenames and keeps the render count. Change the prompt and generate again to save `Harbor Light-2.mp4`. The JSON keeps both prompts in `renders`, along with the output paths and the prompts sent for individual clips. **Save** updates the current settings without rendering. Keep the original image files in place so the project can find them.
+Use **Open…** to return to the project. **Project name** controls the local MP4 filename. Editing it changes future local filenames and keeps the render count. Change the prompt and generate again to save `Harbor Light-2.mp4`. The JSON keeps both prompts in `renders`, along with the output references and the prompts sent for individual clips. **Save** updates the current settings without rendering. Keep the original local image files in place so the project can find them.
 
 For a scene without a starting frame, choose **Text-to-video**. Include the framing, setting and lighting in the prompt. For example, *Close view of a brass key swinging in a lighthouse doorway at dawn, amber light, fixed camera.*
 

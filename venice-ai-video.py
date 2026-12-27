@@ -56,6 +56,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from modules import mediaman
 from modules.music_video import OperationCancelled, ProjectPaths, run_cancellable
 from modules.video_project import (
     character_continuity, load_characters, load_project_characters, probe_video_duration, publish_new_file,
@@ -297,6 +298,7 @@ class RenderProject:
                     or not isinstance(render["prompt"], str) or not isinstance(render["output"], str)
                     for render in project.renders):
                 raise ValueError("Invalid render history.")
+            project.validate_media()
             return project
         except (KeyError, TypeError, AttributeError) as exc:
             raise ValueError("Invalid Video Generator project.") from exc
@@ -306,9 +308,23 @@ class RenderProject:
         if not self.name.strip() or self.name in (".", "..") or any(char in self.name for char in "/\\\0"):
             raise ValueError("Enter a project name without path separators.")
 
+    def validate_media(self):
+        """Check remote inputs, destinations and saved upload receipts before use."""
+        if mediaman.remote(self.output_directory):
+            mediaman.parse(self.output_directory, output=True)
+        for value in (self.starting_image, *self.reference_images, self.model_settings.get("end_image_url")):
+            if isinstance(value, str) and mediaman.remote(value):
+                mediaman.parse(value)
+        for render in self.renders:
+            if mediaman.remote(render["output"]):
+                mediaman.parse(render["output"])
+            if "pending_upload" in render:
+                mediaman.parse(render["pending_upload"], output=True)
+
     def save(self, path):
         """Atomically replace the project document after writing all settings."""
         self.validate_name()
+        self.validate_media()
         data = json.dumps({"version": 1, **asdict(self)}, indent=2, ensure_ascii=False)
         encoded = (data + "\n").encode("utf-8")
         file = QSaveFile(str(path))
@@ -331,14 +347,18 @@ class RenderProject:
         """Indicate whether later manual scenes depend on the preceding clip."""
         return self.mode == IMAGE_TO_VIDEO_MODE and bool(self.starting_image or self.continue_from_previous)
 
-    def manual_clip_paths(self, durations, reference_files):
+    def manual_clip_paths(self, durations, reference_files, directory=None):
         """Identify each clip by its authored prompt, settings, inputs and any preceding frame."""
-        directory = Path(self.output_directory).expanduser().resolve() / f"{self.name}-scenes-{self.scene_cache_id}"
+        root = Path(directory or self.output_directory).expanduser().resolve()
+        directory = root / f"{self.name}-scenes-{self.scene_cache_id}"
         files = list(reference_files)
         if self.starting_image and self.mode == IMAGE_TO_VIDEO_MODE:
             files.insert(0, self.starting_image)
         media = []
         for filename in files:
+            if mediaman.remote(filename):
+                media.append(mediaman.parse(filename)[:2])
+                continue
             path = Path(filename).resolve()
             stat = path.stat()
             media.append((str(path), stat.st_size, stat.st_mtime_ns))
@@ -3082,7 +3102,12 @@ class VideoSettingsDialog(QDialog):
             edit = self.add_text("end_image_url", "Final clip end image", "Image URL or local file")
             browse = QPushButton("Browse…")
             browse.clicked.connect(lambda: self.browse_end_image(edit))
-            self.form.addRow("", browse)
+            remote = QPushButton("MediaMan…")
+            remote.clicked.connect(lambda: self.choose_remote_image(edit))
+            actions = QHBoxLayout()
+            actions.addWidget(browse)
+            actions.addWidget(remote)
+            self.form.addRow("", actions)
         if c.get("image_strength") or c.get("supportsImageStrength"):
             self.add_number("image_strength", "Image strength", 1)
         if c.get("audio_input") and not (seedance and reference):
@@ -3152,6 +3177,16 @@ class VideoSettingsDialog(QDialog):
         if path:
             edit.setText(path)
 
+    def choose_remote_image(self, edit):
+        """Pick the final frame from the MediaMan library."""
+        try:
+            images = mediaman.pick(self, current=edit.text())
+        except RuntimeError as exc:
+            QMessageBox.warning(self, "MediaMan", str(exc))
+            return
+        if images:
+            edit.setText(images[0])
+
     def accept(self):
         """Validate selections and keep only values relevant to the chosen model."""
         try:
@@ -3172,10 +3207,12 @@ class VideoSettingsDialog(QDialog):
                 values.pop("draft", None)
             end_image = values.get("end_image_url")
             if (
-                end_image and not end_image.startswith(("http://", "https://", "data:image/"))
+                end_image and not end_image.startswith(("http://", "https://", "data:image:", "mediaman:"))
                 and not Path(end_image).is_file()
             ):
                 raise ValueError("Choose an existing end image or enter an image URL.")
+            if end_image and mediaman.remote(end_image):
+                mediaman.parse(end_image)
             frames = values.get("keyframes") or []
             indices = [frame.get("frame_index") for frame in frames]
             if any(type(index) is not int or index < 0 for index in indices):
@@ -3232,6 +3269,7 @@ class VideoWindow(QMainWindow):
         self.project_lock = None
         self.project = None
         self.pending_render = None
+        self.input_workspace = None
         self.history_unsaved = False
         self.catalog = {}
         self.filtered_model = None
@@ -3256,6 +3294,8 @@ class VideoWindow(QMainWindow):
         file_menu.addSeparator()
         self.load_prompt_action = file_menu.addAction("Open Prompt…", self.load_prompt_text)
         self.save_prompt_action = file_menu.addAction("Save Prompt…", self.save_prompt_text)
+        self.retry_upload_action = file_menu.addAction("Retry MediaMan Upload", self.retry_upload)
+        self.retry_upload_action.setEnabled(False)
         file_menu.addSeparator()
         add_quit_action(self, file_menu)
         add_full_screen_menu(self)
@@ -3279,6 +3319,8 @@ class VideoWindow(QMainWindow):
         self.source_file_button.clicked.connect(
             self.choose_source_file
         )
+        self.remote_source_button = QPushButton("MediaMan…")
+        self.remote_source_button.clicked.connect(self.choose_remote_source)
 
         self.reference_files_edit = QLineEdit()
         self.reference_files_edit.setReadOnly(True)
@@ -3293,6 +3335,8 @@ class VideoWindow(QMainWindow):
         self.reference_files_button.clicked.connect(
             self.choose_reference_files
         )
+        self.remote_reference_button = QPushButton("MediaMan…")
+        self.remote_reference_button.clicked.connect(self.choose_remote_references)
 
         self.clear_reference_files_button = QPushButton(
             "Clear"
@@ -3305,6 +3349,8 @@ class VideoWindow(QMainWindow):
         self.output_dir_edit.setPlaceholderText("Defaults to the project folder")
         self.output_dir_button = QPushButton("Browse...")
         self.output_dir_button.clicked.connect(self.choose_output_directory)
+        self.remote_output_button = QPushButton("MediaMan…")
+        self.remote_output_button.clicked.connect(self.choose_remote_output)
         self.output_dir_edit.textChanged.connect(self.update_output_preview)
         self.project_name_edit = QLineEdit()
         self.project_name_edit.setPlaceholderText("Create a project to set its name")
@@ -3463,6 +3509,7 @@ class VideoWindow(QMainWindow):
             self.source_file_button
         )
         source_row.addWidget(self.continue_from_previous)
+        source_row.addWidget(self.remote_source_button)
 
         reference_row = QHBoxLayout()
         reference_row.addWidget(
@@ -3475,10 +3522,12 @@ class VideoWindow(QMainWindow):
         reference_row.addWidget(
             self.clear_reference_files_button
         )
+        reference_row.addWidget(self.remote_reference_button)
 
         output_row = QHBoxLayout()
         output_row.addWidget(self.output_dir_edit, 1)
         output_row.addWidget(self.output_dir_button)
+        output_row.addWidget(self.remote_output_button)
 
         duration_row = QHBoxLayout()
         duration_row.addWidget(self.clip_length_combo)
@@ -3533,7 +3582,7 @@ class VideoWindow(QMainWindow):
         )
         form.addRow("Characters", character_row)
         form.addRow("Clip length", duration_row)
-        form.addRow("Output directory", output_row)
+        form.addRow("Output destination", output_row)
         form.addRow("Next render", self.output_preview)
         form.addRow("", self.retain_intermediate_checkbox)
 
@@ -3814,11 +3863,17 @@ class VideoWindow(QMainWindow):
         """Show the next available filename for the selected directory."""
         if self.project is None:
             return
+        self.retry_upload_action.setEnabled(
+            not self.generating and any("pending_upload" in item for item in self.project.renders)
+        )
         directory = self.output_dir_edit.text().strip()
         if not directory:
             self.output_preview.setText("Choose an output directory.")
             return
         try:
+            if mediaman.remote(directory):
+                self.output_preview.setText(mediaman.parse(directory, output=True)[2])
+                return
             preview = replace(self.project, name=self.project_name_edit.text().strip())
             self.output_preview.setText(preview.next_output(directory)[1].name)
         except (OSError, ValueError, RuntimeError) as exc:
@@ -3900,6 +3955,39 @@ class VideoWindow(QMainWindow):
             images = [str(character.reference_image()) for character in selected if character.reference_views]
         return character_continuity(selected, option.model_id, first_image_index=first_index), images
 
+    def choose_remote_source(self):
+        """Select the starting image without downloading it until generation."""
+        try:
+            images = mediaman.pick(self, current=self.source_file_edit.text())
+        except RuntimeError as exc:
+            QMessageBox.warning(self, "MediaMan", str(exc))
+            return
+        if images:
+            self.source_file_edit.setText(images[0])
+
+    def choose_remote_references(self):
+        """Replace the reference set with the ordered MediaMan selection."""
+        try:
+            images = mediaman.pick(self, limit=self.selected_video_option().max_reference_images,
+                                   current=self.reference_files[0] if self.reference_files else "")
+        except RuntimeError as exc:
+            QMessageBox.warning(self, "MediaMan", str(exc))
+            return
+        if images:
+            self.reference_files = images
+            self.update_reference_files_text()
+
+    def choose_remote_output(self):
+        """Select the writable folder and requested filename for the final render."""
+        name = self.project_name_edit.text().strip() or "video"
+        try:
+            destinations = mediaman.pick(self, filename=name + ".mp4", current=self.output_dir_edit.text())
+        except RuntimeError as exc:
+            QMessageBox.warning(self, "MediaMan", str(exc))
+            return
+        if destinations:
+            self.output_dir_edit.setText(destinations[0])
+
     def choose_source_file(self):
         """Choose the starting reference image."""
         current_path = Path(
@@ -3928,10 +4016,17 @@ class VideoWindow(QMainWindow):
             )
             self.save_starting_image_path()
 
+    def local_directory(self):
+        """Keep manual clips and recovery files beside the local project for remote outputs."""
+        directory = self.output_dir_edit.text().strip()
+        if mediaman.remote(directory):
+            return str(self.project_path.parent) if self.project_path else str(Path.home())
+        return directory
+
     def choose_output_directory(self):
         """Choose the directory for future numbered renders."""
         directory = QFileDialog.getExistingDirectory(
-            self, "Choose output directory", self.output_dir_edit.text().strip()
+            self, "Choose output directory", self.local_directory()
         )
         if directory:
             self.output_dir_edit.setText(directory)
@@ -3998,7 +4093,7 @@ class VideoWindow(QMainWindow):
         names = [
             (
                 f"{reference_image_tag(option.model_id, index)}="
-                f"{Path(path).name}"
+                f"{mediaman.parse(path)[2] if mediaman.remote(path) else Path(path).name}"
             )
             for index, path in enumerate(
                 self.reference_files,
@@ -4376,7 +4471,7 @@ class VideoWindow(QMainWindow):
     def load_scene_plan(self):
         """Read a previously generated plan for review without contacting Venice."""
         filename, _ = QFileDialog.getOpenFileName(
-            self, "Load Scene Plan", self.output_dir_edit.text(), "Segment plans (*-segments.json)"
+            self, "Load Scene Plan", self.local_directory(), "Segment plans (*-segments.json)"
         )
         if not filename:
             return
@@ -4430,7 +4525,7 @@ class VideoWindow(QMainWindow):
         if not self.save_project():
             return
         try:
-            targets = self.project.manual_clip_paths(durations, references)
+            targets = self.project.manual_clip_paths(durations, references, self.local_directory())
             for index, clip in saved:
                 if not scene_duration_matches(probe_video_duration(clip), durations[index]):
                     raise ValueError(f"Scene {index + 1} does not match the planned duration.")
@@ -4475,6 +4570,7 @@ class VideoWindow(QMainWindow):
         self.source_file_button.setEnabled(
             is_image_mode and not self.generating
         )
+        self.remote_source_button.setEnabled(is_image_mode and not self.generating)
 
         if is_image_mode:
             self.source_file_edit.setPlaceholderText(
@@ -4498,6 +4594,7 @@ class VideoWindow(QMainWindow):
         self.reference_files_button.setEnabled(
             reference_enabled
         )
+        self.remote_reference_button.setEnabled(reference_enabled)
         self.clear_reference_files_button.setEnabled(
             reference_enabled
             and bool(self.reference_files)
@@ -4704,6 +4801,27 @@ class VideoWindow(QMainWindow):
         """Join all matching manual clips locally without a new Venice request."""
         self.generate(assemble=True)
 
+    def stage_images(self, source, references, settings):
+        """Download remote frames once per job, leaving the saved settings untouched."""
+        end = settings.get("end_image_url")
+        if not any(mediaman.remote(value) for value in (source, *references, end)):
+            return source, references
+        self.input_workspace = tempfile.TemporaryDirectory(prefix="venice-images-")
+        directory = Path(self.input_workspace.name)
+
+        def resolve(value):
+            return mediaman.download(self, value, directory) if mediaman.remote(value) else value
+
+        if mediaman.remote(end):
+            settings["end_image_url"] = resolve(end)
+        return resolve(source), [resolve(value) for value in references]
+
+    def clear_images(self):
+        """Remove downloaded frames after the worker has released them."""
+        if self.input_workspace:
+            self.input_workspace.cleanup()
+            self.input_workspace = None
+
     def generate(self, *, assemble=False):
         """Validate input and start generation."""
         if self.thread is not None or self.model_thread is not None or self.video_model_combo.currentIndex() < 0:
@@ -4757,6 +4875,7 @@ class VideoWindow(QMainWindow):
         if (
             generation_mode == IMAGE_TO_VIDEO_MODE
             and source_file
+            and not mediaman.remote(source_file)
             and not Path(source_file).is_file()
         ):
             QMessageBox.warning(
@@ -4811,7 +4930,7 @@ class VideoWindow(QMainWindow):
             missing_reference_files = [
                 path
                 for path in reference_files
-                if not Path(path).is_file()
+                if not mediaman.remote(path) and not Path(path).is_file()
             ]
             if missing_reference_files:
                 QMessageBox.warning(
@@ -4900,10 +5019,11 @@ class VideoWindow(QMainWindow):
             return
         manual_plan = None
         try:
-            index, output_path = self.project.next_output()
+            directory = self.local_directory()
+            index, output_path = self.project.next_output(directory)
             if manual:
                 prompts = [text.strip() for text in self.scene_prompts[:len(segment_durations)]]
-                clips = self.project.manual_clip_paths(segment_durations, reference_files)
+                clips = self.project.manual_clip_paths(segment_durations, reference_files, directory)
                 scene_index = None if assemble else self.scene_combo.currentIndex()
                 manual_plan = ManualScenePlan(prompts, clips, scene_index, self.project.continue_from_previous)
                 if assemble:
@@ -4918,11 +5038,14 @@ class VideoWindow(QMainWindow):
                     return
             if not assemble and not self.ensure_api_key():
                 return
+            if not assemble:
+                source_file, reference_files = self.stage_images(source_file, reference_files, settings)
             output_path.parent.mkdir(parents=True, exist_ok=True)
             # Isolate the worker's temporary files even if another project uses the same name.
             parts = Path(tempfile.mkdtemp(prefix=f"{output_path.stem}-parts-", dir=output_path.parent))
         except (OSError, ValueError, RuntimeError) as exc:
-            QMessageBox.critical(self, "Output directory error", str(exc))
+            self.clear_images()
+            QMessageBox.critical(self, "Preparing video failed", str(exc))
             return
         self.pending_render = {
             "index": index, "output": str(output_path), "prompt": prompt,
@@ -5170,6 +5293,15 @@ class VideoWindow(QMainWindow):
             return
         staged = Path(final_path)
         render = self.pending_render
+        if mediaman.remote(self.project.output_directory):
+            render["segment_prompts"] = list(self.worker.segment_prompts)
+            render["output"] = str(staged)
+            render["pending_upload"] = self.project.output_directory
+            self.project.renders.append(render)
+            self.pending_render = None
+            self.history_unsaved = True
+            self.publish_remote(render)
+            return
         output = Path(render["output"])
         try:
             publish_new_file(staged, output)
@@ -5196,6 +5328,56 @@ class VideoWindow(QMainWindow):
             return
         self.status_label.setText(f"Finished: {output}")
         QMessageBox.information(self, "Generation complete", f"Saved final MP4:\n{output}")
+
+    def retry_upload(self):
+        """Retry a saved render without generating another video."""
+        pending = [item for item in self.project.renders if "pending_upload" in item]
+        if not pending:
+            return
+        render = pending[-1]
+        if len(pending) > 1:
+            choices = [item["output"] for item in pending]
+            choice, accepted = QInputDialog.getItem(self, "Retry MediaMan Upload", "Completed video",
+                                                    choices, len(choices) - 1, False)
+            if not accepted:
+                return
+            render = pending[choices.index(choice)]
+        if QMessageBox.question(self, "Retry MediaMan Upload",
+                                f"Upload {render['output']} to\n{render['pending_upload']}?") == QMessageBox.Yes:
+            self.set_generating(True)
+            self.publish_remote(render)
+
+    def publish_remote(self, render):
+        """Keep the completed MP4 until MediaMan confirms it and the receipt is saved."""
+        staged = Path(render["output"])
+        try:
+            output = mediaman.upload(self, render["pending_upload"], staged)
+        except (RuntimeError, ValueError, OSError) as exc:
+            self.set_generating(False)
+            self.save_project()
+            self.status_label.setText("Upload failed. Use File → Retry MediaMan Upload.")
+            self.append_log(f"Upload failed: {exc}\nCompleted video: {staged}")
+            QMessageBox.critical(self, "MediaMan upload failed",
+                                 f"{exc}\n\nSaved locally: {staged}\nUse File → Retry MediaMan Upload.")
+            return
+        render["output"] = output
+        del render["pending_upload"]
+        self.history_unsaved = True
+        self.set_generating(False)
+        self.progress_bar.setValue(self.progress_bar.maximum())
+        self.append_log(f"MediaMan output: {output}")
+        if not self.save_project():
+            self.status_label.setText(f"Uploaded to MediaMan. Save the project to record {output}.")
+            return
+        try:
+            staged.unlink()
+            if "parts_directory" not in render:
+                staged.parent.rmdir()
+        except OSError as exc:
+            self.append_log(f"Could not remove temporary files: {exc}")
+        name = mediaman.parse(output)[2]
+        self.status_label.setText(f"Uploaded to MediaMan: {name}")
+        QMessageBox.information(self, "Generation complete", f"Saved to MediaMan:\n{name}")
 
     def generation_failed(self, message):
         """Leave the index available and preserve any generated parts for recovery."""
@@ -5225,6 +5407,7 @@ class VideoWindow(QMainWindow):
 
     def clear_worker(self):
         """Clear worker references after thread termination."""
+        self.clear_images()
         self.thread = None
         self.worker = None
         self.update_source_controls()
@@ -5257,6 +5440,11 @@ class VideoWindow(QMainWindow):
         self.choose_characters_button.setDisabled(generating)
         self.character_editor_button.setDisabled(generating)
         self.output_dir_button.setDisabled(generating)
+        self.remote_output_button.setDisabled(generating)
+        self.retry_upload_action.setEnabled(
+            not generating and self.project is not None
+            and any("pending_upload" in item for item in self.project.renders)
+        )
         self.output_dir_edit.setDisabled(generating)
         self.clip_length_combo.setDisabled(generating)
         self.multiplier_spin.setEnabled(not generating and bool(self.clip_length_combo.currentData()))
