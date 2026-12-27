@@ -10,6 +10,7 @@ Workflow:
 """
 
 import base64
+import hashlib
 import json
 import mimetypes
 import os
@@ -22,7 +23,7 @@ import time
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from urllib.parse import urlparse
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import requests
 from PySide6.QtCore import (
@@ -57,8 +58,8 @@ from PySide6.QtWidgets import (
 
 from modules.music_video import OperationCancelled, ProjectPaths, run_cancellable
 from modules.video_project import (
-    character_continuity, load_characters, load_project_characters, publish_new_file,
-    reference_image_tag, supported_scene_durations,
+    character_continuity, load_characters, load_project_characters, probe_video_duration, publish_new_file,
+    reference_image_tag, scene_duration_matches, supported_scene_durations,
 )
 from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
@@ -197,6 +198,21 @@ class VideoModelOption:
     max_reference_images: int = 0
     constraints: dict = field(default_factory=dict)
 
+    @property
+    def allows_reference_start(self):
+        """Offer a starting frame for reference models except Grok R2V."""
+        return self.max_reference_images > 0 and "grok" not in self.model_id.lower()
+
+
+@dataclass
+class ManualScenePlan:
+    """A snapshot of the authored prompts and matching clip paths for one operation."""
+
+    prompts: list[str]
+    clips: list[Path]
+    scene_index: int | None
+    continue_from_previous: bool = False
+
 
 @dataclass
 class RenderProject:
@@ -216,6 +232,11 @@ class RenderProject:
     retain_intermediate_files: bool = False
     renders: list = field(default_factory=list)
     character_names: list = field(default_factory=list)
+    manual_scenes: bool = False
+    scene_prompts: list[str] = field(default_factory=list)
+    scene_index: int = 0
+    scene_cache_id: str = ""
+    continue_from_previous: bool = False
 
     @classmethod
     def load(cls, path):
@@ -256,6 +277,14 @@ class RenderProject:
                 raise ValueError("Invalid model settings.")
             if not isinstance(project.retain_intermediate_files, bool):
                 raise ValueError("Invalid intermediate file preference.")
+            if (not isinstance(project.manual_scenes, bool)
+                    or not isinstance(project.continue_from_previous, bool)
+                    or not isinstance(project.scene_prompts, list)
+                    or not all(isinstance(text, str) for text in project.scene_prompts)
+                    or type(project.scene_index) is not int or project.scene_index < 0
+                    or not isinstance(project.scene_cache_id, str)
+                    or (project.scene_cache_id and UUID(project.scene_cache_id).hex != project.scene_cache_id)):
+                raise ValueError("Invalid manual scene settings.")
             if not all(type(value) is int for value in (
                     project.clip_seconds, project.multiplier, project.automatic_seconds)):
                 raise ValueError("Invalid duration settings.")
@@ -296,6 +325,35 @@ class RenderProject:
             if not output.exists() and not output.is_symlink():
                 return index, output
             index += 1
+
+    @property
+    def uses_continuation(self):
+        """Indicate whether later manual scenes depend on the preceding clip."""
+        return self.mode == IMAGE_TO_VIDEO_MODE and bool(self.starting_image or self.continue_from_previous)
+
+    def manual_clip_paths(self, durations, reference_files):
+        """Identify each clip by its authored prompt, settings, inputs and any preceding frame."""
+        directory = Path(self.output_directory).expanduser().resolve() / f"{self.name}-scenes-{self.scene_cache_id}"
+        files = list(reference_files)
+        if self.starting_image and self.mode == IMAGE_TO_VIDEO_MODE:
+            files.insert(0, self.starting_image)
+        media = []
+        for filename in files:
+            path = Path(filename).resolve()
+            stat = path.stat()
+            media.append((str(path), stat.st_size, stat.st_mtime_ns))
+        framing = (self.mode, self.model.model_id, self.model_settings, media)
+        clips = []
+        previous = None
+        for index, duration in enumerate(durations):
+            prompt = self.scene_prompts[index].strip()
+            final_image = self.model_settings.get("end_image_url") if index == len(durations) - 1 else None
+            inputs = (framing, duration, prompt, previous, final_image)
+            digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()[:24]
+            clips.append(directory / f"scene-{index + 1:02d}-{digest}.mp4")
+            if self.uses_continuation:
+                previous = digest
+        return clips
 
 
 class VeniceAPIError(RuntimeError):
@@ -806,12 +864,14 @@ class VeniceVideoWorker(QObject):
         retain_intermediate_files,
         model_settings=None,
         character_prompt="",
+        manual_plan=None,
     ):
         super().__init__()
 
         self.api_key = api_key
         self.prompt = prompt
         self.character_prompt = character_prompt
+        self.manual_plan = manual_plan
         self.source_file = Path(source_file) if source_file else None
         self.output_file = Path(output_file)
         self.video_model = video_model
@@ -861,6 +921,13 @@ class VeniceVideoWorker(QObject):
 
             self.verify_dependencies()
 
+            if self.manual_plan and self.manual_plan.scene_index is None:
+                self.segment_prompts = list(self.manual_plan.prompts)
+                self.stitch_segments(self.manual_plan.clips, self.output_file)
+                self.validate_media_file(self.output_file, "final video")
+                self.finished.emit(str(self.output_file))
+                return
+
             if (
                 self.is_image_to_video
                 and self.source_file is None
@@ -872,6 +939,10 @@ class VeniceVideoWorker(QObject):
                     "Image-to-video mode requires a starting "
                     "reference image."
                 )
+
+            if self.manual_plan:
+                self._render_manual_scene()
+                return
 
             self.estimate_generation_cost()
 
@@ -1009,6 +1080,38 @@ class VeniceVideoWorker(QObject):
         finally:
             self.session.close()
 
+    def _render_manual_scene(self):
+        plan = self.manual_plan
+        index = plan.scene_index
+        segment = Segment(index + 1, self.segment_durations[index], plan.prompts[index])
+        destination = plan.clips[index]
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.is_file():
+            self.validate_media_file(destination, "saved scene")
+            self.finished.emit(str(destination))
+            return
+        source = self.source_file
+        if index and (source or plan.continue_from_previous):
+            source = self.destination_dir / "continuation.jpg"
+            self.extract_final_frame(plan.clips[index - 1], source, exact=True)
+        self.estimate_generation_cost([segment.duration_seconds])
+        try:
+            self.generate_video_segment(
+                segment, self.output_file,
+                source_data_url=self.image_to_data_url(source) if source else None,
+                reference_data_urls=[self.image_to_data_url(path) for path in self.reference_files],
+            )
+        except VeniceAPIError as exc:
+            stage = "queue" if exc.url == VIDEO_QUEUE_URL else "retrieval"
+            self.failed.emit(f"Scene {segment.number} failed during {stage}.\n\n{exc}")
+            return
+        self.validate_media_file(self.output_file, f"scene {segment.number}")
+        publish_new_file(self.output_file, destination)
+        self.output_file.unlink()
+        if source and index:
+            source.unlink(missing_ok=True)
+        self.finished.emit(str(destination))
+
     @property
     def is_image_to_video(self):
         """Return True when using image-to-video generation."""
@@ -1131,12 +1234,12 @@ class VeniceVideoWorker(QObject):
             payload["image_url"] = self.image_to_data_url(self.source_file)
         return payload
 
-    def estimate_generation_cost(self):
+    def estimate_generation_cost(self, durations=None):
         """Log a Venice video quote total when the quote API is available."""
         total = 0.0
 
         try:
-            for duration_seconds in self.segment_durations:
+            for duration_seconds in durations or self.segment_durations:
                 data = self.post_json(
                     VIDEO_QUOTE_URL,
                     self.quote_payload(duration_seconds),
@@ -2001,6 +2104,8 @@ Original video concept:
 
     def video_prompt_for_segment(self, segment):
         """Build the Venice prompt with explicit continuity guidance."""
+        if self.manual_plan:
+            return segment.description
         lines = []
 
         if self.is_image_to_video and self.source_file:
@@ -3279,6 +3384,27 @@ class VideoWindow(QMainWindow):
         self.model_settings_button.clicked.connect(self.edit_model_settings)
 
         self.prompt_input = PromptEdit()
+        self.scene_prompts = []
+        self.manual_scenes = QCheckBox("Manual scenes")
+        self.manual_scenes.setToolTip("Write and render one scene at a time without AI prompt generation.")
+        self.manual_scenes.toggled.connect(self.update_prompt_mode)
+        self.continue_from_previous = QCheckBox("Use previous frame")
+        self.continue_from_previous.setToolTip(
+            "Start scene 1 from references alone. For each later scene, send the preceding clip's last frame "
+            "as the starting image alongside the same references."
+        )
+        self.source_file_edit.textChanged.connect(self.update_continuation_control)
+        self.scene_combo = QComboBox()
+        self.scene_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.scene_combo.currentIndexChanged.connect(self.show_scene_prompt)
+        self.scene_input = PromptEdit()
+        self.scene_input.setPlaceholderText("Enter the exact prompt for this scene…")
+        self.scene_input.setToolTip("The scene text is sent as written. Selected reference images are sent separately.")
+        self.scene_input.textChanged.connect(self.store_scene_prompt)
+        self.load_scene_plan_button = QPushButton("Load Scene Plan…")
+        self.load_scene_plan_button.clicked.connect(self.load_scene_plan)
+        self.assemble_button = QPushButton("Assemble Video")
+        self.assemble_button.clicked.connect(self.assemble_video)
 
         self.load_prompt_button = QPushButton(
             "Load Prompt"
@@ -3336,6 +3462,7 @@ class VideoWindow(QMainWindow):
         source_row.addWidget(
             self.source_file_button
         )
+        source_row.addWidget(self.continue_from_previous)
 
         reference_row = QHBoxLayout()
         reference_row.addWidget(
@@ -3412,11 +3539,15 @@ class VideoWindow(QMainWindow):
 
         button_row = QHBoxLayout()
         button_row.addStretch(1)
+        button_row.addWidget(self.assemble_button)
         button_row.addWidget(
             self.generate_button
         )
 
         prompt_button_row = QHBoxLayout()
+        prompt_button_row.addWidget(self.manual_scenes)
+        prompt_button_row.addWidget(self.scene_combo)
+        prompt_button_row.addWidget(self.load_scene_plan_button)
         prompt_button_row.addStretch(1)
         prompt_button_row.addWidget(
             self.load_prompt_button
@@ -3427,9 +3558,8 @@ class VideoWindow(QMainWindow):
 
         layout = QVBoxLayout()
         layout.addLayout(form)
-        layout.addWidget(
-            QLabel("Video prompt")
-        )
+        self.prompt_label = QLabel("Video prompt")
+        layout.addWidget(self.prompt_label)
         layout.addLayout(
             prompt_button_row
         )
@@ -3437,6 +3567,8 @@ class VideoWindow(QMainWindow):
             self.prompt_input,
             2,
         )
+        layout.addWidget(self.scene_input, 2)
+        self.update_prompt_mode()
         layout.addWidget(
             QLabel("Status log")
         )
@@ -3535,6 +3667,11 @@ class VideoWindow(QMainWindow):
             reference_images=list(self.reference_files),
             character_names=list(self.character_names),
             prompt=self.prompt_input.toPlainText(),
+            manual_scenes=self.manual_scenes.isChecked(),
+            scene_prompts=list(self.scene_prompts),
+            scene_index=max(0, self.scene_combo.currentIndex()),
+            scene_cache_id=self.project.scene_cache_id if self.project else "",
+            continue_from_previous=self.can_continue_from_previous() and self.continue_from_previous.isChecked(),
             model_settings=self.current_model_settings(),
             clip_seconds=self.clip_length_combo.currentData(),
             multiplier=self.multiplier_spin.value(),
@@ -3571,6 +3708,7 @@ class VideoWindow(QMainWindow):
         name = path.name.removesuffix(PROJECT_SUFFIX) if path.name.endswith(PROJECT_SUFFIX) else path.stem
         directory = self.output_dir_edit.text().strip() or str(path.parent)
         project = self.project_snapshot(name, directory, [])
+        project.scene_cache_id = uuid4().hex if project.manual_scenes else ""
         if self.project_path is not None and self.project_path.parent != path.parent:
             project.character_names = [key for key in self.character_names if not key.startswith("project:")]
         return self.activate_project(path, project)
@@ -3635,10 +3773,16 @@ class VideoWindow(QMainWindow):
         self.source_file_edit.setText(project.starting_image)
         self.reference_files = list(project.reference_images)
         self.prompt_input.setPlainText(project.prompt)
+        self.scene_prompts = list(project.scene_prompts)
+        self.continue_from_previous.setChecked(project.continue_from_previous)
+        with QSignalBlocker(self.manual_scenes):
+            self.manual_scenes.setChecked(project.manual_scenes)
         self.retain_intermediate_checkbox.setChecked(project.retain_intermediate_files)
         self.output_seconds_spin.setValue(project.automatic_seconds)
         self.populate_models(project.model)
         self.multiplier_spin.setValue(project.multiplier)
+        self.update_prompt_mode()
+        self.scene_combo.setCurrentIndex(min(project.scene_index, self.scene_combo.count() - 1))
         if project.mode not in self.catalog and has_venice_credentials(self.api_key):
             self.load_video_models()
 
@@ -3651,6 +3795,8 @@ class VideoWindow(QMainWindow):
             QMessageBox.warning(self, "Missing directory", "Choose an output directory.")
             return False
         project = self.project_snapshot(self.project_name_edit.text().strip(), directory, self.project.renders)
+        if project.manual_scenes and not project.scene_cache_id:
+            project.scene_cache_id = uuid4().hex
         try:
             project.save(self.project_path)
         except (OSError, ValueError) as exc:
@@ -3895,7 +4041,8 @@ class VideoWindow(QMainWindow):
             )
             return
 
-        self.prompt_input.setPlainText(text)
+        editor = self.scene_input if self.manual_scenes.isChecked() else self.prompt_input
+        editor.setPlainText(text)
         self.save_prompt_directory(path.parent)
         self.status_label.setText(
             f"Loaded prompt: {path.name}"
@@ -3903,7 +4050,8 @@ class VideoWindow(QMainWindow):
 
     def save_prompt_text(self):
         """Save the current prompt text to a plain-text file."""
-        prompt = self.prompt_input.toPlainText()
+        editor = self.scene_input if self.manual_scenes.isChecked() else self.prompt_input
+        prompt = editor.toPlainText()
 
         filename, _ = QFileDialog.getSaveFileName(
             self,
@@ -4170,11 +4318,149 @@ class VideoWindow(QMainWindow):
             durations = self.planned_durations()
         except ValueError:
             self.duration_label.setText("Unsupported total")
+            self.update_scenes([])
             return
         count = len(durations)
         self.duration_label.setText(f"{sum(durations)} s total · {count} clip{'s' if count != 1 else ''}")
         self.progress_bar.setRange(0, count)
         self.progress_bar.setValue(0)
+        self.update_scenes(durations)
+
+    def update_prompt_mode(self):
+        """Switch between the video concept and independently authored scenes."""
+        manual = self.manual_scenes.isChecked()
+        self.prompt_input.setVisible(not manual)
+        self.scene_input.setVisible(manual)
+        self.scene_combo.setVisible(manual)
+        self.load_scene_plan_button.setVisible(manual)
+        self.assemble_button.setVisible(manual)
+        self.retain_intermediate_checkbox.setVisible(not manual)
+        self.update_continuation_control()
+        self.prompt_label.setText("Scene prompt" if manual else "Video prompt")
+        self.generate_button.setText("Render Scene" if manual else "Generate")
+        if manual:
+            self.update_duration()
+        self.update_generate_button()
+
+    def update_scenes(self, durations):
+        """Display the elapsed time range for every scene, preserving existing drafts."""
+        if not self.manual_scenes.isChecked():
+            return
+        self.scene_prompts.extend([""] * (len(durations) - len(self.scene_prompts)))
+        index = max(0, self.scene_combo.currentIndex())
+        with QSignalBlocker(self.scene_combo):
+            self.scene_combo.clear()
+            start = 0
+            for number, duration in enumerate(durations, 1):
+                end = start + duration
+                self.scene_combo.addItem(f"Scene {number} · {start}–{end} s")
+                start = end
+            self.scene_combo.setCurrentIndex(min(index, len(durations) - 1))
+        self.show_scene_prompt()
+
+    def show_scene_prompt(self):
+        """Load the selected scene without changing its saved text."""
+        index = self.scene_combo.currentIndex()
+        with QSignalBlocker(self.scene_input):
+            self.scene_input.setPlainText(self.scene_prompts[index] if index >= 0 else "")
+        self.scene_input.setEnabled(index >= 0 and not self.generating)
+        self.update_generate_button()
+
+    def store_scene_prompt(self):
+        """Retain the current prompt when switching scenes or saving the project."""
+        index = self.scene_combo.currentIndex()
+        if index >= 0:
+            self.scene_prompts[index] = self.scene_input.toPlainText()
+        self.update_generate_button()
+
+    def load_scene_plan(self):
+        """Read a previously generated plan for review without contacting Venice."""
+        filename, _ = QFileDialog.getOpenFileName(
+            self, "Load Scene Plan", self.output_dir_edit.text(), "Segment plans (*-segments.json)"
+        )
+        if not filename:
+            return
+        try:
+            data = json.loads(Path(filename).read_text(encoding="utf-8"))
+            durations = self.planned_durations()
+            option = self.selected_video_option()
+            mode = self.selected_generation_mode()
+            if not isinstance(data, list) or len(data) != len(durations) or any(
+                not isinstance(item, dict) or item.get("model") != option.model_id
+                or item.get("mode") != mode or item.get("duration") != f"{duration}s"
+                for item, duration in zip(data, durations)
+            ):
+                raise ValueError("Select a plan matching the current model, mode and clip lengths.")
+            references = list(self.reference_files) if mode == IMAGE_TO_VIDEO_MODE else []
+            character_prompt, images = self.character_inputs(option, len(references))
+            worker = VeniceVideoWorker(
+                api_key="", prompt="", source_file=self.source_file_edit.text().strip(),
+                output_file=filename, video_model=option.model_id, generation_mode=mode,
+                total_seconds=sum(durations), segment_durations=durations, video_resolution=None,
+                video_aspect_ratio=None, reference_files=references + images,
+                retain_intermediate_files=False, character_prompt=character_prompt,
+            )
+            try:
+                prompts = [worker.video_prompt_for_segment(segment) for segment in worker.parse_segments(json.dumps(data))]
+            finally:
+                worker.session.close()
+        except (OSError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(self, "Load Scene Plan", str(exc))
+            return
+        if any(self.scene_prompts) and QMessageBox.question(
+                self, "Load Scene Plan", "Replace the current manual scene prompts with this plan?"
+        ) != QMessageBox.Yes:
+            return
+        self.scene_prompts = prompts
+        self.show_scene_prompt()
+        self.status_label.setText("Loaded scene prompts for review. No video requests were sent.")
+        path = Path(filename)
+        if not path.name.endswith("-segments.json"):
+            return
+        stem = path.name.removesuffix("-segments.json")
+        saved = [(i, path.with_name(f"{stem}-segment-{i + 1:02d}.mp4")) for i in range(len(durations))]
+        saved = [(i, clip) for i, clip in saved if clip.is_file()]
+        if saved and QMessageBox.question(
+                self, "Reuse completed clips",
+                f"Use the {len(saved)} existing clip(s) from this plan with the current project settings?"
+        ) == QMessageBox.Yes:
+            self._reuse_scene_clips(saved, durations, references + images)
+
+    def _reuse_scene_clips(self, saved, durations, references):
+        if not self.save_project():
+            return
+        try:
+            targets = self.project.manual_clip_paths(durations, references)
+            for index, clip in saved:
+                if not scene_duration_matches(probe_video_duration(clip), durations[index]):
+                    raise ValueError(f"Scene {index + 1} does not match the planned duration.")
+                if self.project.uses_continuation and index and not targets[index - 1].is_file():
+                    raise ValueError(f"Scene {index + 1} needs the previous clip.")
+                target = targets[index]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if not target.exists():
+                    publish_new_file(clip, target)
+                self.append_log(f"Reused scene {index + 1} from {clip.name}.")
+            next_index = next((i for i, clip in enumerate(targets) if not clip.is_file()), len(targets) - 1)
+            self.scene_combo.setCurrentIndex(next_index)
+            self.save_project()
+        except (OSError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(self, "Reuse completed clips", str(exc))
+
+    def can_continue_from_previous(self):
+        """Check whether the project can opt into chaining after a reference-only first scene."""
+        return (
+            self.manual_scenes.isChecked()
+            and self.selected_generation_mode() == IMAGE_TO_VIDEO_MODE
+            and self.selected_video_option().allows_reference_start
+            and not self.source_file_edit.text().strip()
+        )
+
+    def update_continuation_control(self):
+        """Offer frame chaining for manual reference renders without an initial image."""
+        available = self.can_continue_from_previous()
+        self.continue_from_previous.setVisible(available)
+        self.continue_from_previous.setEnabled(available and not self.generating)
 
     def update_source_controls(self):
         """Enable source-image controls only when the mode needs them."""
@@ -4200,6 +4486,7 @@ class VideoWindow(QMainWindow):
             )
 
         option = self.selected_video_option()
+        self.update_continuation_control()
         reference_enabled = (
             is_image_mode
             and option.max_reference_images > 0
@@ -4413,16 +4700,18 @@ class VideoWindow(QMainWindow):
             self.model_settings[key] = dialog.values
             self.update_aspect_ratio()
 
-    def generate(self):
+    def assemble_video(self):
+        """Join all matching manual clips locally without a new Venice request."""
+        self.generate(assemble=True)
+
+    def generate(self, *, assemble=False):
         """Validate input and start generation."""
         if self.thread is not None or self.model_thread is not None or self.video_model_combo.currentIndex() < 0:
             return
 
-        prompt = (
-            self.prompt_input
-            .toPlainText()
-            .strip()
-        )
+        manual = self.manual_scenes.isChecked()
+        editor = self.scene_input if manual else self.prompt_input
+        prompt = editor.toPlainText().strip()
 
         generation_mode = self.selected_generation_mode()
         video_option = self.selected_video_option()
@@ -4477,6 +4766,13 @@ class VideoWindow(QMainWindow):
             )
             return
 
+        if source_file and video_option.max_reference_images and not video_option.allows_reference_start:
+            QMessageBox.warning(
+                self, "Starting image unavailable",
+                "Grok reference-to-video accepts reference images only. Clear Starting image.",
+            )
+            return
+
         if reference_files:
             if generation_mode != IMAGE_TO_VIDEO_MODE:
                 QMessageBox.warning(
@@ -4528,7 +4824,7 @@ class VideoWindow(QMainWindow):
                 )
                 return
 
-        if not prompt:
+        if not prompt and not assemble:
             QMessageBox.warning(
                 self,
                 "Missing prompt",
@@ -4600,10 +4896,28 @@ class VideoWindow(QMainWindow):
                 )
                 return
 
-        if not self.save_project() or not self.ensure_api_key():
+        if not self.save_project():
             return
+        manual_plan = None
         try:
             index, output_path = self.project.next_output()
+            if manual:
+                prompts = [text.strip() for text in self.scene_prompts[:len(segment_durations)]]
+                clips = self.project.manual_clip_paths(segment_durations, reference_files)
+                scene_index = None if assemble else self.scene_combo.currentIndex()
+                manual_plan = ManualScenePlan(prompts, clips, scene_index, self.project.continue_from_previous)
+                if assemble:
+                    missing = [str(i + 1) for i, clip in enumerate(clips) if not clip.is_file()]
+                    if missing:
+                        raise ValueError("Render the missing scenes first: " + ", ".join(missing))
+                    prompt = "\n\n".join(prompts)
+                elif self.project.uses_continuation and scene_index > 0 and not clips[scene_index - 1].is_file():
+                    raise ValueError("Render the previous scene first to supply its final frame.")
+                elif clips[scene_index].is_file():
+                    self.status_label.setText(f"Scene {scene_index + 1} is already rendered for this prompt.")
+                    return
+            if not assemble and not self.ensure_api_key():
+                return
             output_path.parent.mkdir(parents=True, exist_ok=True)
             # Isolate the worker's temporary files even if another project uses the same name.
             parts = Path(tempfile.mkdtemp(prefix=f"{output_path.stem}-parts-", dir=output_path.parent))
@@ -4616,7 +4930,9 @@ class VideoWindow(QMainWindow):
         }
         if self.character_names:
             self.pending_render["character_names"] = list(self.character_names)
-        if retain_intermediate_files:
+        if manual_plan:
+            self.pending_render["scene_files"] = [str(path) for path in manual_plan.clips]
+        elif retain_intermediate_files:
             self.pending_render["parts_directory"] = str(parts)
 
         self.log_display.clear()
@@ -4627,9 +4943,10 @@ class VideoWindow(QMainWindow):
         self.progress_bar.setValue(0)
         self.set_generating(True)
 
-        self.append_log(
-            f"Text model: {SEGMENT_MODEL}"
-        )
+        if manual_plan:
+            self.append_log("Assembling saved clips locally." if assemble else f"Rendering scene {scene_index + 1}.")
+        else:
+            self.append_log(f"Text model: {SEGMENT_MODEL}")
         self.append_log(
             f"Video model: {video_model}"
         )
@@ -4666,7 +4983,7 @@ class VideoWindow(QMainWindow):
                 + VeniceVideoWorker.describe_payload(settings)
             )
         if generation_mode == IMAGE_TO_VIDEO_MODE:
-            if source_file:
+            if source_file or (manual_plan and manual_plan.continue_from_previous):
                 self.append_log(
                     "Continuity: each segment uses the preceding final frame"
                 )
@@ -4688,14 +5005,17 @@ class VideoWindow(QMainWindow):
             self.append_log(
                 "Continuity: each segment prompt continues the previous one"
             )
-        self.append_log(
-            "Intermediate files: "
-            + (
-                "retained"
-                if retain_intermediate_files
-                else "removed after final MP4 is saved"
+        if manual_plan:
+            self.append_log("Manual scene clips are retained for local assembly.")
+        else:
+            self.append_log(
+                "Intermediate files: "
+                + (
+                    "retained"
+                    if retain_intermediate_files
+                    else "removed after final MP4 is saved"
+                )
             )
-        )
         self.append_log(
             "Starting generation..."
         )
@@ -4717,6 +5037,7 @@ class VideoWindow(QMainWindow):
             retain_intermediate_files=retain_intermediate_files,
             model_settings=settings,
             character_prompt=character_prompt,
+            manual_plan=manual_plan,
         )
 
         self.worker.moveToThread(
@@ -4830,6 +5151,23 @@ class VideoWindow(QMainWindow):
 
     def generation_finished(self, final_path):
         """Publish the validated MP4 without overwriting a competing render."""
+        if self.worker.manual_plan and self.worker.manual_plan.scene_index is not None:
+            index = self.worker.manual_plan.scene_index
+            self.pending_render = None
+            try:
+                self.worker.destination_dir.rmdir()
+            except OSError as exc:
+                self.append_log(f"Could not remove temporary files: {exc}")
+            self.set_generating(False)
+            self.append_log(f"Saved scene {index + 1}: {final_path}")
+            if index + 1 < self.scene_combo.count():
+                self.scene_combo.setCurrentIndex(index + 1)
+                message = f"Scene {index + 1} saved. Review the next prompt before rendering."
+            else:
+                message = f"Scene {index + 1} saved. Select Assemble Video when all scenes are ready."
+            self.save_project()
+            self.status_label.setText(message)
+            return
         staged = Path(final_path)
         render = self.pending_render
         output = Path(render["output"])
@@ -4893,9 +5231,10 @@ class VideoWindow(QMainWindow):
 
     def update_generate_button(self):
         """Require a visible model choice before allowing a render."""
-        self.generate_button.setEnabled(
-            not self.generating and self.model_thread is None and self.video_model_combo.currentIndex() >= 0
-        )
+        ready = not self.generating and self.model_thread is None and self.video_model_combo.currentIndex() >= 0
+        manual = self.manual_scenes.isChecked()
+        self.generate_button.setEnabled(ready and (not manual or bool(self.scene_input.toPlainText().strip())))
+        self.assemble_button.setEnabled(ready and manual and self.scene_combo.count() > 0)
 
     def set_generating(self, generating):
         """Enable or disable controls."""
@@ -4905,6 +5244,10 @@ class VideoWindow(QMainWindow):
 
         self.update_generate_button()
         self.uncensored_only.setDisabled(generating)
+        self.manual_scenes.setDisabled(generating)
+        self.scene_combo.setDisabled(generating)
+        self.scene_input.setEnabled(not generating and self.scene_combo.currentIndex() >= 0)
+        self.load_scene_plan_button.setDisabled(generating)
 
         for action in self.project_actions:
             action.setDisabled(generating)

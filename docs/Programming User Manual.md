@@ -806,7 +806,7 @@ The video catalog uses `model_spec.uncensored` when it is a boolean. When the fl
 
 The **preferred** label comes from the local model list. In particular,
 the fallback `seedance-2-0-enhanced-reference-to-video` has `uncensored=False`.
-The worker submits a separate prompt for each clip. With a starting image,
+In automatic mode the worker submits a separate prompt for each clip. With a starting image,
 it calls `extract_final_frame(..., exact=True)` for each continuation. Without
 one, the worker reuses the reference images and omits `image_url`.
 Failed queue and retrieval requests report the segment number and stage.
@@ -831,12 +831,33 @@ The [Video Generator](../venice-ai-video.py) uses version 1 `*.venice-render.jso
 | `VideoWindow.aspect_ratio_changed()` | Stores the selected ratio in the active model's settings for project saves and rendering. |
 
 The main **Aspect ratio** selector and **Model Settings…** edit the same
+| `VideoModelOption.allows_reference_start` | Enables the combined input controls for flat reference models except Grok. The provider determines whether it accepts both inputs. |
+| `VideoWindow.can_continue_from_previous()` | Checks for manual image-to-video mode, a model offering combined inputs and an empty starting image. |
+| `VideoWindow.update_continuation_control()` | Updates visibility and availability of **Use previous frame**. |
+| `RenderProject.uses_continuation` | Checks for image-to-video mode with a starting image or an enabled `continue_from_previous` flag. |
+| `RenderProject.manual_clip_paths(durations, reference_files)` | Returns clip paths under the project's scene folder. Each filename reflects the prompt, model, settings, source media and duration. With frame continuity, later clips also depend on the preceding scene. |
+| `VideoWindow.load_scene_plan()` | Reads a matching segment JSON file, reconstructs prompts with the current inputs and offers to reuse adjacent completed clips. This action makes no API calls. |
+| `VideoWindow.assemble_video()` | Assembles the current manual clips locally and publishes the next numbered render. |
 value. `VeniceVideoWorker.clip_payload()` sends the selected ratio to both
 the quote and queue endpoints. Seedance reference-to-video edits using
 `auto` or `adaptive` need reference video URLs and their combined duration for
 the quote. Older projects with a null ratio use the current model default.
 
-The **Project name** field sets `name` and the output pattern `<name>-<index>.mp4`. A rename preserves the recorded indexes. The project’s `character_names` holds selection keys and defaults to an empty list for older projects. The optional `character_prompt` argument to `VeniceVideoWorker` supplies continuity text for the segmentation request and each clip. The generator saves the form before starting the worker. The worker stages clips in a unique directory and records the individual queue prompts in `segment_prompts`. On success the window publishes the final MP4 and appends a record to `renders` with `index`, `output`, `prompt`, `mode`, `model` (ID), `segment_durations` and `segment_prompts`. A selected cast adds `character_names`. Retained intermediate files add a `parts_directory` path.
+The **Project name** field sets `name` and the output pattern `<name>-<index>.mp4`. A rename preserves the recorded indexes. The project’s `character_names` holds selection keys and defaults to an empty list for older projects. The optional `character_prompt` argument to `VeniceVideoWorker` supplies continuity text for automated segmentation and each automatic clip. The generator saves the form before starting the worker. The worker stages clips in a unique directory and records the individual queue prompts in `segment_prompts`. On success the window publishes the final MP4 and appends a record to `renders` with `index`, `output`, `prompt`, `mode`, `model` (ID), `segment_durations` and `segment_prompts`. A selected cast adds `character_names`. Retained automatic intermediate files add a `parts_directory` path.
+
+Version 1 projects also accept `manual_scenes`, `scene_prompts`, the zero-based
+`scene_index`, `scene_cache_id` and `continue_from_previous` (default `False`). Older projects default to automatic
+segmentation. `VeniceVideoWorker` accepts an optional
+`manual_plan=ManualScenePlan(prompts, clips, scene_index, continue_from_previous=False)`. With a scene index,
+it quotes and renders that scene using the supplied prompt directly. With
+`scene_index=None`, it assembles the listed clip paths locally. Manual render
+history includes `scene_files` alongside the prompts.
+
+With an explicit starting image or `continue_from_previous=True`, the worker
+extracts the preceding clip's final frame for every manual scene after the
+first. It sends that frame as `image_url` alongside the ordered reference images.
+With an empty starting image, toggling the flag preserves the first clip's
+cache key and changes the keys for dependent scenes.
 
 ### Video Project Builder helpers
 
