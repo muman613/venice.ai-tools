@@ -6,8 +6,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QIODevice, QSaveFile
 
+from modules import document_queue
 from modules.document_queue import (
-    SOURCE_SUFFIXES, add_documents, create_project, read_path, scan_directory, stored_path,
+    SOURCE_SUFFIXES, add_documents, create_project, read_directories, read_path, scan_directory, stored_path,
 )
 
 
@@ -34,6 +35,7 @@ class TtsProject:
 
     output_dir: Path | None = None
     jobs: list[SpeechJob] = field(default_factory=list)
+    directories: list[Path] = field(default_factory=list)
 
     @classmethod
     def create(cls, parent, name):
@@ -47,6 +49,14 @@ class TtsProject:
 
         return add_documents(self, files, ".mp3", make_job)
 
+    def add_directory(self, directory, *, model, voice, response_format, review_html):
+        """Remember a recursive scan root and assign the supplied settings to new documents."""
+        def add_files(files):
+            return self.add_files(files, model=model, voice=voice,
+                                  response_format=response_format, review_html=review_html)
+
+        return document_queue.add_directory(self, directory, add_files)
+
     def save(self, filename):
         """Atomically replace the versioned JSON manifest without embedding source text."""
         path = Path(filename).absolute()
@@ -55,6 +65,7 @@ class TtsProject:
             "project_type": "venice-tts",
             "version": 1,
             "output_dir": stored_path(self.output_dir, root) if self.output_dir else None,
+            "directories": [stored_path(folder, root) for folder in self.directories],
             "files": [
                 {
                     "source": stored_path(job.source, root),
@@ -84,7 +95,8 @@ class TtsProject:
                 or not isinstance(data.get("files"), list)):
             raise ValueError("Choose a version 1 Text to Speech project JSON file.")
         directory = data.get("output_dir")
-        project = cls(read_path(directory, path.parent) if directory is not None else None)
+        project = cls(read_path(directory, path.parent) if directory is not None else None,
+                      directories=read_directories(data, path.parent))
         sources = set()
         outputs = set()
         for index, row in enumerate(data["files"], 1):

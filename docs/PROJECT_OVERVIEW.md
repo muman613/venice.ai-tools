@@ -211,7 +211,9 @@ and HTML documents. Pick a dictionary from the same library used by Image to
 Text and Image Browser. The project keeps its own selection and queue. Each
 document produces a standalone HTML report with highlighted terms and an
 optional frequency table. The conversion runs locally and saves progress
-after each document. [Text Colorizer manual](venice-ai-colorizer-user-manual.md)
+after each document. **Convert Queue** checks saved folders for new documents.
+**Regenerate All** also rebuilds completed HTML reports.
+[Text Colorizer manual](venice-ai-colorizer-user-manual.md)
 
 ### Build and refine a visual library
 
@@ -341,11 +343,18 @@ dedicated, fixed one-minute image-to-video workflow using four Wan 2.7 clips.
 
 The **Text-to-Speech** application turns plain text, Markdown and HTML documents
 into spoken audio. Add individual files or scan a directory tree, then assign
-a Venice model and one of its voices to each document. A project saves the
+a Venice model and one of its voices to each document. Use **Apply Model to All**
+to keep compatible voices or **Apply Model and Voice to All** for one narrator
+across the queue. A project saves the
 ordered queue, source paths, narration settings and MP3 destinations in JSON.
 Open the project folder and select its JSON file to resume work.
 
-**Convert Queue** starts narration. The app splits long documents into manageable
+**Convert Queue** checks saved folders for new files and narrates pending documents.
+**Regenerate All** also narrates completed documents with their saved settings.
+**Stop Queue** interrupts narration between requests and leaves unfinished
+documents queued. **Clear Output and Regenerate** deletes the queue's MP3s
+after confirmation and starts a fresh run.
+The app splits long documents into manageable
 requests and combines the results into one MP3 per document. FFmpeg converts
 WAV responses locally. Select a completed row to listen to its recording.
 [Text to Speech workflow](../README.md#text-to-speech)

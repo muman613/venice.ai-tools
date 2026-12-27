@@ -76,7 +76,7 @@ short descriptions and links to each user manual.
 | Suno Library CLI | `suno-library` | Search your songs, export metadata and lyrics, check download credits, download MP3/WAV files, and play saved tracks. |
 | Audio Post-Processing | `venice-ai-audio-post-processing` | Import and position multiple recordings, isolate stems per recording, edit stereo waveforms, remix tracks and export audio. |
 | Classic Video Generator | `venice-ai-video-classic` | Build a fixed one-minute video from four Wan 2.7 image-to-video clips. |
-| Text to Speech | `venice-ai-tts` | Save narration projects with a model and voice per text, Markdown or HTML document. |
+| Text to Speech | `venice-ai-tts` | Save narration projects and set the model and voice per document or across the queue. |
 | Model Listing Helper | `list-models` | Print model metadata matching Wan 2.7 from the Venice models endpoint. |
 | API Keyring | `venice-ai-keyring` | Store and manage a shared, password-protected Venice API key on Linux, Windows and macOS. See the [Keyring user manual](docs/venice-ai-keyring-user-manual.md). |
 
@@ -778,6 +778,10 @@ Select a **Dictionary** and click **Convert Queue**. Each report goes into the
 project's `output/` folder. The app saves progress automatically so you can
 resume with **File → Open Project…**.
 
+**Convert Queue** rescans saved folders and processes new, queued and failed
+documents. **Regenerate All** also rebuilds completed HTML reports using the
+current dictionary and word frequency setting. The app skips its output folder.
+
 See the [Text Colorizer user manual](docs/venice-ai-colorizer-user-manual.md)
 for dictionary management, report options and retries.
 
@@ -796,8 +800,17 @@ venice-ai-tts
 1. Choose **File → New Project…**, select the folder that holds your projects and enter a name. The app creates a named folder containing `project.venice-tts-project.json` and an `audio/` directory.
 2. Use **Add Files** to select individual documents or **Add Directory** to scan a folder and its subfolders. Both accept `.txt`, `.md`, `.html` and `.htm`. Each file appears once. You can add more files or directories before converting.
 3. Select a row and choose its **Model** and **Voice**. New files start with the displayed settings. Selecting another row restores its own choices. For HTML, enable **Review extracted HTML text** to edit the extracted text before narration.
+   - **Apply Model to All** sets the displayed model for every document. Each document keeps its voice if the model supports it. Otherwise, it uses the displayed voice.
+   - **Apply Model and Voice to All** gives every document the displayed model and voice. Both actions queue changed documents for conversion and preserve each document’s HTML review setting.
 4. Check **Output MP3** for the selected file. If two files share a name, the app assigns distinct filenames such as `chapter.mp3` and `chapter-2.mp3`. **Choose Output Directory** queues every document for the new destination and leaves existing recordings in place.
-5. Select **Convert Queue** to start. Unlock the shared keyring if prompted. The app converts queued files in order and retries failed files. It skips completed files unless you change their narration settings. Select a completed row to use **Play**, **Pause** or **Stop**.
+5. Select **Convert Queue** to start. Unlock the shared keyring if prompted. The app rescans folders added through **Add Directory**, converts new and queued files, and retries failed files. Select a completed row to use **Play**, **Pause** or **Stop**.
+6. Select **Regenerate All** and confirm to narrate every document again, including completed ones. Each document keeps its model, voice, HTML review setting and MP3 filename. New files use the settings displayed when you start. Venice may charge for each new request.
+
+**Stop Queue** stops conversion after the current request returns. If an HTML review editor is open, close it to finish stopping. The app discards unfinished audio and queues the interrupted document. Use **Convert Queue** to resume from the start of that document. **Stop** beside **Pause** controls playback.
+
+To start with an empty set of recordings, wait for the queue to stop and click **Clear Output and Regenerate** beside **Output directory**. Confirm to permanently delete the queue's assigned MP3s, including recordings from earlier attempts, before sending new requests. Other files in the directory stay in place. If conversion fails, the deleted MP3 is gone. If a deletion fails, conversion stops and the documents stay queued.
+
+Both apps save the folders you scan, including empty folders. For older projects, use **Add Directory** (Text to Speech) or **Add Directory…** (Text Colorizer) once per folder to enable rescanning. A file removed from the queue can return on the next scan if it remains in a saved folder.
 
 Projects save automatically as you edit the queue and as conversions finish. **File → Save Project** also saves a standalone queue. **Save Project As…** writes another JSON file pointing to the same sources and recordings. **Remove** deletes the selected queue entry and leaves its files on disk.
 
@@ -805,7 +818,7 @@ To resume, select **File → Open Project…**. The picker starts in the remembe
 
 The app fetches Venice's speech catalog on startup. Use **Refresh Models** to update it. The voice picker lists the selected model's voices and accepts custom IDs for models that support them. **Uncensored** shows the reported status or **Unknown** when Venice supplies no answer. If discovery fails, **Retry Models** keeps the last list available. The initial list includes Kokoro and ElevenLabs Turbo v2.5.
 
-The app extracts readable text from UTF-8 Markdown and HTML, splits long documents into chunks and joins the results into one MP3 per document. It prefers native MP3 and uses FFmpeg to convert WAV responses locally. A failed conversion leaves the previous MP3 intact.
+The app extracts readable text from UTF-8 Markdown and HTML, splits long documents into chunks and joins the results into one MP3 per document. It prefers native MP3 and uses FFmpeg to convert WAV responses locally. **Convert Queue** and **Regenerate All** preserve the previous MP3 if a conversion fails.
 
 For a Debian package installation, diagnostics are written to
 `~/.local/state/venice-ai-tools/venice-ai-tts.log` (under `$XDG_STATE_HOME` when

@@ -602,14 +602,21 @@ text_file_to_mp3(
 | API | Behavior |
 | --- | --- |
 | `scan_directory(directory)` | Return supported files in sorted path order, including subfolders. Skip symbolic links. |
-| `TtsProject(output_dir=None, jobs=[])` | Hold a destination directory and ordered `SpeechJob` entries. Each instance gets its own empty list by default. |
+| `TtsProject(output_dir=None, jobs=[], directories=[])` | Hold a destination directory, ordered `SpeechJob` entries and recursive scan roots. Each instance gets independent lists. |
 | `TtsProject.create(parent, name)` | Create the named directory, `audio/` and `project.venice-tts-project.json`. Return the project and manifest path. |
 | `project.add_files(files, *, model, voice, response_format, review_html)` | Add distinct supported files with the given settings and reserve unique MP3 names. Return the number added. |
+| `project.add_directory(directory, *, model, voice, response_format, review_html)` | Save the scan root and import its documents recursively with the supplied settings. Return the number added. |
 | `project.save(filename)` | Atomically write the project JSON. |
 | `TtsProject.load(filename)` | Validate the JSON and return a project. Retain missing sources. Restore interrupted jobs and completed jobs with missing output as queued. |
 | `SpeechJob(source, output, model, voice, response_format, review_html, status="queued", error="")` | Store the source and output as `Path` objects with per-file settings and state. |
 
-The window saves queue changes automatically for open projects. `TtsWorker(queue_index, job)` stages each conversion in a temporary folder under the output directory and publishes the MP3 after success. A keyring failure raises `CredentialError` during conversion. The worker reports the failure for that job and the queue retains it for retry. Loading a project never starts the worker.
+`TextToSpeechWindow.start_conversion(*, regenerate=False, clear_output=False)` scans the saved directories and applies the displayed settings to new documents. It processes queued and failed jobs. With `regenerate=True`, the window asks for confirmation and also queues completed jobs with their existing settings. With `clear_output=True`, it confirms regeneration and deletion together, saves the pending queue for an open project and deletes the assigned MP3s before starting the worker. A deletion error stops the run with the jobs queued.
+
+`TextToSpeechWindow.stop_queue()` signals the active worker and prevents the next job from starting. `conversion_cancelled(queue_index)` restores the interrupted job to `queued`. The next run starts that document from its first chunk.
+
+`TextToSpeechWindow.apply_to_queue(*, use_one_voice)` applies the displayed model to every job. With `use_one_voice=True`, all jobs use the displayed voice. With `False`, each job keeps its supported voice or falls back to the displayed one. The window updates the response format, clears errors and sets the status to `queued` for changed jobs. It saves the open project once per bulk edit.
+
+The window saves queue changes automatically for open projects. `TtsWorker(queue_index, job, *, stop_requested=None)` stages each conversion in a temporary folder under the output directory and publishes the MP3 after success. The optional `threading.Event` signals cancellation. The worker checks it before speech requests and publication, discards staged audio on cancellation and emits `cancelled(queue_index)`. A blocking request or external editor must return before the worker can stop. A keyring failure raises `CredentialError` during conversion. The worker reports the failure for that job and the queue retains it for retry. Loading a project never starts the worker.
 
 ## 7. HTML text extraction
 
@@ -2661,9 +2668,9 @@ paths are absolute.
 
 | API | Behavior |
 | --- | --- |
-| `ColorizerProject(output_dir, dictionary_uuid=SAMPLE_UUID, include_frequencies=True, jobs=[])` | Hold the project options and an independent list of jobs. |
+| `ColorizerProject(output_dir, dictionary_uuid=SAMPLE_UUID, include_frequencies=True, jobs=[], directories=[])` | Hold the project options and independent lists of jobs and scan roots. |
 | `ColorizerProject.create(parent, name)` | Create the named folder and return the project and manifest path. |
-| `project.add_files(files)` / `project.add_directory(directory)` | Append distinct documents from paths or a recursive scan, skipping the output folder. Return the added count. |
+| `project.add_files(files)` / `project.add_directory(directory)` | Append distinct documents from paths or a recursive scan, skipping the output folder. The directory method also records the scan root. Both return the added count. |
 | `project.configure(dictionary_uuid, include_frequencies, *, rules_changed=False)` | Update the options and requeue all jobs when either option changes or the rules have been edited. |
 | `project.save(filename)` / `ColorizerProject.load(filename)` | Atomically save or validate and restore the project. Interrupted jobs and missing completed outputs return to the queue. |
 | `ColorizerJob(source, output, status="queued", error="")` | Hold source and report paths, a status and a diagnostic string. |
@@ -2679,6 +2686,14 @@ symlinks and the optional excluded tree. `stored_path(path, root)` and
 project with its output folder and returns the project and manifest path.
 `add_documents(project, files, extension, make_job, *, exclude_output=False)`
 calls `make_job(source, output)` for each new document and returns the count.
+
+Both version 1 manifests store scan roots in `directories` using the same
+path rules as source files. `read_directories(data, root)` returns a list of
+paths and defaults to an empty list for older projects.
+`add_directory(project, directory, add_files, *, exclude=None)` passes the
+scan results to `add_files`, records the root and returns the added count.
+`scan_directories(project, *, exclude=None)` returns new source paths in
+folder order, omitting queued sources and duplicates across overlapping trees.
 
 This offline example creates a fresh project and renders its documents with
 the sample dictionary.
@@ -2706,8 +2721,10 @@ The desktop entry point is `python venice-ai-colorizer.py`.
 `ColorizerWindow()` for a running `QApplication`. Its `new_project()` and
 `open_project()` methods show pickers. `choose_files()` and `choose_directory()`
 append to the queue. `save_project()` returns a success flag.
-`start_conversion()` runs one `ColorizerWorker(job, groups, frequencies, parent)`
-at a time and saves the result after each worker finishes. The window holds
+`start_conversion(*, regenerate=False)` rescans saved folders and processes
+queued and failed reports. With `regenerate=True`, it requeues every report.
+It runs one `ColorizerWorker(job, groups, frequencies, parent)` at a time
+and saves the result after each worker finishes. The window holds
 a project lock and stores the parent folder under `paths/projects` in
 `QSettings("VeniceAI", "TextColorizer")`.
 See the [Text Colorizer manual](venice-ai-colorizer-user-manual.md).

@@ -27,7 +27,7 @@ class TtsProjectTests(unittest.TestCase):
         """Keep file order, unique destinations and per-file settings across a move."""
         files = scan_directory(self.source)
         self.assertEqual(len(files), 3)
-        self.assertEqual(self.project.add_files(files, **self.settings), 3)
+        self.assertEqual(self.project.add_directory(self.source, **self.settings), 3)
         self.assertEqual(self.project.add_files(files[:1], **self.settings), 0)
         first, second, third = self.project.jobs
         self.assertEqual(first.output.name, "chapter.mp3")
@@ -43,6 +43,7 @@ class TtsProjectTests(unittest.TestCase):
         self.project.save(self.path)
         moved = self.path.parent.rename(self.root / "Renamed")
         restored = TtsProject.load(moved / self.path.name)
+        self.assertEqual(restored.directories, [moved / "text"])
         a, b, c = restored.jobs
         self.assertEqual(a.status, "done")
         self.assertEqual(a.output, moved / "audio/chapter.mp3")

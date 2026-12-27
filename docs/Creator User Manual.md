@@ -89,7 +89,7 @@ Run `venice-ai-colorizer` to check repeated words across drafts offline. For a q
 
 1. Choose **File → New Project…** and name it *Draft review*. Use **Add Files…** for the passage or **Add Directory…** for a folder of drafts.
 2. Select the **Sample** dictionary and enable **Word frequency table**. Choose **Convert Queue**, then **Open HTML** on the completed row.
-3. Find the two uses of *ready*. Try replacing the second sentence with *The boat rocked in the shallows.* Save the source, select the row, choose **Requeue** and run **Convert Queue** again.
+3. Find the two uses of *ready*. Try replacing the second sentence with *The boat rocked in the shallows.* Save the source and choose **Regenerate All** to refresh every report. To refresh just one, select its row, choose **Requeue** and run **Convert Queue**.
 
 ![Text Colorizer shows the document queue, dictionary selection and report outputs.](../images/text-colorizer.png)
 
@@ -100,13 +100,15 @@ For your own vocabulary, use **Dictionary → New Dictionary…**. Add a group f
 Run `venice-ai-tts` when you have several passages or want a reusable voice setup. Prepare `keeper.md` and `reply.txt` as separate files. For the reply, try *I tied the boat there at noon. Did you find my note?*
 
 1. Choose **File → New Project…** and name the project *Harbor voices*. Select **Add Files** and choose both documents. **Add Directory** also scans subfolders for text, Markdown and HTML.
-2. Select the keeper row and choose a **Model** and **Voice**. Give the reply a different voice. Return to the first row to check its settings.
+2. Select the keeper row and choose a **Model** and **Voice**. Click **Apply Model and Voice to All** to use the same narrator for both passages. To give the reply a different voice, select its row and change **Voice**. When switching models later, use **Apply Model to All** to keep voices the new model supports.
 3. For HTML, enable **Review extracted HTML text** and remove navigation or other unwanted text. Check **Output MP3** for each document.
 4. Choose **Convert Queue**. Select a completed row and press **Play**. Listen for pronunciation and an audible pause at the end of each sentence.
 
 ![Text to Speech shows per-document voices and output paths.](../images/text-to-speech.png)
 
-The app joins long passages into one MP3 per document. Reopen `project.venice-tts-project.json` with **File → Open Project…**. The queue skips completed files unless narration settings change. Keep external source documents at their recorded paths. Use the MP3s in chapter 6 or 9.
+Use **Stop Queue** to interrupt narration after the current request. **Convert Queue** restarts the unfinished passage. To discard the project's recordings first, choose **Clear Output and Regenerate** and confirm. This deletes the assigned MP3s before conversion, so a failed request leaves that passage without audio.
+
+The app joins long passages into one MP3 per document. Reopen `project.venice-tts-project.json` with **File → Open Project…**. Both apps check folders added through **Add Directory** for new documents when you convert. **Convert Queue** skips completed rows. To record every passage again, choose **Regenerate All** and confirm the new Venice requests. Keep external source documents at their recorded paths. Use the MP3s in chapter 6 or 9.
 
 ## 3. Create and revise artwork
 
@@ -416,7 +418,7 @@ Save and close all three windows. Copy the whole production folder, including `w
 | --- | --- |
 | Venice cannot load models | Check the credential source in Keyring, unlock and refresh the model list. |
 | A song is missing one format | Select the existing request and choose **Resume / Download**. Review account eligibility. |
-| A narration or report uses old text | Check the source path. Requeue the colorizer row or change narration settings to queue a fresh conversion. |
+| A narration or report uses old text | Check the source path and choose **Regenerate All** to refresh the project. |
 | A catalog search misses a new image | Confirm the suggestion was approved, then press F5 in Image Browser. |
 | Video plays over black | Check picture track enablement, gaps between clips and missing media. Rebuild the preview. |
 | A video has unexpected sound | Check **Include source audio** on video clips and the enabled audio lanes. |

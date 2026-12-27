@@ -55,6 +55,7 @@ class ColorizerProjectTests(unittest.TestCase):
         self.project.save(self.path)
         moved = self.root.rename(self.root.parent / "Renamed")
         restored = ColorizerProject.load(moved / self.path.name)
+        self.assertEqual(restored.directories, [moved])
         self.assertEqual([job.status for job in restored.jobs], ["done", "queued", "queued"])
         restored.configure(restored.dictionary_uuid, False)
         job = restored.jobs[0]
