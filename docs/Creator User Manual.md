@@ -72,6 +72,8 @@ Run `venice-ai-story-writer`. Choose **New Project…**, select a parent directo
 
 ![The Harbor Light project with both output formats selected and the first response saved.](../images/story-writer.png)
 
+Drag the divider above **Response** to give the story more room. On a smaller screen, scroll down to reach the save and export controls.
+
 Enter this in **Request** and select **Send** or press Ctrl+Enter.
 
 > Write a 90-word first-person story for a lighthouse keeper. Begin with a sound. The keeper sees an empty red boat at dusk. End with a question. Use short sentences suitable for reading aloud.
@@ -131,6 +133,8 @@ Run `venice-ai-tts` when you have several passages or want a reusable voice setu
 4. Choose **Convert Queue**. Select a completed row and press **Play**. Listen for pronunciation and an audible pause at the end of each sentence.
 
 ![Text to Speech shows per-document voices and output paths.](../images/text-to-speech.png)
+
+On a small screen, scroll down to reach **Convert Queue** and **Play**. Use the horizontal scrollbar if the buttons extend beyond the right edge.
 
 Use **Stop Queue** to interrupt narration after the current request. **Convert Queue** restarts the unfinished passage. To discard the project's recordings first, choose **Clear Output and Regenerate** and confirm. This deletes the assigned MP3s before conversion, so a failed request leaves that passage without audio.
 

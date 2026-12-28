@@ -302,6 +302,8 @@ Start the application:
 venice-ai-story-writer
 ```
 
+Story Writer sizes the window to fit its controls and editors within the available screen space. On smaller displays, scroll to reach the remaining controls. Drag the divider between **Request** and **Response** to adjust their heights.
+
 To keep a story across sessions, choose **New Project…**, select a parent folder and enter a project name. New projects start with both **.md** and **.html** checked under **Project output**. For a project named `Harbor`, the first reply goes to `Harbor/output/Harbor-1.md` and `Harbor/output/Harbor-1.html`. Each file contains just that reply. Uncheck either format to save future replies in the other format alone. Each reply advances the number once.
 
 The project saves each submitted prompt, the response, the current draft and export settings in `project.venice-story-writer-project.json`. Use **Open Project…** and select the project folder to resume. **File → Save Project** saves the draft and retries missing response files. **File → Close Project** saves and returns to a blank session. You can also write without a project.
@@ -846,6 +848,8 @@ Start the application:
 ```bash
 venice-ai-tts
 ```
+
+Text to Speech sizes the window to fit the queue and controls. On smaller displays, scroll down to reach conversion and playback, or sideways to see the full width of the controls.
 
 1. Choose **File → New Project…**, select the folder that holds your projects and enter a name. The app creates a named folder containing `project.venice-tts-project.json` and an `audio/` directory.
 2. Use **Add Files** to select individual documents or **Add Directory** to scan a folder and its subfolders. Both accept `.txt`, `.md`, `.html` and `.htm`. Each file appears once. You can add more files or directories before converting.

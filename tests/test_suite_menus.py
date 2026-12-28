@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from PIL import Image
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QRect, QSettings, Qt
 from PySide6.QtGui import QKeySequence, QPalette
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QFileDialog, QListWidget, QMessageBox
 
@@ -86,6 +86,9 @@ def isolated_window(command, module, window_class, root, handlers=None):
         if command == "venice-ai-audio-post-processing":
             presets = module.EQPresetLibrary(QSettings(str(root / "eq-presets.ini"), QSettings.IniFormat))
             stack.enter_context(patch.object(module, "EQPresetLibrary", return_value=presets))
+        if hasattr(module, "QAudioOutput"):
+            # Window construction must not depend on a system audio device.
+            stack.enter_context(patch.object(module, "QAudioOutput", return_value=None))
         if command == "venice-ai-tts":
             stack.enter_context(patch.object(window_class, "refresh_models"))
         if command == "venice-ai-video":
@@ -901,6 +904,32 @@ class SuiteMenuTests(unittest.TestCase):
                 window.editor.undo()
                 self.assertEqual(window.editor.toPlainText(), original)
                 self.assertFalse(window.editor.document().isModified())
+
+    def test_narration_windows_fit_styled_layout_at_startup(self):
+        """Fit the preferred layout and keep controls reachable on smaller displays."""
+        with tempfile.TemporaryDirectory() as directory:
+            for command, module, window_class, _ in self.specs:
+                if command not in ("venice-ai-story-writer", "venice-ai-tts"):
+                    continue
+                for width, height in ((2560, 1600), (2560, 480), (640, 480)):
+                    bounds = QRect(0, 0, width, height)
+                    with self.subTest(command=command, bounds=bounds), \
+                            patch("modules.qt_window.available_screen_geometry", return_value=bounds), \
+                            isolated_window(command, module, window_class, Path(directory)) as (window, _):
+                        window.show()
+                        self.app.processEvents()
+                        scroll = window.centralWidget()
+                        self.assertLessEqual(window.frameGeometry().width(), width)
+                        self.assertLessEqual(window.frameGeometry().height(), height)
+                        if width == 640:
+                            self.assertGreater(scroll.horizontalScrollBar().maximum(), 0)
+                        else:
+                            self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
+                        if height == 1600:
+                            self.assertEqual(scroll.verticalScrollBar().maximum(), 0)
+                            self.assertEqual(scroll.viewport().size(), scroll.widget().sizeHint())
+                        else:
+                            self.assertGreater(scroll.verticalScrollBar().maximum(), 0)
 
     def test_story_writer_project_saves_numbered_responses_and_restores_context(self):
         """Drive the project controls and chat worker with local responses across a reopen."""
