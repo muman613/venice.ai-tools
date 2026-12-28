@@ -62,6 +62,7 @@ short descriptions and links to each user manual.
 | --- | --- | --- |
 | Production Project | `venice-ai-production` | Import a Suno take and its lyrics, publish Audio Post-Processing mixes, and open portable NLVE timelines. |
 | Story Writer | `venice-ai-story-writer` | Write and revise stories in projects with numbered Markdown and HTML responses. |
+| Illustrated Story | `venice-ai-illustrated-story` | Manage story projects, edit Markdown with wrapped illustrations and export the reviewed pages as PDF. |
 | Text Colorizer | `venice-ai-colorizer` | Apply a dictionary to a queue of text, Markdown and HTML documents and save colorized HTML reports offline. |
 | Image Generator | `venice-ai-image` | Generate image variants with model-aware dimensions, styles, and parameters. |
 | Image Editor | `venice-ai-image-edit` | Compare an original image with successive prompt-driven edits and export revisions. |
@@ -89,14 +90,15 @@ explains how to create, store and select global and project-local characters.
 - A Venice.ai API key for Venice tools and the optional Suno songwriting feature
 - A Suno account for music generation in the Suno Music Project
 - FFmpeg and FFprobe on `PATH` for video and local audio processing (FFmpeg 4.4 or newer for the slideshow transition effects)
+- Pango and PangoFT2 for Illustrated Story PDF layout
 - A desktop environment capable of running PySide6 applications
 - A supported native credential provider in an interactive desktop session for password-protected API key storage (GNOME Keyring on Linux, Windows Credential Manager, or macOS Keychain)
 
-Install FFmpeg and Python's virtual environment support on Ubuntu or Debian.
+Install FFmpeg, Pango and Python's virtual environment support on Ubuntu or Debian.
 Install Tkinter (`python3-tk`) if you plan to use the graphical installer.
 
 ```bash
-sudo apt install ffmpeg python3-venv python3-tk
+sudo apt install ffmpeg python3-venv python3-tk libpango-1.0-0 libpangoft2-1.0-0
 ```
 
 ## Installation
@@ -320,6 +322,28 @@ The prompt remains in the editor after generation. **Clear Prompt** clears the e
 Custom genres are stored in a JSON file beside the application's platform settings file. Successful save and export locations are remembered between runs.
 
 Story audio uses the same chunked Venice text-to-speech implementation as the standalone TTS tool. Markdown formatting is removed before narration, and conversion runs in the background so the window remains responsive. The selected speech model and voice are remembered between runs.
+
+## Illustrated Story
+
+Run `venice-ai-illustrated-story` or `python venice-ai-illustrated-story.py`
+from a source checkout. Choose **New Project…**, select a parent directory and
+name the project. **Import Markdown…** moves source files into `input/` and
+linked images into `images/`. **Add Image** moves an illustration into the
+project and inserts its reference at the cursor. **Save Markdown** writes
+`input/<projectname>.md`. Use **Open Project…** to reopen the folder or
+**Open Markdown…** to work with a standalone file. Use **Refresh Preview**
+after typing or replacing an image, then review the **Letter** or **A4** pages
+before choosing **Export PDF…**. Layout runs locally with WeasyPrint.
+
+```markdown
+![A fox by the river](images/fox.png){width="40%" align="right" wrap="true"}
+
+The fox stopped at the water’s edge. Across the river, a lantern
+flickered between the trees.
+```
+
+See the [Illustrated Story user manual](docs/venice-ai-illustrated-story-user-manual.md)
+for project folders, image sizing, wrapping, page breaks and a sample story.
 
 ## Image Generator
 

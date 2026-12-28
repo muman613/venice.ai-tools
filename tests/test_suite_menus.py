@@ -34,6 +34,7 @@ def desktop_window_specs():
     specifications = (
         ("venice-ai-keyring", "modules.keyring_gui", "KeyringWindow", None),
         ("venice-ai-story-writer", None, "StoryWriterWindow", ("new_project", "open_project")),
+        ("venice-ai-illustrated-story", None, "IllustratedStoryWindow", ("new_project", "open_project")),
         ("venice-ai-colorizer", "modules.colorizer_gui", "ColorizerWindow", ("new_project", "open_project")),
         ("venice-ai-image", None, "ImageGenerationWindow", ("new_project", "open_project")),
         ("venice-ai-image-edit", "modules.image_edit_gui", "ImageEditorWindow", None),
@@ -838,6 +839,67 @@ class SuiteMenuTests(unittest.TestCase):
                     with isolated_window(command, module, window_class, root) as (reopened, _):
                         self.assertTrue(reopened.theme_actions[selected].isChecked())
                         self.assertEqual(self.app.palette().color(QPalette.Window), theme_palette(selected).color(QPalette.Window))
+
+    def test_illustrated_story_add_image(self):
+        """Cancel preserves the draft and cursor. OK inserts one undoable image reference."""
+        command, module, window_class, _ = next(
+            spec for spec in self.specs if spec[0] == "venice-ai-illustrated-story")
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Discard), \
+                tempfile.TemporaryDirectory() as directory, \
+                isolated_window(command, module, window_class, Path(directory)) as (window, _):
+            root = Path(directory)
+            source = root / "story.md"
+            original = "# Story\n\n\n\nThe boat."
+            source.write_text(original, encoding="utf-8")
+            image = root / "red boat.png"
+            Image.new("RGB", (160, 120), "red").save(image)
+            with patch.object(window, "_start_preview") as preview, \
+                    patch.object(QFileDialog, "getOpenFileName", return_value=(str(source), "")):
+                window.open_button.click()
+                preview.reset_mock()
+                cursor = window.editor.textCursor()
+                position = len("# Story\n\n")
+                cursor.setPosition(position)
+                window.editor.setTextCursor(cursor)
+
+                def fill_dialog(dialog):
+                    dialog.path.setText(str(image))
+                    dialog.alignment.setCurrentText("Right")
+                    dialog.wrap.setChecked(True)
+                    dialog.image_width.setText("40%")
+                    dialog.image_height.setText("2in")
+
+                def cancel(dialog):
+                    fill_dialog(dialog)
+                    dialog.reject()
+                    return dialog.result()
+
+                with patch.object(module.AddImageDialog, "exec", cancel):
+                    window.add_image_button.click()
+                self.assertEqual(window.editor.toPlainText(), original)
+                self.assertEqual(window.editor.textCursor().position(), position)
+                self.assertFalse(window.editor.document().isModified())
+                preview.assert_not_called()
+
+                def accept(dialog):
+                    fill_dialog(dialog)
+                    dialog.image_height.setText("-1in")
+                    dialog.accept()
+                    self.assertEqual(dialog.result(), QDialog.Rejected)
+                    self.assertIn("Invalid image dimension", dialog.error.text())
+                    dialog.image_height.setText("2in")
+                    dialog.accept()
+                    return dialog.result()
+
+                with patch.object(module.AddImageDialog, "exec", accept):
+                    window.add_image_button.click()
+                expected = '![red boat](red%20boat.png){width="40%" height="2in" align="right" wrap="true"}'
+                self.assertEqual(window.editor.toPlainText(), original[:position] + expected + original[position:])
+                self.assertEqual(source.read_text(encoding="utf-8"), original)
+                preview.assert_called_once()
+                window.editor.undo()
+                self.assertEqual(window.editor.toPlainText(), original)
+                self.assertFalse(window.editor.document().isModified())
 
     def test_story_writer_project_saves_numbered_responses_and_restores_context(self):
         """Drive the project controls and chat worker with local responses across a reopen."""

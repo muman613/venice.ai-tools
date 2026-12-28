@@ -23,8 +23,8 @@ Python packages from `requirements.txt`. Keep the internet connection active
 while APT installs the dependencies. PyTorch and Qt can require several
 gigabytes of disk space, so this step can take time.
 
-When APT finishes, all 17 graphical applications are available in the
-applications menu. All 19 commands are installed in `/usr/bin` and can be
+When APT finishes, all 18 graphical applications are available in the
+applications menu. All 20 commands are installed in `/usr/bin` and can be
 used by any Linux user. For example, start the Image Generator or display
 the Suno Library CLI help.
 
@@ -47,11 +47,12 @@ precedence over the corresponding system entries.
 
 ## Install from a source checkout
 
-Install FFmpeg, the Python virtual environment module, and Tkinter on Debian
-or Ubuntu, then open the installer from the checkout.
+Install FFmpeg, the Python virtual environment module, Tkinter and the Pango
+libraries for Illustrated Story on Debian or Ubuntu, then open the installer
+from the checkout.
 
 ```bash
-sudo apt install ffmpeg python3-venv python3-tk
+sudo apt install ffmpeg python3-venv python3-tk libpango-1.0-0 libpangoft2-1.0-0
 python3 install.py --gui
 ```
 

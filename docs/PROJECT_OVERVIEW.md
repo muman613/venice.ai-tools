@@ -204,6 +204,16 @@ has a number and a Markdown file, an HTML file or both in the project's
 or turn the latest response into an MP3 narration. This is particularly useful
 for creators who want to work in both written and spoken formats.
 
+**Illustrated Story** opens a Markdown draft beside its page preview.
+A project stores a JSON manifest, original Markdown inputs and the editable
+`input/<projectname>.md` file. **Import Markdown…** moves sources into
+`input/` and their illustrations into `images/`. **Add Image** inserts
+an illustration at the cursor with the selected size, alignment and wrapping.
+**Open Project…** restores the draft from the project folder.
+WeasyPrint lays out Letter or A4 pages offline. Review the pages, refresh
+after editing the source and export the preview as a PDF. See the
+[Illustrated Story manual](venice-ai-illustrated-story-user-manual.md).
+
 ### Highlight documents in batches
 
 **Text Colorizer** scans a directory tree or accepts individual text, Markdown

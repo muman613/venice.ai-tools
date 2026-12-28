@@ -9,7 +9,7 @@ Venice.ai Tools and Suno Music Project
 ## Contents
 
 1. [Start here](#1-start-here) · Install, connect and choose a workflow
-2. [Write and narrate a story](#2-write-and-narrate-a-story) · Story Writer, Text Colorizer and Text to Speech
+2. [Write and narrate a story](#2-write-and-narrate-a-story) · Story Writer, Illustrated Story, Text Colorizer and Text to Speech
 3. [Create and revise artwork](#3-create-and-revise-artwork) · Image Generator, Image Editor and Character Editor
 4. [Describe and find images](#4-describe-and-find-images) · Image to Text and Image Browser
 5. [Make a song](#5-make-a-song) · Suno Music Project and Suno Library
@@ -26,6 +26,7 @@ A lighthouse keeper spots an empty boat at dusk. Who brought it ashore? In *Harb
 
 | What you want to make | Where to start | What to keep |
 | --- | --- | --- |
+| An illustrated story | Illustrated Story | Project folder and PDF |
 | A narrated story | Story Writer → Text to Speech | Markdown and MP3 |
 | A searchable image collection | Image to Text → Image Browser | Image tree and SQLite database |
 | A song with a lyric video | Suno Music Project → Music Slideshow | Take, matching lyrics, project and MP4 |
@@ -43,7 +44,7 @@ Use **sources** for originals, **projects** as the parent when a wizard asks whe
 On Ubuntu or Debian, open a terminal in the [source checkout](https://github.com/muman613/venice.ai-tools) and run the following. Use Python 3.10 or later. Allow several gigabytes for the runtime and media libraries.
 
 ```bash
-sudo apt install ffmpeg python3-venv python3-tk
+sudo apt install ffmpeg python3-venv python3-tk libpango-1.0-0 libpangoft2-1.0-0
 python3 install.py --gui
 ```
 
@@ -80,6 +81,31 @@ Look in `Harbor Light/output/` for `Harbor Light-1.md` and `Harbor Light-1.html`
 Use **Open Project…** and select the *Harbor Light* folder to resume later. The project keeps every submitted prompt and restores the request editor and active conversation. **Clear Prompt** keeps the conversation. **Clear Response** starts a fresh conversation and leaves the saved drafts on disk.
 
 Choose **Export Directory…** to set the folder for manual exports. Select **MD** under **Save as** and use **Save Story** to save the latest response as `keeper.md`. Use **Export Session** for the active conversation or select a speech model and voice and use **Save Audio** to write an MP3.
+
+### Illustrated Story
+
+Make working copies of `keeper.md` and `sources/harbor-light.png` in a scratch
+folder. Illustrated Story moves imported resources into its project. Run
+`venice-ai-illustrated-story`, choose **New Project…**, select `projects`
+and enter `Harbor Illustrated`. Choose **Import Markdown…** and select the
+working copy of `keeper.md`. Place the cursor on an empty line above the
+first paragraph. Choose **Add Image**, browse to the working copy of
+`harbor-light.png`, choose **Right** and enable **Wrap text around image**.
+Enter `40%` for **Width** and leave
+**Height** blank. Choose **OK** to insert this line and preview the layout.
+
+```markdown
+![harbor-light](../images/harbor-light.png){width="40%" align="right" wrap="true"}
+```
+
+Choose **Save Markdown** to save `input/Harbor Illustrated.md`. To resume
+later, choose **Open Project…** and select `projects/Harbor Illustrated`.
+Select **Letter** or **A4** under **Page size**. Check the
+text beside the picture and use **Next** to inspect subsequent pages.
+If you change the draft, choose **Refresh Preview**. Use **Export PDF…**
+to save the reviewed pages as `exports/keeper.pdf`. The
+[Illustrated Story manual](venice-ai-illustrated-story-user-manual.md)
+covers sizing and page breaks.
 
 ### Text Colorizer
 
