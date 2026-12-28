@@ -28,7 +28,8 @@ The user can switch libraries before choosing **New Character**.
 1. `CharacterEditorWindow._new_character()` starts a draft with the selected
    scope. The name is required at save time. The description, generation
    prompt and three reference views are optional.
-2. **Save Character** calls `update_character(self.original, self._draft(), self.library_path)`.
+2. **Save Character** uploads pending views for a MediaMan destination and calls
+   `update_character(self.original, self._draft(), self.library_path)`.
    For a new draft, `self.original` is `None`. The `library_path` property
    chooses the destination from the active library.
 3. The editor reloads that library and selects the saved name. To refresh
@@ -133,15 +134,23 @@ single front view might look like this in `characters.json`.
 
 The JSON omits `scope`. `Character.from_dict()` accepts
 older records with just one reference and defaults missing fields to empty
-strings. `load_characters(path)` resolves image paths to absolute paths and
+strings. `load_characters(path)` resolves local image paths to absolute paths and
 returns records with the default global scope, even for a project file.
 Use `load_project_characters()` when building a scene or slide selection.
 
-On save, the library copies available external images into its `images/`
+On save, the library copies available external local images into its `images/`
 directory. It reuses identical files with the same name and adds a numeric
 suffix for different files with a conflicting name. Loading can also import
 legacy external images and rewrite the JSON. Missing image paths are retained
 for repair in the editor.
+
+The three image fields also accept MediaMan references such as
+`mediaman:https://media.example/v1/resources/0123456789abcdef0123456789abcdef#Mara-front.png`.
+The optional `media_destination` stores the chosen PNG base name and folder, for
+example `mediaman:https://media.example/cast/heroes#Mara.png`. Library reads
+and writes preserve these strings without contacting the server. The editor
+uses the MediaMan CLI for selection, downloads and uploads. It keeps confirmed
+IDs in the draft if another upload fails. Only a completed save updates the JSON.
 
 ## Editing, copying and deleting
 
@@ -193,7 +202,7 @@ check raises `ValueError` and leaves the previous draft image available.
 The Character Editor uses the name, description and `generation_prompt`
 to design reference views. Scene and slide prompts use the selected
 character’s name and description. For reference-based requests,
-`Character.reference_image()` returns one path per character.
+`Character.reference_image(directory=None, *, parent=None)` returns one path per character.
 
 - With no views, it returns `None`. The description can still guide generation.
 - With one view, it returns the original image path.
@@ -202,9 +211,18 @@ character’s name and description. For reference-based requests,
   the view names and image contents, so changing a source produces a new sheet.
 - A configured file that is missing raises `FileNotFoundError`.
 
+For remote or mixed views, pass a job-owned temporary directory. The editor
+and Video Generator pass a Qt parent for progress dialogs. Background workers
+use the same keyring-backed CLI without opening Qt widgets. The downloaded
+views and any composite sheet stay in the job directory. `reference_source()`
+returns a local path for local views or the character itself for deferred
+remote loading. `reference_identity()` combines server and resource IDs with
+hashes of any local views. Scene and slide cache keys stay stable across
+temporary directories and change when a view is replaced.
+
 Video Generator saves `character_names` in the project and each render with a
 selected cast. `VideoWindow.character_inputs()` resolves the keys and returns
-continuity text and ordered image paths. The generator appends one image per
+continuity text and ordered local paths or deferred characters. The generator appends one image per
 character with views after the manually selected references on models that
 accept flat image references. The first character tag starts at the manual
 reference count plus one. The worker supplies the continuity text to both

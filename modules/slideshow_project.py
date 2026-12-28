@@ -24,7 +24,7 @@ from modules.music_video import (
 )
 from modules.tts import API_BASE_URL, get_venice_api_key
 from modules.venice_credentials import require_venice_api_key
-from modules.video_project import mux_project_audio, probe_audio_duration, project_slug, save_project
+from modules.video_project import Character, mux_project_audio, probe_audio_duration, project_slug, save_project
 from modules.venice_pricing import model_pricing
 
 PROJECT_SUFFIX = ".venice-slideshow-project.json"
@@ -259,7 +259,7 @@ def fetch_image_models(api_key):
 
 
 def slide_inputs(project, slide, characters):
-    """Compose a scene prompt and ordered references from the shared character library."""
+    """Compose a scene prompt and ordered local paths or deferred MediaMan characters."""
     if slide.mode not in ("auto", "text", "reference"):
         raise ValueError("Choose a valid slide generation mode.")
     character_map = {character.selection_key: character for character in characters}
@@ -272,7 +272,7 @@ def slide_inputs(project, slide, characters):
     for character in selected:
         note = character.name
         if slide.mode != "text" and character.reference_views:
-            path = character.reference_image()
+            path = character.reference_source()
             if path not in references:
                 references.append(path)
             note += f" (reference image {references.index(path) + 1})"
@@ -300,7 +300,8 @@ def _image_signature(project, prompt, references, identity, revision):
     inputs = {"prompt": prompt, "model": settings["reference_model"] if references else settings["text_model"],
               "aspect_ratio": settings["aspect_ratio"], "sizing": settings["image_sizing"],
               "resolution": settings["image_resolution"], "identity": identity, "revision": revision,
-              "references": [hashlib.sha256(path.read_bytes()).hexdigest() for path in references]}
+              "references": [path.reference_identity() if isinstance(path, Character)
+                             else hashlib.sha256(path.read_bytes()).hexdigest() for path in references]}
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode("utf-8")).hexdigest()[:24]
 
 
@@ -398,7 +399,7 @@ def generate_text_image(settings, prompt, model, api_key):
         raise RuntimeError(f"Venice image generation failed: {exc}") from exc
 
 
-def validate_still_request(project, plan, text_models, edit_models):
+def validate_still_request(project, plan, text_models, edit_models, *, workspace=None):
     """Check a missing still's inputs and return its selected model and references."""
     path, prompt, references = plan
     if not prompt:
@@ -413,7 +414,16 @@ def validate_still_request(project, plan, text_models, edit_models):
             raise ValueError(f"{model.model_id} accepts at most {maximum} reference images.")
         if len(prompt) > model.prompt_limit:
             raise ValueError(f"Reference prompt exceeds {model.prompt_limit:,} characters.")
-        images = [EditImage.from_file(reference) for reference in references]
+        def load_images(directory):
+            return [EditImage.from_file(reference.reference_image(directory)
+                                        if isinstance(reference, Character) else reference)
+                    for reference in references]
+
+        if workspace is None and any(isinstance(reference, Character) for reference in references):
+            with tempfile.TemporaryDirectory(prefix="venice-slide-refs-") as directory:
+                images = load_images(Path(directory))
+        else:
+            images = load_images(workspace)
         for image in images:
             image.validate_input()
         if len(images) > 1:
@@ -432,7 +442,7 @@ def validate_still_request(project, plan, text_models, edit_models):
     return model, images
 
 
-def generate_still(project, plan, api_key, text_models, edit_models, cancel):
+def generate_still(project, plan, api_key, text_models, edit_models, cancel, *, workspace=None):
     """Generate a missing image using Venice and publish only validated image data."""
     path, prompt, references = plan
     if usable_image(path):
@@ -440,7 +450,7 @@ def generate_still(project, plan, api_key, text_models, edit_models, cancel):
     if cancel.is_set():
         raise OperationCancelled("Image generation cancelled.")
     settings = project.settings
-    model, images = validate_still_request(project, plan, text_models, edit_models)
+    model, images = validate_still_request(project, plan, text_models, edit_models, workspace=workspace)
     if references:
         ratios = model.aspect_ratios if len(images) == 1 else model.constraints.get("aspectRatios") or ()
         ratio = settings["aspect_ratio"] if settings["aspect_ratio"] in ratios else None

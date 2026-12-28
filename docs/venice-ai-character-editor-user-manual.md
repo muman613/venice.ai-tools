@@ -165,6 +165,28 @@ Each view has its own **Import…**, **Edit…** and **Clear** buttons. Import P
 JPEG or WebP images to fill or replace the selected view. **Clear** removes the
 view from the draft. Save the character to commit library changes.
 
+### Use MediaMan for character views
+
+Install the [MediaMan picker](../README.md#use-mediaman) on Linux and connect with
+your MediaMan user token. The picker uses GNOME Keyring. Choose **MediaMan…**
+in the front, side or back pane, select a file to preview it, check it and
+choose **Use selected**. The editor downloads the image for the draft and keeps
+its server and resource ID in the local character definition.
+
+To store generated views, select **Save views to MediaMan…** and choose a
+writable folder and a PNG base name. For example, `Mara.png` requests
+`Mara-front.png`, `Mara-side.png` and `Mara-back.png`. You can choose the
+destination before generating or after reviewing the images. Select
+**Save Character** to upload the local views and save the definition. This
+also works for an existing local character. The editor remembers the chosen
+destination for future edits. Existing MediaMan selections keep their IDs.
+
+When you replace a view, MediaMan assigns a new ID and a unique filename.
+If a transfer fails, keep the draft open and select **Save Character** again.
+The editor reuses completed uploads and retries the remaining images. If an
+existing remote image cannot be read, select **Reload** after restoring access.
+The editor disables **Generate Missing Views** while a remote view is unavailable.
+
 Select **Edit…** to open the chosen view in an integrated Image Editor session.
 The session uses the Character Editor's **Safe mode** setting. Changing the
 switch in the session also updates the character workspace.
@@ -217,12 +239,15 @@ save to that library. The project organizer preserves the character directory
 and its contents. Existing projects can save private characters without
 changing their project JSON format.
 
-Character records store names, descriptions, generation prompts and the three
-image paths. Images are copied into the corresponding library and stored using
-relative references. Existing global records with one image continue to load.
+Character records store names, descriptions, generation prompts and up to three
+image references. Local images are copied into the corresponding library and
+stored using relative references. MediaMan views use the server and resource
+ID. Copying a character to another library preserves those references. Existing
+global records with one image continue to load.
 To move or back up a project with local characters, copy the whole project
 folder. To back up the global library, copy its JSON and adjacent images
-directory.
+directory. A backup of the local library preserves MediaMan references. To use
+those images, the receiving computer also needs access to the MediaMan server.
 
 In Video Generator, select **Choose…** beside **Characters**. The list reloads
 each time it opens. Check the names to include in all clips and select **OK**.

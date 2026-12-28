@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget,
 )
 
+from modules import mediaman
 from modules.character_editor import (
     VIEWS, character_image_has_detail, character_project_paths, estimate_character_costs,
     generate_character_view, generate_character_views,
@@ -85,6 +86,10 @@ class CharacterEditorWindow(QMainWindow):
         self.original = None
         self.draft_active = False
         self.paths = {view: "" for view in VIEWS}
+        self.media_destination = ""
+        self.view_server = ""
+        self.local_views = {}
+        self.remote_errors = {}
         self.temporary = tempfile.TemporaryDirectory(prefix="venice-character-")
         self.worker = None
         self.request_callback = None
@@ -215,6 +220,7 @@ class CharacterEditorWindow(QMainWindow):
         self.blank_views = set()
         self.view_groups = {}
         self.view_actions = {}
+        self.remote_buttons = {}
         view_layout = QHBoxLayout()
         for view in VIEWS:
             group = QGroupBox()
@@ -231,6 +237,11 @@ class CharacterEditorWindow(QMainWindow):
                 button.clicked.connect(partial(callback, view))
                 actions.addWidget(button)
                 buttons.append(button)
+            remote = QPushButton("MediaMan…")
+            remote.setToolTip(f"Use an existing MediaMan image for the {view.lower()} view.")
+            remote.clicked.connect(partial(self._import_remote, view))
+            self.remote_buttons[view] = remote
+            actions.insertWidget(1, remote)
             full_screen_button = QPushButton("Full Screen")
             full_screen_button.setToolTip(f"View the {view.lower()} image full screen. Press Esc to return.")
             full_screen_button.clicked.connect(partial(self._show_full_screen, view))
@@ -244,6 +255,15 @@ class CharacterEditorWindow(QMainWindow):
             self.view_actions[view] = [*buttons, reference_button, full_screen_button]
             layout.addLayout(actions)
             view_layout.addWidget(group, 1)
+
+        self.storage_button = QPushButton("Save views to MediaMan…")
+        self.storage_button.clicked.connect(self._choose_destination)
+        self.storage_label = QLabel()
+        self.storage_label.setTextFormat(Qt.PlainText)
+        self.storage_label.setWordWrap(True)
+        storage = QHBoxLayout()
+        storage.addWidget(self.storage_button)
+        storage.addWidget(self.storage_label, 1)
 
         self.generate_front_button = QPushButton("Generate Front")
         self.generate_front_button.setToolTip("Generate only the front from the current description and prompt.")
@@ -269,6 +289,7 @@ class CharacterEditorWindow(QMainWindow):
         editor_layout.addLayout(details)
         editor_layout.addWidget(generation)
         editor_layout.addLayout(view_layout, 1)
+        editor_layout.addLayout(storage)
         editor_layout.addLayout(actions)
         editor_layout.addWidget(self.progress)
         editor_scroll = QScrollArea()
@@ -295,7 +316,7 @@ class CharacterEditorWindow(QMainWindow):
     def _draft(self):
         return Character(self.name_edit.text().strip(), self.description_edit.toPlainText().strip(),
                          self.paths["Front"], self.prompt_edit.toPlainText().strip(),
-                         self.paths["Side"], self.paths["Back"], self.scope)
+                         self.paths["Side"], self.paths["Back"], self.scope, self.media_destination)
 
     def _dirty(self):
         return self.draft_active and self._draft() != (self.original or Character("", scope=self.scope))
@@ -311,10 +332,15 @@ class CharacterEditorWindow(QMainWindow):
         self.original = None if new else character
         self.draft_active = character is not None
         value = character or Character("")
+        self.media_destination = value.media_destination
+        self.remote_errors.clear()
+        self.view_server = next((mediaman.parse(path)[0] for _, path in value.reference_views
+                                 if mediaman.remote(path)), "")
         self.name_edit.setText(value.name)
         self.description_edit.setPlainText(value.description)
         self.prompt_edit.setPlainText(value.generation_prompt)
         self.paths = {view: getattr(value, field) for view, field in VIEWS.items()}
+        self._show_destination()
         for view in VIEWS:
             self._preview(view)
         self._update_controls()
@@ -357,10 +383,70 @@ class CharacterEditorWindow(QMainWindow):
         self._show_draft(Character("", scope=self.scope), new=True)
         self.name_edit.setFocus()
 
+    def _show_destination(self):
+        """Display the base name used for new and revised views."""
+        if self.media_destination:
+            server, folder, filename = mediaman.parse(self.media_destination, output=True, suffix=".png")
+            self.storage_label.setText(f"{server}/{folder}  ·  {Path(filename).stem}-[front, side, back].png")
+        elif self.view_server:
+            self.storage_label.setText("MediaMan references selected. Choose a destination for new views.")
+        else:
+            self.storage_label.setText("Save images in the local character library.")
+
+    def _server(self):
+        """Start the picker on the server already used by this character, if any."""
+        if self.media_destination:
+            return mediaman.parse(self.media_destination, output=True, suffix=".png")[0]
+        return self.view_server
+
+    def _choose_destination(self):
+        """Choose a folder and base name for views to publish with Save Character."""
+        try:
+            name = project_slug(self.name_edit.text()) if self.name_edit.text().strip() else "character"
+            choices = mediaman.pick(self, filename=f"{name}.png", current=self.media_destination,
+                                    server=self._server())
+        except (RuntimeError, ValueError) as exc:
+            QMessageBox.warning(self, "MediaMan destination", str(exc))
+            return False
+        if not choices:
+            return False
+        self.media_destination = choices[0]
+        self._show_destination()
+        return True
+
+    def _publish_views(self):
+        """Keep verified receipts in the draft so retrying skips successful uploads."""
+        pending = [view for view, path in self.paths.items() if path and not mediaman.remote(path)]
+        if not pending:
+            return True
+        if not self.media_destination:
+            if not self._server():
+                return True
+            if not self._choose_destination():
+                return False
+        sources = {}
+        for view in pending:
+            source = Path(self.paths[view])
+            image = EditImage.from_file(source)
+            if image.format != "PNG" or source.suffix.lower() != ".png":
+                source = image.save(Path(self.temporary.name) / f"{uuid.uuid4().hex}.png")
+            sources[view] = source
+        for view, source in sources.items():
+            destination = mediaman.view_destination(self.media_destination, view)
+            receipt = mediaman.upload(self, destination, source, suffix=".png")
+            self.local_views[receipt] = str(source)
+            self.paths[view] = receipt
+            self._preview(view)
+        return True
+
     def _save(self):
         if not self.draft_active or self.worker:
             return False
         try:
+            if not self.name_edit.text().strip():
+                raise ValueError("Enter a character name.")
+            if not self._publish_views():
+                return False
             saved = update_character(self.original, self._draft(), self.library_path)
         except (OSError, ValueError, RuntimeError) as exc:
             QMessageBox.warning(self, "Save character", str(exc))
@@ -433,19 +519,34 @@ class CharacterEditorWindow(QMainWindow):
         self._show_draft(character, new=True)
         self.statusBar().showMessage("Review the copy and save it to this library.")
 
+    def _local_view(self, view):
+        """Resolve a view for preview, editing or generation without changing the saved reference."""
+        path = self.paths[view]
+        if mediaman.remote(path):
+            if path not in self.local_views:
+                self.local_views[path] = mediaman.download(self, path, Path(self.temporary.name))
+            return self.local_views[path]
+        return path
+
     def _preview(self, view):
         preview = self.previews[view]
         path = self.paths[view]
         preview.placeholder = "No image"
         image = None
+        self.remote_errors.pop(view, None)
         if path:
             try:
-                image = EditImage.from_file(path)
-            except (OSError, ValueError):
+                image = EditImage.from_file(self._local_view(view))
+            except (OSError, ValueError, RuntimeError) as exc:
                 preview.placeholder = "Missing or unreadable image"
+                if mediaman.remote(path):
+                    self.remote_errors[view] = str(exc)
+                    preview.placeholder = "MediaMan view unavailable. Reload to retry."
         preview.set_image(image)
-        preview.setToolTip(path)
+        preview.setToolTip(self.remote_errors.get(view, path))
         suffix = " — primary reference" if view == "Front" else ""
+        if mediaman.remote(path):
+            suffix = " — MediaMan"
         self.blank_views.discard(view)
         if image is not None and not character_image_has_detail(image):
             self.blank_views.add(view)
@@ -481,6 +582,7 @@ class CharacterEditorWindow(QMainWindow):
         target = Path(self.temporary.name) / f"{prefix}-{view.lower()}-{uuid.uuid4().hex[:10]}.png"
         image.save(target)
         self.paths[view] = str(target)
+        self._show_destination()
         self._preview(view)
         self._update_controls()
 
@@ -493,14 +595,33 @@ class CharacterEditorWindow(QMainWindow):
             except (OSError, ValueError) as exc:
                 QMessageBox.warning(self, "Import image", str(exc))
 
+    def _import_remote(self, view):
+        """Attach a MediaMan ID only after the chosen image has been decoded."""
+        try:
+            choices = mediaman.pick(self, current=self.paths[view], server=self._server())
+            if not choices:
+                return
+            value = choices[0]
+            local = mediaman.download(self, value, Path(self.temporary.name))
+            EditImage.from_file(local)
+            self.local_views[value] = local
+            self.view_server = mediaman.parse(value)[0]
+            self.paths[view] = value
+            self._preview(view)
+            self._show_destination()
+            self._update_controls()
+        except (OSError, ValueError, RuntimeError) as exc:
+            QMessageBox.warning(self, "Import from MediaMan", str(exc))
+
     def _clear_view(self, view):
         self.paths[view] = ""
+        self._show_destination()
         self._preview(view)
         self._update_controls()
 
     def _choose_reference_path(self, view):
         other_views = [source for source in VIEWS if source != view]
-        sources = {f"{source} view": self.paths[source] for source in (*other_views, view)
+        sources = {f"{source} view": self._local_view(source) for source in (*other_views, view)
                    if not self.previews[source].source.isNull()}
         if sources:
             reference, accepted = QInputDialog.getItem(
@@ -536,12 +657,13 @@ class CharacterEditorWindow(QMainWindow):
 
     def _edit_view(self, view):
         try:
-            EditImage.from_file(self.paths[view]).validate_input()
-        except (OSError, ValueError) as exc:
+            path = self._local_view(view)
+            EditImage.from_file(path).validate_input()
+        except (OSError, ValueError, RuntimeError) as exc:
             QMessageBox.warning(self, "Edit view", str(exc))
             return
         model = selected_image_model(self.edit_model, EditModel)
-        self.view_editor = CharacterViewEditor(self, view, self.paths[view], self.api_key_edit.text().strip(),
+        self.view_editor = CharacterViewEditor(self, view, path, self.api_key_edit.text().strip(),
                                                model, partial(self._accept_view, view))
         self.view_editor.destroyed.connect(self._view_editor_closed)
         self.view_editor.show()
@@ -593,6 +715,9 @@ class CharacterEditorWindow(QMainWindow):
         return {view for view, preview in self.previews.items() if preview.source.isNull()} | self.blank_views
 
     def _generate(self, missing_only, *, front_only=False):
+        if missing_only and self.remote_errors:
+            QMessageBox.warning(self, "MediaMan views unavailable", "Reload the character before generating missing views.")
+            return
         if not missing_only and not front_only and any(self.paths.values()):
             if QMessageBox.question(self, "Regenerate turnaround", "Generate a new front, side and back view? "
                                     "Save the character after reviewing the new images.") != QMessageBox.Yes:
@@ -603,7 +728,7 @@ class CharacterEditorWindow(QMainWindow):
             for view, path in self.paths.items():
                 if view not in missing:
                     try:
-                        existing[view] = EditImage.from_file(path)
+                        existing[view] = EditImage.from_file(self._local_view(view))
                     except (OSError, ValueError):
                         continue
         self.replace_turnaround = not missing_only and not front_only
@@ -687,6 +812,7 @@ class CharacterEditorWindow(QMainWindow):
         self.copy_button.setEnabled(active and self.original is not None and self.project_paths is not None)
         self.save_button.setEnabled(active and bool(self.name_edit.text().strip()))
         self.save_action.setEnabled(self.save_button.isEnabled())
+        self.storage_button.setEnabled(active)
         has_key = has_venice_credentials(self.api_key_edit.text().strip())
         self.refresh_models_button.setEnabled(ready and has_key)
         has_prompt = bool(self.prompt_edit.toPlainText().strip())
@@ -698,12 +824,13 @@ class CharacterEditorWindow(QMainWindow):
         self.generate_button.setEnabled(can_generate_from_text and can_generate_from_image)
         missing = self._missing_views()
         self._update_cost(missing)
-        self.complete_button.setEnabled(active and has_key and bool(missing)
+        self.complete_button.setEnabled(active and has_key and bool(missing) and not self.remote_errors
                                         and ("Front" not in missing or can_generate_from_text)
                                         and (not missing.intersection(("Side", "Back")) or can_generate_from_image))
         for view, (import_button, edit_button, clear_button, reference_button, full_screen_button) in self.view_actions.items():
             has_image = active and not self.previews[view].source.isNull()
             import_button.setEnabled(active)
+            self.remote_buttons[view].setEnabled(active)
             edit_button.setEnabled(has_image)
             full_screen_button.setEnabled(has_image)
             clear_button.setEnabled(active and bool(self.paths[view]))

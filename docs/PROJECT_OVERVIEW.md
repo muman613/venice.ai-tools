@@ -250,14 +250,16 @@ creating the other views. Each image has a **Full Screen** preview. Press
 **Esc** to return to the draft. The editor flags views with
 no visible detail and stops generation when the front image is blank. Keep
 widely reusable characters in the shared global library or save characters
-within a particular project's own directory. The video and slideshow tools
+within a particular project's own directory. The [MediaMan integration](venice-ai-character-editor-user-manual.md#use-mediaman-for-character-views)
+keeps definitions local and stores selected or generated views by resource ID.
+The video and slideshow tools
 use the selected character's description and available views, combining multiple
 views into one reference sheet for reference-based generation.
 
 ![Character Editor showing the front, side and back views of a character](../images/character-editor/01-turnaround.png)
 
-*The Character Editor keeps the character definition and three reference views
-together. Screenshot from an offline demonstration.*
+*The Character Editor shows three reference views and the MediaMan destination
+for saving them. Screenshot from an offline demonstration.*
 
 ### Turn images into text
 

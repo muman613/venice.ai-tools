@@ -81,6 +81,7 @@ from modules.music_video import (
     transcribe_words,
     validate_cues,
 )
+from modules import mediaman
 from modules.title_preview import StillTitlePreview
 from modules.project_wizard import (
     LYRICS_FILE_FILTER, MODEL_KIND_LABELS, NewProjectWizard, OrganizeProjectDialog, RendererOptions,
@@ -878,13 +879,14 @@ class ProjectGenerationWorker(ProjectMediaWorker):
             if referenced:
                 self.progress.emit(0, "The text-to-video model uses character descriptions.")
             return {}
-        images = {character.selection_key: character.reference_image() for character in referenced}
         limit = self.video_option.max_reference_images
+        keys = {character.selection_key for character in referenced}
         if limit and any(
-            sum(name in images for name in set(scene.character_names)) > limit for scene in scenes
+            sum(name in keys for name in set(scene.character_names)) > limit for scene in scenes
         ):
             raise ValueError(f"The selected model supports at most {limit} character images per scene.")
-        return images
+        return {character.selection_key: character.reference_image(self.project_paths.temporary)
+                for character in referenced}
 
     def scan_reusable_scenes(self, prompts, image_clips):
         """Validate existing clips and find which scenes still need rendering."""
@@ -1244,9 +1246,12 @@ class CharacterDialog(QDialog):
         self.image_edit = QLineEdit(character.image_path if character else "")
         browse = QPushButton("Browse...")
         browse.clicked.connect(self.choose_image)
+        remote = QPushButton("MediaMan…")
+        remote.clicked.connect(self.choose_remote_image)
         image_row = QHBoxLayout()
         image_row.addWidget(self.image_edit, 1)
         image_row.addWidget(browse)
+        image_row.addWidget(remote)
         form = QFormLayout()
         form.addRow("Library", self.scope_combo)
         form.addRow("Name", self.name_edit)
@@ -1267,13 +1272,29 @@ class CharacterDialog(QDialog):
         if path:
             self.image_edit.setText(path)
 
+    def choose_remote_image(self):
+        """Select the primary view without copying it into the character library."""
+        try:
+            images = mediaman.pick(self, current=self.image_edit.text().strip())
+        except (ValueError, RuntimeError) as exc:
+            QMessageBox.warning(self, "MediaMan", str(exc))
+            return
+        if images:
+            self.image_edit.setText(images[0])
+
     def validate_and_accept(self):
         """Validate the character name and selected primary reference before saving."""
         if not self.name_edit.text().strip():
             QMessageBox.warning(self, "Missing name", "Enter a character name.")
             return
         path = self.image_edit.text().strip()
-        if path and not Path(path).is_file():
+        if mediaman.remote(path):
+            try:
+                mediaman.parse(path)
+            except ValueError as exc:
+                QMessageBox.warning(self, "Invalid image", str(exc))
+                return
+        if path and not mediaman.remote(path) and not Path(path).is_file():
             QMessageBox.warning(self, "Invalid image", f"The reference image does not exist:\n{path}")
             return
         self.accept()
@@ -2573,7 +2594,9 @@ class ProjectWindow(QMainWindow):
             self.characters = []
         self.character_list.clear()
         for character in self.characters:
-            suffix = f" — {Path(character.image_path).name}" if character.image_path else ""
+            path = character.image_path
+            name = mediaman.parse(path)[2] if mediaman.remote(path) else Path(path).name
+            suffix = f" — {name}" if name else ""
             self.character_list.addItem(character.display_name + suffix)
         selected = self.scenes[self.current_scene_index].character_names if 0 <= self.current_scene_index < len(self.scenes) else []
         self.populate_scene_characters(selected)
