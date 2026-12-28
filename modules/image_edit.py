@@ -43,6 +43,12 @@ class EditModel:
     uncensored: bool = False
 
     @property
+    def max_input_images(self):
+        """Return the advertised reference limit or Venice's fallback for the model."""
+        fallback = 1 if self.constraints.get("combineImages") is False else 3
+        return self.constraints.get("maxInputImages") or fallback
+
+    @property
     def resolutions(self):
         """Return the supported output resolution tiers."""
         return tuple(self.constraints.get("resolutions") or self.pricing.get("resolutions")
@@ -207,10 +213,31 @@ def edit_image(
     Use an EditModel for model-specific validation, or supply its model ID.
     Each request returns a PNG, which can be fed directly into the next edit.
     """
-    if not isinstance(source, EditImage):
-        source = EditImage.from_file(source)
-    source.validate_input()
+    return edit_images(
+        [source], prompt, model=model, api_key=api_key, resolution=resolution,
+        aspect_ratio=aspect_ratio, enhance_prompt=enhance_prompt, safe_mode=safe_mode,
+        api_base_url=api_base_url, timeout=timeout,
+    )
+
+
+def edit_images(
+    sources, prompt, *, model=DEFAULT_MODEL, api_key=None, resolution=None,
+    aspect_ratio=None, enhance_prompt=False, safe_mode=None,
+    api_base_url=API_BASE_URL, timeout=HTTP_TIMEOUT,
+):
+    """Edit one or more ordered image paths or EditImage objects, returning a decoded image."""
     option = model if isinstance(model, EditModel) else EditModel(model, model)
+    sources = list(sources)
+    if not sources:
+        raise ValueError("Add at least one reference image.")
+    if len(sources) > option.max_input_images:
+        raise ValueError(f"{option.model_id} accepts up to {option.max_input_images} input images.")
+    encoded = []
+    for source in sources:
+        if not isinstance(source, EditImage):
+            source = EditImage.from_file(source)
+        source.validate_input()
+        encoded.append(base64.b64encode(source.data).decode("ascii"))
     prompt = prompt.strip()
     if not prompt or len(prompt) > option.prompt_limit:
         raise ValueError(f"Enter an edit prompt of 1 to {option.prompt_limit:,} characters.")
@@ -221,12 +248,13 @@ def edit_image(
     if aspect_ratio and option.aspect_ratios and aspect_ratio not in option.aspect_ratios:
         raise ValueError(f"Unsupported aspect ratio: {aspect_ratio}")
 
-    payload = {
-        "model": option.model_id,
-        "prompt": prompt,
-        "image": base64.b64encode(source.data).decode("ascii"),
-        "output_format": "png",
-    }
+    payload = {"prompt": prompt, "output_format": "png"}
+    if len(encoded) == 1:
+        endpoint = "edit"
+        payload.update(model=option.model_id, image=encoded[0])
+    else:
+        endpoint = "multi-edit"
+        payload.update(modelId=option.model_id, images=encoded)
     if resolution:
         payload["resolution"] = resolution
     if aspect_ratio:
@@ -238,7 +266,7 @@ def edit_image(
 
     try:
         response = requests.post(
-            f"{api_base_url.rstrip('/')}/image/edit",
+            f"{api_base_url.rstrip('/')}/image/{endpoint}",
             headers={**_headers(api_key), "Accept": "image/png"},
             json=payload,
             timeout=timeout,

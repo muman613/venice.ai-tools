@@ -25,7 +25,7 @@ VIEW_DIRECTIONS = {
 
 
 def character_project_paths(project_file):
-    """Resolve a video, slideshow or Suno project document to its character-library root."""
+    """Resolve a supported project document to its character-library root."""
     file = Path(project_file).expanduser().resolve(strict=True)
     data = json.loads(file.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
@@ -36,9 +36,9 @@ def character_project_paths(project_file):
     if (data.get("version") == 1 and isinstance(data.get("model"), dict)
             and isinstance(data.get("renders"), list) and "name" in data and "output_directory" in data):
         return ProjectPaths(file.parent)
-    if data.get("project_type") in ("venice-slideshow", "suno-music"):
+    if data.get("project_type") in ("venice-slideshow", "suno-music", "venice-reference-to-image"):
         return ProjectPaths(file.parent)
-    raise ValueError("Choose an existing video, slideshow or Suno music project JSON file.")
+    raise ValueError("Choose a video, slideshow, Suno music or Reference to Image project JSON file.")
 
 
 def view_prompt(character, view, *, use_reference=None):

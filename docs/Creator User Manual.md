@@ -10,7 +10,7 @@ Venice.ai Tools and Suno Music Project
 
 1. [Start here](#1-start-here) · Install, connect and choose a workflow
 2. [Write and narrate a story](#2-write-and-narrate-a-story) · Story Writer, Illustrated Story, Text Colorizer and Text to Speech
-3. [Create and revise artwork](#3-create-and-revise-artwork) · Image Generator, Image Editor and Character Editor
+3. [Create and revise artwork](#3-create-and-revise-artwork) · Image Generator, Image Editor, Character Editor and Reference to Image
 4. [Describe and find images](#4-describe-and-find-images) · Image to Text and Image Browser
 5. [Make a song](#5-make-a-song) · Suno Music Project and Suno Library
 6. [Edit a recording](#6-edit-a-recording) · Audio Post-Processing
@@ -168,7 +168,7 @@ The blossom examples use *Cherry Tree in Lakones* by Elena Stravoravdi, distribu
 
 ### Character Editor
 
-Run `venice-ai-character-editor`. A turnaround shows the same character from the front, side and back. Use **Global Library** for a reusable keeper. For a character that should travel with a video, slideshow or Suno project, use **Open Project…** and select its JSON file.
+Run `venice-ai-character-editor`. A turnaround shows the same character from the front, side and back. Use **Global Library** for a reusable keeper. For a character that should travel with a video, slideshow, Suno or Reference to Image project, use **Open Project…** and select its JSON file.
 
 1. Choose **New Character** and name the keeper *Mara*. Set **Description** to *Short silver hair, yellow raincoat with three dark buttons, navy boots*. Put *Full-length indigo and amber linocut, plain ivory background* in **Generation prompt**.
 2. Select **Refresh Models** beside the API key. Both model lists show **[Uncensored]** for models Venice identifies as uncensored. Choose compatible models, a tall **Aspect ratio** and a **Front resolution**. Check the USD estimates, then select **Generate Front**. Revise the prompt and repeat until you like the front, or use **Import…**. Select **Generate Missing Views** to complete the turnaround.
@@ -183,6 +183,22 @@ before **Save Character** to upload generated or edited views to the chosen fold
 The character definition stays in your local library.
 
 Use **Copy to Other Library** and save the copy if you want a project version of a global character. Keep the project's `characters/` folder with the manifest.
+
+### Reference to Image
+
+Run `venice-ai-reference-to-image` and choose **New Project…**. Select
+`projects` as the parent and enter *Keeper at dusk*. Choose **Add Image…**
+and select `sources/harbor-light.png` as the base. Use **Add Character…**
+to select Mara from the global library. The app combines her available
+views into a single reference sheet.
+
+Choose **Refresh Models** and select a model with at least two reference
+slots. Use **Browse…** beside **Destination** to select `exports`. In
+**Prompt**, enter *Place Mara on the rocks beside the boat. Keep the
+indigo and amber linocut style and the lighthouse beam.* Choose **Generate**
+to save the settings and a numbered PNG. Select **Open Project…** and
+choose `projects/Keeper at dusk` to revisit the scene.
+[Reference to Image manual](venice-ai-reference-to-image-user-manual.md)
 
 ## 4. Describe and find images
 

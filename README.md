@@ -65,6 +65,7 @@ short descriptions and links to each user manual.
 | Illustrated Story | `venice-ai-illustrated-story` | Manage story projects, edit Markdown with wrapped illustrations and export the reviewed pages as PDF. |
 | Text Colorizer | `venice-ai-colorizer` | Apply a dictionary to a queue of text, Markdown and HTML documents and save colorized HTML reports offline. |
 | Image Generator | `venice-ai-image` | Generate image variants with model-aware dimensions, styles, and parameters. |
+| Reference to Image | `venice-ai-reference-to-image` | Generate PNGs from character views, local images and a prompt. Save the project and choose a separate output folder. |
 | Image Editor | `venice-ai-image-edit` | Compare an original image with successive prompt-driven edits and export revisions. |
 | Image to Text | `venice-ai-image-to-text` | Describe images with Venice vision models, highlight words in stories, organize projects, and review batch filenames and descriptions for a SQLite image catalog. |
 | Image Browser | `venice-ai-image-browser` | Browse local Directory Catalog images and search their saved descriptions and filenames offline. |
@@ -393,6 +394,20 @@ Use **File → New Project…** to create an image project JSON file with the cu
 
 To edit an image, select a model labeled **Image-to-image**. Use **Add Images…** to attach local files and **Add Character…** to pick from the global character library. Character descriptions are included in the edit prompt, and characters with an image contribute a reference. The request needs at least one image. Drag entries to reorder them so the first image is the base image. The model determines how many images the request can include.
 
+## Reference to Image
+
+Run `venice-ai-reference-to-image` or `python venice-ai-reference-to-image.py`
+from a source checkout. Choose **New Project…**, select a parent directory
+and name the project. Use **Add Character…** for shared or project-local
+characters, **Add Image…** for local files or **MediaMan…** for remote images.
+The app downloads MediaMan character views during generation. Enter a prompt, select
+a model and choose a **Destination**. **Generate** saves the request and
+writes a new PNG. **Open Project…** restores the prompt, ordered references
+and results from `project.venice-reference-to-image-project.json`.
+
+See the [Reference to Image user manual](docs/venice-ai-reference-to-image-user-manual.md)
+for character selection, image order and project storage.
+
 ## Image Editor
 
 For the illustrated walkthrough, including iterative edits, revision history,
@@ -504,13 +519,13 @@ Launch the standalone character generator and library manager.
 venice-ai-character-editor
 ```
 
-You can also pass an existing video, slideshow or Suno music project JSON file on the command line, or choose **Open Project…** in the editor. Use **Global Library** for reusable characters and the project library for characters specific to that production. Use **Character Editor…** in the Video Generator, Video Project Builder or Music Slideshow to open the current project’s library.
+You can also pass an existing video, slideshow, Suno music or Reference to Image project JSON file on the command line, or choose **Open Project…** in the editor. Use **Global Library** for reusable characters and the project library for characters specific to that production. Use **Character Editor…** in the Video Generator, Video Project Builder, Music Slideshow or Reference to Image to open the current project’s library.
 
 1. Select a character or choose **New Character**. Enter its name, description and generation prompt.
 2. Select **Refresh Models** beside the API key to update both model lists and the USD estimates for the front, all three views and missing views. Look for **[Uncensored]** on models Venice identifies as uncensored. Choose the models, aspect ratio and front resolution. **Safe mode** controls Venice's blur setting. Use **Generate Front** to review a design or try a revised prompt. Select **Use front prompt as written** to send only the text in **Generation prompt** for the front. Select **Generate Missing Views** to complete the character from the reviewed front, or **Generate All 3 Views** to create a new turnaround in one operation.
 3. Choose **Generate from Image…** for any view to create that angle from an existing character view or a local image file. Select **Full Screen** under any image to inspect it and press **Esc** to return to the draft. Replace a view marked **no visible detail** with **Import…** or regenerate it. The editor stops a turnaround if the front image is blank. Choose **Edit…** to refine an image with the Image Editor's comparison, prompt and revision-history features. Choose **Use This View** to return the selected revision.
 4. To use [MediaMan](#use-mediaman), select **MediaMan…** in any view to choose an existing image. Choose **Save views to MediaMan…** to set the folder and PNG base name for generated, imported or edited views. **Save Character** uploads the new images and saves their IDs locally. If a transfer fails, select **Save Character** again to retry the remaining views.
-5. Global definitions stay under `~/.local/share/venice-ai-video/` and project definitions under `<project>/characters/`. Existing local libraries still use the adjacent `images/` directory. Reference-based video, slideshow and Image Generator requests combine available views into one reference sheet per character. A single view is sent directly.
+5. Global definitions stay under `~/.local/share/venice-ai-video/` and project definitions under `<project>/characters/`. Existing local libraries still use the adjacent `images/` directory. Reference-based video, slideshow, Reference to Image and Image Generator requests combine available views into one reference sheet per character. A single view is sent directly.
 
 ![Character Editor showing three character views](images/character-editor/01-turnaround.png)
 

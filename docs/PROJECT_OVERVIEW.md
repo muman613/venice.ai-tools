@@ -271,6 +271,12 @@ views into one reference sheet for reference-based generation.
 *The Character Editor shows three reference views and the MediaMan destination
 for saving them. Screenshot from an offline demonstration.*
 
+**Reference to Image** lets artists combine shared or project-local characters
+and optional local or MediaMan images in a single scene. Arrange the references,
+describe the action in a prompt and choose a destination for numbered PNGs.
+Reopen the project JSON to recover the prompt, model, reference order and
+saved results. [Reference to Image manual](venice-ai-reference-to-image-user-manual.md)
+
 ### Turn images into text
 
 **Image to Text** turns a local PNG, JPEG, or WebP image into a description,
@@ -464,6 +470,7 @@ project.
 [Suno Library CLI manual](suno-library-user-manual.md) ·
 [Audio Post-Processing manual](venice-ai-audio-post-processing-user-manual.md) ·
 [Video Project Builder manual](venice-ai-video-project-user-manual.md) ·
+[Reference to Image manual](venice-ai-reference-to-image-user-manual.md) ·
 [Image Editor manual](venice-ai-image-edit-user-manual.md) ·
 [Image to Text manual](venice-ai-image-to-text-user-manual.md) ·
 [Image Browser manual](venice-ai-image-browser-user-manual.md) ·

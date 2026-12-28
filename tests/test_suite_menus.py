@@ -37,6 +37,7 @@ def desktop_window_specs():
         ("venice-ai-illustrated-story", None, "IllustratedStoryWindow", ("new_project", "open_project")),
         ("venice-ai-colorizer", "modules.colorizer_gui", "ColorizerWindow", ("new_project", "open_project")),
         ("venice-ai-image", None, "ImageGenerationWindow", ("new_project", "open_project")),
+        ("venice-ai-reference-to-image", None, "ReferenceToImageWindow", ("new_project", "open_project")),
         ("venice-ai-image-edit", "modules.image_edit_gui", "ImageEditorWindow", None),
         ("venice-ai-image-to-text", "modules.image_to_text_gui", "ImageToTextWindow", ("_new_project", "_open_project")),
         ("venice-ai-image-browser", "modules.image_catalog_browser_gui", "ImageCatalogBrowserWindow", None),
