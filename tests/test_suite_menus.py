@@ -224,6 +224,75 @@ class SuiteMenuTests(unittest.TestCase):
                 self.assertEqual(window.planned_durations(), [10, 5])
                 self.assertTrue(window.save_project())
 
+    def test_video_generator_mediaman_retry(self):
+        """Reopen a local project and retry its staged MP4 without repeating generation."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        server = "https://media.example"
+        identifier = "a" * 32
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "Harbor.venice-render.json"
+            fixture = root / "frame.png"
+            Image.new("RGB", (64, 64), "blue").save(fixture)
+            queued = []
+            attempts = []
+
+            def transfer(parent, title, args):
+                """Simulate picker and transfer commands without a real token or server."""
+                if args[0] == "browser":
+                    if "output" in args:
+                        return {"server": server, "container": "library", "folder": "scenes",
+                                "filename": "scene.mp4"}
+                    return {"server": server, "resources": [{"id": identifier, "filename": "frame.png"}]}
+                if args[0] == "download":
+                    shutil.copyfile(fixture, args[-1])
+                    return None
+                attempts.append(Path(args[-1]))
+                if len(attempts) == 1:
+                    raise RuntimeError("Offline")
+                return {"id": "b" * 32, "filename": "scene (2).mp4"}
+
+            def render(worker):
+                """Capture the staged image and emit a finished local render."""
+                queued.append(worker.source_file)
+                worker.image_to_data_url(worker.source_file)
+                worker.output_file.write_bytes(b"render")
+                worker.finished.emit(str(worker.output_file))
+
+            with (patch.object(module.mediaman, "_run", transfer),
+                  patch.object(module.VeniceVideoWorker, "run", render),
+                  patch.object(module.VideoWindow, "ensure_api_key", return_value=True),
+                  patch.object(QMessageBox, "critical") as error,
+                  patch.object(QMessageBox, "information"),
+                  patch.object(QMessageBox, "question", return_value=QMessageBox.Yes)):
+                with isolated_window(command, module, window_class, root) as (window, _):
+                    window.populate_models(module.VideoModelOption("test-image-to-video", "Test", durations=("5s",)))
+                    window.prompt_input.setPlainText("Waves at dusk")
+                    window.remote_source_button.click()
+                    window.remote_output_button.click()
+                    with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")):
+                        window.generate()
+                    deadline = time.monotonic() + 5
+                    while window.thread is not None and time.monotonic() < deadline:
+                        self.app.processEvents()
+                        time.sleep(0.01)
+                    self.assertIsNone(window.thread)
+                    error.assert_called_once()
+                    self.assertTrue(attempts[0].is_file())
+                    self.assertFalse(queued[0].exists())
+                    self.assertIn(identifier, path.read_text())
+                    self.assertNotIn(str(queued[0]), path.read_text())
+                with isolated_window(command, module, window_class, root) as (window, _):
+                    self.assertTrue(window.activate_project(path))
+                    self.assertTrue(window.retry_upload_action.isEnabled())
+                    window.retry_upload_action.trigger()
+                    self.assertEqual(len(queued), 1)
+                    self.assertEqual(attempts[0], attempts[1])
+                    self.assertFalse(attempts[0].exists())
+                    render = module.RenderProject.load(path).renders[0]
+                    self.assertNotIn("pending_upload", render)
+                    self.assertEqual(module.mediaman.parse(render["output"]), (server, "b" * 32, "scene (2).mp4"))
+
     def test_video_generator_reference_model_aspect_ratio(self):
         """Restore a legacy null ratio and send the selected ratio to both quote and queue."""
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")

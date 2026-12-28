@@ -326,8 +326,13 @@ when the selected model offers one. **Model Settings…** provides resolution an
 other model-specific controls. Choose a supported clip length
 and multiplier or let the app plan clips for a total duration. The generator
 creates the clips in order and assembles one MP4 per render, using the
-project name and render number. The project keeps each video's prompt and
+project name and render number for local exports. The project keeps each video's prompt and
 clip plan for later comparison.
+
+The optional [MediaMan integration](../README.md#use-mediaman) lets the generator
+select image inputs and an MP4 destination with a PySide6 picker. Projects stay local.
+MediaMan supplies previews and assigns unique filenames. The generator stages
+images temporarily and retains a completed MP4 for retry if an upload fails.
 
 **Manual scenes** lets you write each timed prompt and render one clip at a
 time. You can review an earlier segment plan, reuse its completed clips and

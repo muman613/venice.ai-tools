@@ -510,9 +510,19 @@ venice-ai-video
    Choose **Aspect ratio** from the model’s supported values. The generator sends that value for each clip and its price quote. If the model determines framing from the source, the selector shows **Model default**. Use **Model Settings…** for resolution and other model-specific options. For image-to-video, choose a starting image. Reference-to-video models can also accept ordered **Reference images** within the displayed limit.
 3. Under **Characters**, select **Choose…** to check one or more shared or project characters. Use **Character Editor…** to create or edit them. The generator reads the latest descriptions for each render. Models that support flat references receive one image per character with views, after any manually selected references. These images count toward the model limit.
 4. Choose a **Clip length** and set **Multiplier**. A 5-second clip at ×3 requests three generations for one 15-second video. The total and clip count update as you edit. If the model has no published durations, the tool marks its suggested lengths as estimated. Choose **Automatic** to enter an exact total and let the tool combine supported lengths.
-5. Choose an **Output directory** or use the project folder. Check **Next render** and describe the complete video in the prompt editor. Select **Generate**.
+5. Choose an **Output destination** or use the project folder. Check **Next render** and describe the complete video in the prompt editor. Select **Generate**.
 
 The generator uses a Venice chat model to divide the prompt into timed segments. It requests quotes when available, generates the clips in order and stitches them with FFmpeg. When you supply a starting image, the last decoded frame of each clip starts the next one. With references alone, each clip uses those references and its own prompt.
+
+### Use MediaMan
+
+On Linux, install the [MediaMan picker](https://github.com/muman613/mediaman) with `python -m pip install -e '.[picker]'` from the MediaMan checkout. Make the `mediaman` command available on your PATH or in `~/.local/bin`. Use a server with thumbnail support and unique upload filenames. Set `MEDIAMAN_URL` to its origin and, for a private CA, set `MEDIAMAN_CA_FILE` to the local certificate path before launching Venice.
+
+Choose **MediaMan…** alongside **Starting image**, **Reference images**, or the final clip end image in **Model Settings…**. Use **Unlock & connect** for a saved MediaMan token, or enter your user token and choose **Connect and save**. Select a file to preview it, check the inputs in order and choose **Use selected**.
+
+Choose **MediaMan…** beside **Output destination** to pick a writable container, folder and MP4 filename. **Generate** downloads the inputs and uploads the finished MP4 with a progress bar for each transfer. **Assemble Video** uploads the combined manual scenes. If a name is taken, MediaMan returns the assigned name, such as `scene (2).mp4`. If an upload fails, choose **File → Retry MediaMan Upload** to send the saved MP4 again.
+
+Projects stay local. They store the server and resource IDs for remote media. MediaMan retrieves the token from GNOME Keyring. Manual scenes, retained intermediate files and pending uploads stay beside the project.
 
 ### Manual scenes
 
@@ -524,7 +534,7 @@ To review an earlier plan, select **Load Scene Plan…** and choose its `*-segme
 
 Venice evaluates each clip separately. **Preferred** indicates a local catalog preference. Only an explicit **uncensored** label indicates the catalog designation. The status log identifies the failed clip, the queue or retrieval step and the error Venice returned. A final job error stops polling. [Venice video errors](https://docs.venice.ai/guides/media/video-generation#errors)
 
-Each video uses the project name and render number, starting with `Harbor Light-1.mp4`. The next render is `Harbor Light-2.mp4`, even after reopening the project or changing the output directory. The generator skips existing files. A failed generation leaves the index available for retry.
+Local videos use the project name and render number, starting with `Harbor Light-1.mp4`. The next render is `Harbor Light-2.mp4`, even after reopening the project or changing the output directory. The generator skips existing files. A failed generation leaves the index available for retry.
 
 The project JSON stores the mode, model, model settings, image paths, character selections, output directory, duration choices and current prompt. Keep the project’s `characters/` directory beside its JSON when moving the project. The `renders` array records each completed video’s index, path, prompt, selected characters, clip lengths and individual segment prompts. Keep the original images accessible. Use **Load Prompt** and **Save Prompt** to exchange TXT or Markdown files. Enable **Retain intermediate files** to keep the segment MP4s, continuation frames and segment plan in a separate folder beside the finished video.
 
