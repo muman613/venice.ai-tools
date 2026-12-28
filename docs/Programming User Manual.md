@@ -38,6 +38,7 @@ shows how the desktop applications use the resulting files.
 - [24. Build a local catalog and video](#24-build-a-local-catalog-and-video)
 - [25. Story Writer projects](#25-story-writer-projects)
 - [26. Illustrated Story](#26-illustrated-story)
+- [27. Reference to Image projects](#27-reference-to-image-projects)
 
 ## 1. Development environment
 
@@ -150,6 +151,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `story_project` for history and exports, `tts` for narration. Venice chat runs in the script. |
 | Illustrated Story | [venice-ai-illustrated-story.py](../venice-ai-illustrated-story.py) | `illustrated_story_project`, `illustrated_story`, `markdown_converter`, WeasyPrint and Qt PDF. |
 | Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library). |
+| Reference to Image | [venice-ai-reference-to-image.py](../venice-ai-reference-to-image.py) | `reference_to_image`, `image_edit`, `image_edit_gui` and the character library in `video_project`. |
 | Image Editor | [venice-ai-image-edit.py](../venice-ai-image-edit.py) | `image_edit`, `image_edit_gui`. The executable dispatches to the CLI when arguments are supplied. |
 | Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_catalog`, `image_catalog_gui`, `image_edit` for image decoding and `colorizer` for highlighting. Arguments select CLI mode. |
 | Image Browser | [venice-ai-image-browser.py](../venice-ai-image-browser.py) | `image_catalog`, `image_catalog_browser_gui`, `image_edit_gui`, `qt_theme`, `qt_window`. An optional argument opens a catalog file or directory. |
@@ -263,6 +265,7 @@ This is the headless API and session implementation for instruction-driven image
 | `resolutions` (property) | Tuple of advertised resolution tiers, or an empty tuple. |
 | `aspect_ratios` (property) | Tuple of single-image aspect ratios. Empty when the model explicitly disables that control. |
 | `prompt_limit` (property) | Maximum prompt character count from metadata or fallback. |
+| `max_input_images` | Uses the model’s advertised limit. Without a limit, the fallback is one for `combineImages=false` and three otherwise. |
 | `base_price(resolution=None)` | Returns the base USD edit price as a float, or `None`. Uses the model's default resolution and quality when available, with a fallback to its inpainting price. Optional image-input and enhancement charges are excluded. |
 
 ### EditImage
@@ -301,6 +304,7 @@ Editing after undo or selecting an earlier revision creates a new branch. Previo
 | --- | --- |
 | `fetch_edit_models(*, api_key=None, api_base_url=API_BASE_URL, timeout=HTTP_TIMEOUT)` | Calls `GET /models?type=inpaint`. Returns a list of `EditModel` values sorted by name. |
 | `edit_image(source, prompt, *, model=DEFAULT_MODEL, api_key=None, resolution=None, aspect_ratio=None, enhance_prompt=False, safe_mode=None, api_base_url=API_BASE_URL, timeout=HTTP_TIMEOUT)` | Accepts an `EditImage` or a file path and a directional prompt. Validates the upload and known model constraints, sends a base64 JSON request to `POST /image/edit`, requests PNG and returns a decoded `EditImage`. |
+| `edit_images(sources, prompt, *, model=DEFAULT_MODEL, api_key=None, resolution=None, aspect_ratio=None, enhance_prompt=False, safe_mode=None, api_base_url=API_BASE_URL, timeout=HTTP_TIMEOUT)` | Accepts ordered paths or `EditImage` objects. One image uses `/image/edit` with `model` and `image`. Multiple images use `/image/multi-edit` with `modelId` and `images`. Returns a decoded `EditImage`. |
 | `main(argv=None)` | CLI entry point. Parses arguments, lists models or runs sequential edits. Returns 0 on success or 1 on an operational failure. Invalid arguments use the standard argparse error exit. |
 
 Pass a discovered `EditModel` to `edit_image()` when local model-specific validation is needed. A string model ID is also accepted. Leaving `resolution`, `aspect_ratio` and `safe_mode` unset preserves the service defaults. The edit response is saved only after decoding. Service failures raise `ImageEditError`, while invalid local inputs can raise `ValueError` or `OSError`.
@@ -931,7 +935,7 @@ Source files [modules/character_editor.py](../modules/character_editor.py) and
 | --- | --- |
 | `VIEWS` | Ordered mapping of `Front`, `Side` and `Back` to the three character image-path fields. |
 | `VIEW_DIRECTIONS` | Required angle instructions for each single-view generation. |
-| `character_project_paths(project_file)` | Validates a supported video, slideshow or Suno project document and returns its `ProjectPaths`. Video Generator uses the JSON parent. Video Project Builder can have a separately recorded media root. |
+| `character_project_paths(project_file)` | Validates a supported video, slideshow, Suno or Reference to Image project document and returns its `ProjectPaths`. Video Generator uses the JSON parent. Video Project Builder can have a separately recorded media root. |
 | `view_prompt(character, view, *, use_reference=None)` | Combines the character name, description and authored generation prompt with the required angle and full-body composition. When `use_reference=True`, includes reference-image continuity instructions for any angle. The default includes continuity instructions for side and back views. |
 | `generation_settings(model, aspect_ratio, *, resolution=None, safe_mode=False)` | Validates framing and returns text-image settings. An explicit tier selects resolution sizing. Otherwise the editor uses automatic sizing with the advertised default or first tier. Quality uses the model default or `high`. |
 | `estimate_character_costs(text_model, edit_model, aspect_ratio, missing, *, resolution=None)` | Returns `(front, total, remaining)` in USD using the front request's sizing and the default edit price. `missing` is an iterable of distinct view names. Each unavailable estimate is `None`. |
@@ -1712,7 +1716,7 @@ print(draft["style"])
 
 Source file [modules/qt_theme.py](../modules/qt_theme.py).
 
-`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 18 graphical applications use the shared palette.
+`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 19 graphical applications use the shared palette.
 
 After creating the File menu with `modules.qt_menus.add_quit_action`, call
 `add_theme_menu(window, settings, default="dark", on_change=None)` to insert
@@ -2963,3 +2967,40 @@ size pair, a printable width and height in points, and optional Markdown
 dimension strings. It returns a fitted width and height in points. The
 desktop window runs `render_story` in a worker thread and loads the temporary
 PDF into `QPdfView`. Export copies that PDF to the chosen destination.
+
+## 27. Reference to Image projects
+
+[modules/reference_to_image.py](../modules/reference_to_image.py) provides a
+project with a separate image destination. The version 1 manifest is
+`project.venice-reference-to-image-project.json` in the project folder.
+
+- `ReferenceProject.create(parent, name)` creates a named directory and
+  default `output/` folder. `ReferenceProject.load(directory)` reads the
+  project without making a Venice request.
+- `project.root` and `project.file` identify the project and its JSON.
+  `project.prompt`, `model_id`, `output_dir`, `references` and `outputs`
+  store the request and results. `project.save(filename=None)` writes the
+  manifest atomically and detects stale saves. Internal paths are relative.
+- `Reference("character", key)` stores a shared or `project:`-qualified
+  selection key. `Reference("image", value)` stores a local path string or a
+  MediaMan resource reference. `project.request_inputs(directory=None)`
+  resolves current character definitions and returns the augmented prompt
+  and ordered image paths. Supply a job-owned directory for MediaMan images
+  or characters with remote views. `generate()` manages that directory and
+  cleans it up after the request.
+- `project.generate(model, *, api_key=None)` uses an `EditModel` or model
+  ID, saves a new PNG without overwriting existing images and returns its
+  path. The desktop app records that path in `project.outputs` and saves
+  the manifest. Credentials are resolved separately.
+
+```python
+from modules.reference_to_image import Reference, ReferenceProject
+
+project = ReferenceProject.load("projects/Harbor Light")
+project.references = [Reference("character", "Mara")]
+project.prompt = "Mara watches the harbor at dusk."
+project.save()
+```
+
+See the [Reference to Image manual](venice-ai-reference-to-image-user-manual.md)
+for the desktop workflow.

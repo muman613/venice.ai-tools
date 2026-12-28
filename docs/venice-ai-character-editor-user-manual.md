@@ -20,20 +20,21 @@ venice-ai-character-editor
 
 Use the File menu to create a character, open a project library, save the
 character, or quit. Create the project itself in its corresponding video,
-slideshow, or Suno music project application. The Help menu provides an About
+slideshow, Suno music or Reference to Image application. The Help menu provides an About
 dialog for the Character Editor.
 Use **View → Toggle Full Screen** (`F11`) to enter or leave full-screen mode.
 
 To open a particular project's character library directly, supply its project JSON.
 
 ```bash
+venice-ai-character-editor "/path/to/project/project.venice-reference-to-image-project.json"
 venice-ai-character-editor "/path/to/project/Harbor Light.venice-render.json"
 venice-ai-character-editor "/path/to/project/song.venice-video-project.json"
 venice-ai-character-editor "/path/to/project/song.venice-slideshow-project.json"
 ```
 
 Suno music project JSON files can also be opened to prepare character assets
-within the music project. Video Generator, Video Project Builder and Music Slideshow provide a
+within the music project. Video Generator, Video Project Builder, Music Slideshow and Reference to Image provide a
 **Character Editor…** button that opens the editor with the current project.
 
 The editor supports the shared [Venice AI API Keyring](venice-ai-keyring-user-manual.md).
@@ -54,12 +55,12 @@ the character-library pane remains independently usable.
 ## 2. Choose a character library
 
 The **Character library** dropdown initially offers **Global Library**. Select
-**Open Project…** and choose an existing video, slideshow or Suno project JSON
+**Open Project…** and choose an existing video, slideshow, Suno or Reference to Image project JSON
 to add that project's library to the dropdown. Switch between the two libraries
 as needed.
 
 - Global characters are available to all video and slideshow projects and the
-  standalone Image Generator.
+  Image Generator and Reference to Image apps.
 - Characters in a project library are available in that particular project.
   The same name may exist in both libraries. The project builders display
   private characters with a `(Project)` suffix and store their selections
@@ -129,7 +130,7 @@ The editor rejects a blank generated view before replacing the draft. If a
 new front is blank, generation stops before the side and back requests.
 
 An existing single-image character appears in the **Front view** pane. When
-multiple views are available, the video, slideshow and Image Generator
+multiple views are available, the video, slideshow, Reference to Image and Image Generator
 applications combine them into one reference sheet for reference-based generation.
 
 ## 4. Generate, import and edit individual views
@@ -166,6 +167,9 @@ JPEG or WebP images to fill or replace the selected view. **Clear** removes the
 view from the draft. Save the character to commit library changes.
 
 ### Use MediaMan for character views
+
+Reference to Image reads the saved character's MediaMan views when generating
+an image. See the [Reference to Image guide](venice-ai-reference-to-image-user-manual.md#use-mediaman-character-views).
 
 Install the [MediaMan picker](../README.md#use-mediaman) on Linux and connect with
 your MediaMan user token. The picker uses GNOME Keyring. Choose **MediaMan…**

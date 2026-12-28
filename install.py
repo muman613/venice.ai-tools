@@ -19,6 +19,7 @@ APPLICATIONS = {
     "venice-ai-illustrated-story": ("Venice AI Illustrated Story", "Office;"),
     "venice-ai-colorizer": ("Venice AI Text Colorizer", "Office;"),
     "venice-ai-image": ("Venice AI Image Generator", "Graphics;"),
+    "venice-ai-reference-to-image": ("Venice AI Reference to Image", "Graphics;"),
     "venice-ai-image-edit": ("Venice AI Image Editor", "Graphics;"),
     "venice-ai-image-to-text": ("Venice AI Image to Text", "Graphics;"),
     "venice-ai-image-browser": ("Venice AI Image Browser", "Graphics;Viewer;"),

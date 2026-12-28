@@ -1,6 +1,6 @@
 # Character system programmer’s guide
 
-The Character Editor, Video Generator, Video Project Builder and Music Slideshow share the
+The Character Editor, Reference to Image, Video Generator, Video Project Builder and Music Slideshow share the
 character library code in [modules/video_project.py](../modules/video_project.py).
 A character can be a reusable identity for the current user or a cast member
 owned by one project. Both libraries can contain a character named Mara.
@@ -10,7 +10,7 @@ owned by one project. Both libraries can contain a character named Mara.
 | Where to save | `CHARACTERS_PATH` | `paths.character_library` |
 | Runtime `Character.scope` | `"global"` | `"project"` |
 | Display label | Mara | Mara (Project) |
-| Key in `Scene.character_names` or `Slide.character_names` | `"Mara"` | `"project:Mara"` |
+| Character selection key | `"Mara"` | `"project:Mara"` |
 
 **The library path controls storage.** The `scope` field controls the display
 label and selection key in memory. Set both when creating a project character.
@@ -37,6 +37,8 @@ The user can switch libraries before choosing **New Character**.
    reloads the definitions when starting a render. In Video Project Builder,
    choose **Reload** on **Scenes & Characters**.
    In a slideshow, choose **Reload Character Library** on **Slides**.
+   Reference to Image reads both libraries when you choose **Add Character…**
+   and again when you generate an image.
 
 The [Video Project Builder](../venice-ai-video-project.py) also has a
 `CharacterDialog` for creating characters directly. Its **Library** selector
@@ -52,8 +54,9 @@ with a project document. It returns a
 
 - Video Project Builder uses its `output_directory` as the root. Relative paths
   start at the JSON file’s parent. An empty or absent value uses that parent.
-- Video Generator (`*.venice-render.json`), slideshow (`venice-slideshow`) and
-  Suno music (`suno-music`) projects use the JSON file’s parent. Changing a
+- Video Generator (`*.venice-render.json`), slideshow (`venice-slideshow`),
+  Suno music (`suno-music`) and Reference to Image (`venice-reference-to-image`)
+  projects use the JSON file’s parent. Changing a
   generator’s output directory leaves the library beside its document.
 
 Each library stores a JSON array alongside its own reference images.
@@ -233,6 +236,16 @@ The video builder adds image tags when the request uses references.
 in automatic mode, requires one in reference mode and uses only text in
 text mode. The standalone [Image Generator](../venice-ai-image.py) uses
 the global library for **Add Character…**.
+
+[Reference to Image](../modules/reference_to_image.py) stores ordered
+`Reference("character", key)` and `Reference("image", value)` entries.
+The image value can be a local path or a MediaMan resource reference.
+`ReferenceProject.request_inputs(directory=None)` resolves both libraries and adds numbered
+character descriptions to the prompt. Each character must have at least one
+view and contributes one image. The first reference is the base image.
+`ReferenceProject.generate()` passes a temporary job directory to
+`Character.reference_image()` for MediaMan or mixed views. The project
+stores the selection keys and direct MediaMan references, never the staging paths.
 
 For the desktop workflow, see the [Character Editor user manual](venice-ai-character-editor-user-manual.md).
 For API signatures, see the [Programming User Manual](Programming%20User%20Manual.md).
