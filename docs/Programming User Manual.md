@@ -1770,6 +1770,14 @@ rectangle for tests or additional placement logic. Content whose minimum size
 can exceed that rectangle should be placed in a resizable `QScrollArea`, with
 primary actions kept outside the scrolled region when they must remain visible.
 
+Story Writer and Text to Speech measure their styled layouts after initializing
+the cost label and narration queue, respectively. The `QScrollArea` caps the
+preferred size, so each window substitutes the content widget's size hint for
+the scroll area's hint. This preserves the
+space Qt reserves for the menu bar. If the preferred height exceeds the
+available height, the window adds the vertical scrollbar's preferred width
+before fitting the window to the screen.
+
 ## 17. Integration, testing and maintenance
 
 ### Calling synchronous APIs from a desktop application

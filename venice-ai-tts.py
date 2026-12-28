@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -39,7 +40,7 @@ from markdown import markdown
 
 from modules.document_queue import scan_directories
 from modules.html_text_extractor import extract_text, extract_text_from_html
-from modules.qt_window import fit_window_to_available_screen
+from modules import qt_window
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.tts_project import TtsProject
@@ -229,7 +230,6 @@ class TextToSpeechWindow(QMainWindow):
         self.settings = QSettings(ORGANIZATION_NAME, APPLICATION_NAME)
 
         self.setWindowTitle("Text to Speech")
-        self.resize(980, 610)
         file_menu = self.menuBar().addMenu("&File")
         self.project_actions = [
             file_menu.addAction("New Project…", self.new_project, "Ctrl+N"),
@@ -378,10 +378,23 @@ class TextToSpeechWindow(QMainWindow):
 
         central = QWidget()
         central.setLayout(layout)
-        self.setCentralWidget(central)
+        scroll = QScrollArea()
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(central)
+        self.setCentralWidget(scroll)
         self.activate_project(TtsProject(), None)
         QTimer.singleShot(0, self, self.refresh_models)
-        fit_window_to_available_screen(self, center=True)
+        # Use the styled queue and controls to size the window. The scroll
+        # area's own size hint is capped and can underestimate the content.
+        self.ensurePolished()
+        layout.activate()
+        preferred = self.sizeHint() - scroll.sizeHint() + central.sizeHint()
+        available = qt_window.available_screen_geometry(self)
+        if available is not None and preferred.height() > available.height():
+            preferred.setWidth(preferred.width() + scroll.verticalScrollBar().sizeHint().width())
+        self.resize(preferred)
+        qt_window.fit_window_to_available_screen(self, center=True)
 
     def apply_style(self, theme="dark"):
         """Apply the selected GUI style."""

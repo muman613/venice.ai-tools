@@ -196,6 +196,8 @@ The **Story Writer** provides a dedicated environment for long-form writing with
 Venice chat models. Choose a model, define reusable genre instructions, and
 develop material through a continuing conversation. Manuscripts, scripts,
 treatments, narration, and visual concepts can all begin here.
+The window opens at the layout's preferred size within the available display
+area. A movable divider lets you adjust the space for the request and response.
 
 Story projects keep submitted prompts, responses, the current draft and the
 export directory. Reopen a project to continue the conversation. Each response
@@ -371,6 +373,8 @@ to keep compatible voices or **Apply Model and Voice to All** for one narrator
 across the queue. A project saves the
 ordered queue, source paths, narration settings and MP3 destinations in JSON.
 Open the project folder and select its JSON file to resume work.
+The window opens at the size required by the queue and controls, with scrollbars
+when the available screen space is smaller.
 
 **Convert Queue** checks saved folders for new files and narrates pending documents.
 **Regenerate All** also narrates completed documents with their saved settings.

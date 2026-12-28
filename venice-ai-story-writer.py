@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from modules import qt_window
 from modules.tts import (
     TTS_MODELS,
     TextToSpeechError,
@@ -51,7 +52,6 @@ from modules.tts import (
 from modules.qt_credentials import api_key_field
 from modules.story_project import ChatEntry, StoryProject
 from modules.venice_credentials import has_venice_credentials, require_venice_api_key, CredentialError
-from modules.qt_window import fit_window_to_available_screen
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 
@@ -700,7 +700,6 @@ class StoryWriterWindow(QMainWindow):
             self.genres_load_error = str(exc)
 
         self.setWindowTitle("Venice AI Story Writer")
-        self.resize(980, 760)
         file_menu = self.menuBar().addMenu("&File")
         self.new_project_action = file_menu.addAction("New Project…", self.new_project, "Ctrl+N")
         self.open_project_action = file_menu.addAction("Open Project…", self.open_project, "Ctrl+Shift+O")
@@ -815,11 +814,24 @@ class StoryWriterWindow(QMainWindow):
 
         self.build_layout()
         add_theme_menu(self, self.settings, on_change=self.apply_style)
-        fit_window_to_available_screen(self, center=True)
 
         shortcut = QShortcut(QKeySequence("Ctrl+Return"), self)
         shortcut.activated.connect(self.send_prompt)
         self.update_cost_estimate()
+
+        # QScrollArea caps its size hint. Measure the styled contents instead,
+        # retaining the space Qt reserves for the menu bar.
+        self.ensurePolished()
+        scroll = self.centralWidget()
+        content = scroll.widget()
+        content.layout().activate()
+        preferred = self.sizeHint() - scroll.sizeHint() + content.sizeHint()
+        available = qt_window.available_screen_geometry(self)
+        if available is not None and preferred.height() > available.height():
+            # Leave room for vertical scrolling without forcing a horizontal bar.
+            preferred.setWidth(preferred.width() + scroll.verticalScrollBar().sizeHint().width())
+        self.resize(preferred)
+        qt_window.fit_window_to_available_screen(self, center=True)
 
         if self.genres_load_error:
             QMessageBox.warning(
