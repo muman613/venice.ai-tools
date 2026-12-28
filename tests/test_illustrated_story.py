@@ -1,8 +1,10 @@
 """Verify local story sizing, PDF text wrapping and failed-preview recovery."""
 
+import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 from PySide6.QtCore import QSize
@@ -10,6 +12,7 @@ from PySide6.QtPdf import QPdfDocument
 from PySide6.QtWidgets import QApplication
 
 from modules.illustrated_story import image_size, render_story
+from modules.illustrated_story_project import IllustratedStoryProject
 
 
 class IllustratedStoryTests(unittest.TestCase):
@@ -69,3 +72,75 @@ class IllustratedStoryTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     render_story(source, output)
                 self.assertEqual(output.read_bytes(), b"previous export")
+
+
+class IllustratedStoryProjectTests(unittest.TestCase):
+    """Exercise project movement, name collisions and recovery with local assets."""
+
+    def test_import_and_reopen(self):
+        """A relocated project restores the draft and renders its images independently."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = IllustratedStoryProject.create(root, "Harbor Light")
+            source = root / "Harbor Light.md"
+            original = '# Story\n\n![Boat](boat.png){width="40%" align="left" wrap="true"}\n\nThe tide.'
+            source.write_text(original, encoding="utf-8")
+            image = root / "boat.png"
+            Image.new("RGB", (100, 100), "red").save(image)
+            text = project.import_markdown(source, "")
+            self.assertFalse(source.exists())
+            self.assertFalse(image.exists())
+            self.assertEqual((project.root / "input/Harbor Light-2.md").read_text(), original)
+            self.assertEqual(text, original.replace("boat.png", "../images/boat.png"))
+            Image.new("RGB", (100, 100), "blue").save(image)
+            reference = project.add_image(image, height="2in")
+            self.assertEqual(reference, '![boat-2](../images/boat-2.png){height="2in"}')
+            self.assertFalse(image.exists())
+            project.save(text + "\n\n" + reference)
+            data = json.loads(project.file.read_bytes())
+            self.assertEqual(data["inputs"], ["input/Harbor Light-2.md"])
+            self.assertEqual(data["images"], ["images/boat.png", "images/boat-2.png"])
+            self.assertEqual(data["draft"], "input/Harbor Light.md")
+            moved = project.root.rename(root / "moved")
+            reopened = IllustratedStoryProject.load(moved)
+            self.assertEqual(reopened.draft.read_text(), text + "\n\n" + reference)
+            render_story(reopened.draft, root / "story.pdf")
+            self.assertTrue((root / "story.pdf").is_file())
+
+    def test_import_failure_preserves_originals(self):
+        """A failed manifest write leaves the original input, image and previous draft intact."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = IllustratedStoryProject.create(root, "Story")
+            project.save("Earlier text")
+            source = root / "new.md"
+            source.write_text("![Boat](boat.png)", encoding="utf-8")
+            image = root / "boat.png"
+            Image.new("RGB", (100, 100)).save(image)
+            with patch.object(project, "_save_manifest", side_effect=OSError("Write failed")):
+                with self.assertRaises(OSError):
+                    project.import_markdown(source, "Earlier text")
+            self.assertEqual(project.draft.read_text(), "Earlier text")
+            self.assertTrue(source.exists())
+            self.assertTrue(image.exists())
+            self.assertEqual(project.inputs, [])
+            self.assertEqual(project.images, [])
+            self.assertEqual(list((project.root / "images").iterdir()), [])
+            self.assertEqual(list((project.root / "input").iterdir()), [project.draft])
+            project.import_markdown(source, "Earlier text")
+            self.assertTrue(project.draft.read_text().startswith("Earlier text\n\n"))
+
+    def test_stale_project_and_invalid_paths(self):
+        """Reject external manifest paths and protect another window's saved draft."""
+        with tempfile.TemporaryDirectory() as directory:
+            project = IllustratedStoryProject.create(directory, "Story")
+            stale = IllustratedStoryProject.load(project.root)
+            project.save("New text")
+            with self.assertRaises(OSError):
+                stale.save("Old text")
+            self.assertEqual(project.draft.read_text(), "New text")
+            data = json.loads(project.file.read_bytes())
+            data["images"] = ["images/../other.png"]
+            project.file.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                IllustratedStoryProject.load(project.root)

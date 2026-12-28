@@ -85,13 +85,19 @@ def read_path(value, root):
     return root / path
 
 
-def create_project(project_class, parent, name, directory, filename):
-    """Create the project folder, output directory and initial manifest together."""
+def create_project_root(parent, name):
+    """Create a new, named project folder under an existing parent."""
     name = name.strip()
     if not name or not name.isprintable() or name in (".", "..") or "/" in name or "\\" in name:
         raise ValueError("Enter a project name without directory separators.")
     root = Path(parent).resolve(strict=True) / name
     root.mkdir()
+    return root
+
+
+def create_project(project_class, parent, name, directory, filename):
+    """Create the project folder, output directory and initial manifest together."""
+    root = create_project_root(parent, name)
     project = project_class(root / directory)
     try:
         project.output_dir.mkdir()

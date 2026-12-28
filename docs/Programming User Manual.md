@@ -148,7 +148,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Application or utility | Entry point | Principal shared dependencies |
 | --- | --- | --- |
 | Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `story_project` for history and exports, `tts` for narration. Venice chat runs in the script. |
-| Illustrated Story | [venice-ai-illustrated-story.py](../venice-ai-illustrated-story.py) | `illustrated_story`, `markdown_converter`, WeasyPrint and Qt PDF. |
+| Illustrated Story | [venice-ai-illustrated-story.py](../venice-ai-illustrated-story.py) | `illustrated_story_project`, `illustrated_story`, `markdown_converter`, WeasyPrint and Qt PDF. |
 | Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library). |
 | Image Editor | [venice-ai-image-edit.py](../venice-ai-image-edit.py) | `image_edit`, `image_edit_gui`. The executable dispatches to the CLI when arguments are supplied. |
 | Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_catalog`, `image_catalog_gui`, `image_edit` for image decoding and `colorizer` for highlighting. Arguments select CLI mode. |
@@ -2686,6 +2686,8 @@ helpers for Text to Speech and Text Colorizer. `scan_directory(directory, *, exc
 returns sorted paths for `.txt`, `.md`, `.html` and `.htm` files, skipping
 symlinks and the optional excluded tree. `stored_path(path, root)` and
 `read_path(value, root)` convert between filesystem paths and manifest strings.
+`create_project_root(parent, name)` validates the name and creates a new
+folder under an existing parent, returning its path.
 `create_project(project_class, parent, name, directory, filename)` creates a
 project with its output folder and returns the project and manifest path.
 `add_documents(project, files, extension, make_job, *, exclude_output=False)`
@@ -2880,6 +2882,29 @@ manifest. A stale writer raises `OSError` if another window changed the
 project. Invalid records or format selections raise `ValueError`.
 
 ## 26. Illustrated Story
+
+[IllustratedStoryProject](../modules/illustrated_story_project.py) manages
+a named folder with `project.venice-illustrated-story-project.json`. The
+version 1 manifest stores `name`, `draft`, `inputs` and `images`. File
+references are relative to the project root.
+
+- `IllustratedStoryProject.create(parent, name)` creates a new project
+  with `input/`, `images/` and an empty `input/<name>.md`.
+  `IllustratedStoryProject.load(directory)` reopens a project directory.
+- `project.root`, `project.file` and `project.draft` give the folder,
+  manifest and editable Markdown paths.
+- `project.import_markdown(source, text)` moves the source into `input/`
+  and linked images into `images/`. It appends the imported text to the
+  supplied editor text, saves the result and returns that string.
+- `project.add_image(source, **layout)` moves a local file into `images/`,
+  records it and returns the Markdown reference. Pass the layout keywords
+  accepted by `image_markdown`. Insert the reference into the text and
+  call `project.save(text)` to write the draft.
+- A failed import preserves the original files. If the project commits but
+  an original cannot be removed, `project.retained` lists its path.
+  Saving a stale project raises `OSError`.
+
+### Standalone layout
 
 [The layout module](../modules/illustrated_story.py) uses WeasyPrint and
 Pango for pagination. Install the [native libraries](linux-installer-user-manual.md#install-from-a-source-checkout)

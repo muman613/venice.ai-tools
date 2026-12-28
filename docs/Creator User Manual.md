@@ -26,7 +26,7 @@ A lighthouse keeper spots an empty boat at dusk. Who brought it ashore? In *Harb
 
 | What you want to make | Where to start | What to keep |
 | --- | --- | --- |
-| An illustrated story | Illustrated Story | Markdown, images and PDF |
+| An illustrated story | Illustrated Story | Project folder and PDF |
 | A narrated story | Story Writer → Text to Speech | Markdown and MP3 |
 | A searchable image collection | Image to Text → Image Browser | Image tree and SQLite database |
 | A song with a lyric video | Suno Music Project → Music Slideshow | Take, matching lyrics, project and MP4 |
@@ -84,18 +84,23 @@ Choose **Export Directory…** to set the folder for manual exports. Select **MD
 
 ### Illustrated Story
 
-Save a copy of your draft as `Harbor Light/keeper.md`. Run
-`venice-ai-illustrated-story` and choose **Open Markdown…** to open
-`keeper.md`. Place the cursor on an empty line above the first paragraph.
-Choose **Add Image**, browse to `sources/harbor-light.png`, choose **Right**
-and enable **Wrap text around image**. Enter `40%` for **Width** and leave
+Make working copies of `keeper.md` and `sources/harbor-light.png` in a scratch
+folder. Illustrated Story moves imported resources into its project. Run
+`venice-ai-illustrated-story`, choose **New Project…**, select `projects`
+and enter `Harbor Illustrated`. Choose **Import Markdown…** and select the
+working copy of `keeper.md`. Place the cursor on an empty line above the
+first paragraph. Choose **Add Image**, browse to the working copy of
+`harbor-light.png`, choose **Right** and enable **Wrap text around image**.
+Enter `40%` for **Width** and leave
 **Height** blank. Choose **OK** to insert this line and preview the layout.
 
 ```markdown
-![harbor-light](sources/harbor-light.png){width="40%" align="right" wrap="true"}
+![harbor-light](../images/harbor-light.png){width="40%" align="right" wrap="true"}
 ```
 
-Choose **Save Markdown**. Select **Letter** or **A4** under **Page size**. Check the
+Choose **Save Markdown** to save `input/Harbor Illustrated.md`. To resume
+later, choose **Open Project…** and select `projects/Harbor Illustrated`.
+Select **Letter** or **A4** under **Page size**. Check the
 text beside the picture and use **Next** to inspect subsequent pages.
 If you change the draft, choose **Refresh Preview**. Use **Export PDF…**
 to save the reviewed pages as `exports/keeper.pdf`. The

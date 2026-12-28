@@ -3,12 +3,59 @@
 Edit a UTF-8 Markdown story, review its pages and save a PDF. The app runs
 locally with WeasyPrint and Qt. It requires no account or Scribus installation.
 
-## Open a story
+## Start Illustrated Story
 
 Install the [suite](../README.md#installation) and run
 `venice-ai-illustrated-story`. From a source checkout, activate the virtual
 environment and run `python venice-ai-illustrated-story.py`. On Debian and
 Ubuntu, install `libpango-1.0-0` and `libpangoft2-1.0-0` for text layout.
+
+## Create a project
+
+1. Choose **New Project…**, select the parent directory and enter a project
+   name such as `Harbor Light`. The app creates a new folder with that name.
+2. Type in the editor or choose **Import Markdown…** to select a UTF-8
+   `.md` or `.markdown` file. Import moves the original file into `input/`
+   and moves its linked local illustrations into `images/`. The app adds
+   the text to the end of the draft and updates its image paths.
+3. Choose **Add Image** to move another illustration into `images/` and
+   insert its reference at the cursor. Both import actions save the draft.
+   Use **Save Markdown** or **File → Save Project** to save typing changes.
+4. Choose **Open Project…** and select the named folder to resume. Use
+   **File → Close Project** to return to standalone Markdown editing.
+
+For example, after importing `keeper.md` and adding `harbor-light.png`,
+the project contains these files.
+
+```text
+Harbor Light/
+  project.venice-illustrated-story-project.json
+  input/
+    Harbor Light.md
+    keeper.md
+  images/
+    harbor-light.png
+```
+
+![Harbor Light project with the working Markdown on the left and the PDF preview on the right.](../images/illustrated-story.png)
+
+The JSON records the working draft, imported files and illustrations as
+paths relative to the project folder. The editor saves to
+`input/Harbor Light.md`. The imported `input/keeper.md` retains its original
+contents. If a filename is already in use, the app adds a suffix such as
+`-2` to the incoming file. The working draft refers to illustrations using
+paths such as `../images/harbor-light.png`. Move the entire folder to keep
+those paths valid.
+
+The project takes ownership of imported files. Use copies for files you
+also need in their original locations. If a source cannot be removed after
+the project saves it, the app lists the retained originals.
+
+## Open a standalone story
+
+With no project open, choose **Open Markdown…** to edit an existing file
+in place. In this mode, **Add Image** references the image at its current
+location.
 
 Save the [Harbor Light artwork](../images/manuals/harbor-light.png) beside
 a file named `Harbor.md` and paste in this example.
@@ -50,8 +97,6 @@ Choose **Open Markdown…** and select `Harbor.md`. The Markdown editor opens
 on the left. The preview shows the illustration on the right and the story
 flowing down its left side. Drag the divider to resize either pane.
 
-![Harbor Light in Illustrated Story with text wrapping around the lighthouse.](../images/illustrated-story.png)
-
 ## Add an image at the cursor
 
 1. Place the cursor where you want the image in the Markdown editor. For a
@@ -67,7 +112,9 @@ flowing down its left side. Drag the divider to resize either pane.
 ![Add Image with right alignment, wrapping and a width of 40 percent.](../images/illustrated-story-add-image.png)
 
 The app uses the image filename without its extension as the description
-and writes a relative path when possible. You can edit the description
+and writes a relative path when possible. In a project, **OK** moves the
+file into `images/` and records it in the JSON. Undo removes the insertion
+from the editor while the image stays in the project. You can edit the description
 in the Markdown. Press **Ctrl+Z** in the editor to undo the insertion.
 Choose **Save Markdown** to write the draft to disk.
 
@@ -105,5 +152,4 @@ itself with blank lines on both sides.
   editor, refresh also picks up external changes to the Markdown file.
   If the preview fails, check the indicated image path or attribute.
 - Select **Export PDF…** and choose a destination. The app saves the exact
-  PDF from the current preview. Save the Markdown separately and keep
-  it with the images for future edits.
+  PDF from the current preview. Use **Save Markdown** to keep your edits.

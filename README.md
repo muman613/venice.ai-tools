@@ -62,7 +62,7 @@ short descriptions and links to each user manual.
 | --- | --- | --- |
 | Production Project | `venice-ai-production` | Import a Suno take and its lyrics, publish Audio Post-Processing mixes, and open portable NLVE timelines. |
 | Story Writer | `venice-ai-story-writer` | Write and revise stories in projects with numbered Markdown and HTML responses. |
-| Illustrated Story | `venice-ai-illustrated-story` | Preview Markdown stories with wrapped illustrations and export the reviewed pages as PDF. |
+| Illustrated Story | `venice-ai-illustrated-story` | Manage story projects, edit Markdown with wrapped illustrations and export the reviewed pages as PDF. |
 | Text Colorizer | `venice-ai-colorizer` | Apply a dictionary to a queue of text, Markdown and HTML documents and save colorized HTML reports offline. |
 | Image Generator | `venice-ai-image` | Generate image variants with model-aware dimensions, styles, and parameters. |
 | Image Editor | `venice-ai-image-edit` | Compare an original image with successive prompt-driven edits and export revisions. |
@@ -326,9 +326,12 @@ Story audio uses the same chunked Venice text-to-speech implementation as the st
 ## Illustrated Story
 
 Run `venice-ai-illustrated-story` or `python venice-ai-illustrated-story.py`
-from a source checkout. Choose **Open Markdown…**, place the cursor in the
-editor and use **Add Image** to insert an illustration with sizing, alignment
-and wrapping. Choose **Save Markdown** to keep your edits. Use **Refresh Preview**
+from a source checkout. Choose **New Project…**, select a parent directory and
+name the project. **Import Markdown…** moves source files into `input/` and
+linked images into `images/`. **Add Image** moves an illustration into the
+project and inserts its reference at the cursor. **Save Markdown** writes
+`input/<projectname>.md`. Use **Open Project…** to reopen the folder or
+**Open Markdown…** to work with a standalone file. Use **Refresh Preview**
 after typing or replacing an image, then review the **Letter** or **A4** pages
 before choosing **Export PDF…**. Layout runs locally with WeasyPrint.
 
@@ -340,7 +343,7 @@ flickered between the trees.
 ```
 
 See the [Illustrated Story user manual](docs/venice-ai-illustrated-story-user-manual.md)
-for image sizing, wrapping, page breaks and a sample story.
+for project folders, image sizing, wrapping, page breaks and a sample story.
 
 ## Image Generator
 

@@ -12,11 +12,12 @@ from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
-    QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
+    QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
 
 from modules.illustrated_story import PAGE_SIZES, image_markdown, render_story
+from modules.illustrated_story_project import IllustratedStoryProject
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
@@ -29,6 +30,7 @@ class AddImageDialog(QDialog):
         super().__init__(parent)
         self.source = source
         self.page_size = page_size
+        self.project = parent.project
         self.markdown = ""
         self.setWindowTitle("Add Image")
         self.resize(480, 0)
@@ -56,6 +58,8 @@ class AddImageDialog(QDialog):
         form.addRow("Width", self.image_width)
         form.addRow("Height", self.image_height)
         form.addRow(QLabel("Leave dimensions blank for automatic sizing. Use %, px, pt, in, cm or mm."))
+        if self.project:
+            form.addRow(QLabel("OK moves the image into the project’s images folder."))
         self.error = QLabel()
         self.error.setWordWrap(True)
         self.error.hide()
@@ -85,12 +89,15 @@ class AddImageDialog(QDialog):
             self.error.show()
             return
         try:
-            self.markdown = image_markdown(
-                self.source, self.source.parent / path, page_size=self.page_size,
-                align=self.alignment.currentText().lower(), wrap=self.wrap.isChecked(),
-                width=self.image_width.text().strip() or None,
-                height=self.image_height.text().strip() or None)
-        except ValueError as exc:
+            image = self.source.parent / path
+            layout = dict(page_size=self.page_size, align=self.alignment.currentText().lower(),
+                          wrap=self.wrap.isChecked(), width=self.image_width.text().strip() or None,
+                          height=self.image_height.text().strip() or None)
+            if self.project:
+                self.markdown = self.project.add_image(image, **layout)
+            else:
+                self.markdown = image_markdown(self.source, image, **layout)
+        except (OSError, ValueError) as exc:
             self.error.setText(str(exc))
             self.error.show()
             return
@@ -123,6 +130,7 @@ class IllustratedStoryWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Venice AI Illustrated Story[*]")
         self.resize(1200, 860)
+        self.project = None
         self.source = None
         self._saved_bytes = None
         self._preview_revision = None
@@ -136,13 +144,18 @@ class IllustratedStoryWindow(QMainWindow):
         self.navigator = self.view.pageNavigator()
 
         menu = self.menuBar().addMenu("&File")
-        self.open_action = menu.addAction("&Open Markdown…", self.open_story, QKeySequence.Open)
+        self.new_project_action = menu.addAction("&New Project…", self.new_project, QKeySequence.New)
+        self.open_project_action = menu.addAction("&Open Project…", self.open_project, QKeySequence.Open)
+        self.close_project_action = menu.addAction("&Close Project", self.close_project)
+        menu.addSeparator()
+        self.open_action = menu.addAction("Open &Markdown…", self.open_story)
         self.save_action = menu.addAction("&Save Markdown", self.save_story, QKeySequence.Save)
         self.add_image_action = menu.addAction("Add &Image…", self.add_image)
         self.refresh_action = menu.addAction("&Refresh Preview", self.refresh, QKeySequence.Refresh)
         self.export_action = menu.addAction("&Export PDF…", self.export_pdf, QKeySequence.SaveAs)
         add_quit_action(self, menu)
-        add_theme_menu(self, QSettings("VeniceAI", "IllustratedStory"))
+        self.settings = QSettings("VeniceAI", "IllustratedStory")
+        add_theme_menu(self, self.settings)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Illustrated Story", "Preview and export illustrated Markdown stories.")
 
@@ -151,6 +164,12 @@ class IllustratedStoryWindow(QMainWindow):
         layout = QVBoxLayout(panel)
         toolbar = QHBoxLayout()
         layout.addLayout(toolbar)
+        self.new_project_button = QPushButton("New Project…")
+        self.new_project_button.clicked.connect(self.new_project_action.trigger)
+        toolbar.addWidget(self.new_project_button)
+        self.open_project_button = QPushButton("Open Project…")
+        self.open_project_button.clicked.connect(self.open_project_action.trigger)
+        toolbar.addWidget(self.open_project_button)
         self.open_button = QPushButton("Open Markdown…")
         self.open_button.clicked.connect(self.open_action.trigger)
         toolbar.addWidget(self.open_button)
@@ -174,7 +193,7 @@ class IllustratedStoryWindow(QMainWindow):
         toolbar.addWidget(self.export_button)
         splitter = QSplitter(Qt.Horizontal)
         self.editor = QPlainTextEdit()
-        self.editor.setPlaceholderText("Open a Markdown story to edit it here.")
+        self.editor.setPlaceholderText("Create a project or open a Markdown story to edit it here.")
         self.editor.textChanged.connect(self._update_controls)
         self.editor.document().modificationChanged.connect(self._update_controls)
         splitter.addWidget(self.editor)
@@ -212,7 +231,7 @@ class IllustratedStoryWindow(QMainWindow):
             button.clicked.connect(lambda checked=False, factor=factor: self._zoom(factor))
             navigation.addWidget(button)
         self._update_controls()
-        self.statusBar().showMessage("Open a Markdown story to preview its pages.")
+        self.statusBar().showMessage("Create or open a project, or open a Markdown story.")
 
     def _zoom(self, factor):
         self.view.setZoomMode(QPdfView.ZoomMode.Custom)
@@ -237,6 +256,11 @@ class IllustratedStoryWindow(QMainWindow):
         self.save_button.setEnabled(self.save_action.isEnabled())
         self.add_image_action.setEnabled(editing)
         self.add_image_button.setEnabled(editing)
+        self.new_project_action.setEnabled(idle)
+        self.new_project_button.setEnabled(idle)
+        self.open_project_action.setEnabled(idle)
+        self.open_project_button.setEnabled(idle)
+        self.close_project_action.setEnabled(idle and self.project is not None)
         self.open_action.setEnabled(idle)
         self.open_button.setEnabled(idle)
         self.refresh_action.setEnabled(editing)
@@ -250,6 +274,61 @@ class IllustratedStoryWindow(QMainWindow):
         self.page.setMaximum(max(1, self.document.pageCount()))
         self.total.setText(f"of {self.document.pageCount()}")
         self._page_changed(self.navigator.currentPage())
+
+    def _project_directory(self):
+        return self.settings.value("paths/projects", str(Path.home()), str)
+
+    def new_project(self):
+        """Create an empty named project beneath a selected parent directory."""
+        parent = QFileDialog.getExistingDirectory(self, "Choose Project Parent Directory",
+                                                  self._project_directory())
+        if not parent:
+            return
+        name, accepted = QInputDialog.getText(self, "New Project", "Project name")
+        if not accepted or not self._confirm_changes():
+            return
+        try:
+            self._activate_project(IllustratedStoryProject.create(parent, name))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "New Project", str(exc))
+
+    def open_project(self):
+        """Reopen the working Markdown in a saved Illustrated Story directory."""
+        directory = QFileDialog.getExistingDirectory(self, "Open Illustrated Story Project",
+                                                     self._project_directory())
+        if not directory or not self._confirm_changes():
+            return
+        try:
+            self._activate_project(IllustratedStoryProject.load(directory))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Open Project", str(exc))
+
+    def _activate_project(self, project, *, force=True):
+        if not self._load_story(project.draft, force=force):
+            return
+        self.project = project
+        self.settings.setValue("paths/projects", str(project.root.parent))
+        self.open_action.setText("Import &Markdown…")
+        self.open_button.setText("Import Markdown…")
+        self.save_action.setText("&Save Project")
+        self.setWindowTitle(f"{project.name}[*] — Venice AI Illustrated Story")
+        self._start_preview()
+
+    def close_project(self):
+        """Close a project after resolving unsaved edits."""
+        if not self._confirm_changes():
+            return
+        self.document.close()
+        self.project = None
+        self.source = None
+        self._saved_bytes = None
+        self.editor.clear()
+        self.open_action.setText("Open &Markdown…")
+        self.open_button.setText("Open Markdown…")
+        self.save_action.setText("&Save Markdown")
+        self.setWindowTitle("Venice AI Illustrated Story[*]")
+        self._update_controls()
+        self.statusBar().showMessage("Create or open a project, or open a Markdown story.")
 
     def _confirm_changes(self):
         if not self.editor.document().isModified():
@@ -274,26 +353,51 @@ class IllustratedStoryWindow(QMainWindow):
         return True
 
     def open_story(self):
-        """Select a local Markdown file and start its first preview."""
+        """Open a standalone story or import a Markdown source into the active project."""
         folder = str(self.source.parent) if self.source else ""
-        path, _ = QFileDialog.getOpenFileName(self, "Open Markdown", folder, "Markdown (*.md *.markdown)")
-        if path and self._confirm_changes() and self._load_story(Path(path), force=True):
-            self._start_preview()
+        if self.project:
+            folder = str(self.project.root.parent)
+        title = "Import Markdown and move its local images into the project" if self.project else "Open Markdown"
+        path, _ = QFileDialog.getOpenFileName(self, title, folder, "Markdown (*.md *.markdown)")
+        if not path:
+            return
+        if self.project:
+            try:
+                text = self.project.import_markdown(path, self.editor.toPlainText())
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Import Markdown", str(exc))
+                return
+            self._saved_bytes = text.encode("utf-8")
+            self.editor.setPlainText(text)
+            self._warn_retained()
+        elif not self._confirm_changes() or not self._load_story(Path(path), force=True):
+            return
+        self._start_preview()
+
+    def _warn_retained(self):
+        if self.project.retained:
+            files = "\n".join(map(str, self.project.retained))
+            QMessageBox.warning(self, "Original files retained",
+                                f"The project saved these resources but could not remove the originals:\n{files}")
 
     def save_story(self):
         """Save the edited Markdown atomically, preserving its original encoding and line endings."""
         if self.source is None:
             return False
         try:
-            if self.source.read_bytes() != self._saved_bytes:
-                raise OSError("The Markdown file changed on disk. Save a copy of your edits before reopening it.")
             text = self.editor.toPlainText()
-            if b"\r\n" in self._saved_bytes:
-                text = text.replace("\n", "\r\n")
-            data = text.encode("utf-8-sig" if self._saved_bytes.startswith(b"\xef\xbb\xbf") else "utf-8")
-            output = QSaveFile(str(self.source))
-            if not output.open(QIODevice.WriteOnly) or output.write(data) != len(data) or not output.commit():
-                raise OSError(output.errorString())
+            if self.project:
+                self.project.save(text)
+                data = text.encode("utf-8")
+            else:
+                if self.source.read_bytes() != self._saved_bytes:
+                    raise OSError("The Markdown file changed on disk. Save a copy of your edits before reopening it.")
+                if b"\r\n" in self._saved_bytes:
+                    text = text.replace("\n", "\r\n")
+                data = text.encode("utf-8-sig" if self._saved_bytes.startswith(b"\xef\xbb\xbf") else "utf-8")
+                output = QSaveFile(str(self.source))
+                if not output.open(QIODevice.WriteOnly) or output.write(data) != len(data) or not output.commit():
+                    raise OSError(output.errorString())
         except OSError as exc:
             QMessageBox.warning(self, "Save Markdown", str(exc))
             return False
@@ -308,24 +412,42 @@ class IllustratedStoryWindow(QMainWindow):
             return
         cursor = self.editor.textCursor()
         dialog = AddImageDialog(self.source, self.page_size.currentText(), self)
-        if dialog.exec() != QDialog.Accepted:
+        result = dialog.exec()
+        dialog.deleteLater()
+        if result != QDialog.Accepted:
             return
         cursor.clearSelection()
         cursor.insertText(dialog.markdown)
         self.editor.setTextCursor(cursor)
         self.editor.setFocus()
+        if self.project:
+            self._warn_retained()
+            self.save_story()
         self._start_preview()
 
     def refresh(self):
         """Preview the draft, reloading external edits only when the editor is clean."""
         if self.source is None or self._worker is not None:
             return
-        if not self.editor.document().isModified() and not self._load_story(self.source):
-            return
+        if not self.editor.document().isModified():
+            if self.project:
+                try:
+                    project = IllustratedStoryProject.load(self.project.root)
+                except (OSError, ValueError) as exc:
+                    QMessageBox.warning(self, "Refresh Preview", str(exc))
+                    return
+                self._activate_project(project, force=False)
+                return
+            if not self._load_story(self.source):
+                return
         self._start_preview()
 
     def _start_preview(self):
         self.document.close()
+        if not self.editor.toPlainText().strip():
+            self._update_controls()
+            self.statusBar().showMessage("Write your story or import a Markdown file.")
+            return
         self._preview_revision = self.editor.document().revision()
         self._worker = PreviewWorker(self.source, self._preview, self.page_size.currentText(),
                                      self.editor.toPlainText(), self)
