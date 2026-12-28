@@ -2887,14 +2887,25 @@ and the root Python requirements. The following example runs without Qt.
 
 ```python
 from pathlib import Path
-from modules.illustrated_story import render_story
+from modules.illustrated_story import image_markdown, render_story
 
 source = Path("keeper.md")
-render_story(source, source.with_suffix(".pdf"), page_size="A4")
+image = image_markdown(source, "sources/harbor-light.png",
+                       width="40%", align="right", wrap=True, page_size="A4")
+draft = image + "\n\n" + source.read_text(encoding="utf-8-sig")
+render_story(source, source.with_suffix(".pdf"), page_size="A4", markdown_text=draft)
 ```
 
-`render_story(source, output, page_size="Letter")` accepts strings or paths,
-reads UTF-8 Markdown and resolves local images relative to the source file.
+`image_markdown(source, image, *, align="center", wrap=False, width=None, height=None, page_size="Letter")`
+validates the image and layout and returns a Markdown image reference.
+The image argument is a filesystem path. The returned reference uses a path
+relative to the story when possible. The dialog inserts that string as a
+single undoable edit.
+
+`render_story(source, output, page_size="Letter", *, markdown_text=None)`
+accepts strings or paths and resolves local images relative to the source
+file. Pass a draft string as `markdown_text` to preview unsaved edits.
+With the default `None`, the function reads UTF-8 Markdown from the source.
 `PAGE_SIZES` maps `Letter` and `A4` to page dimensions in points. The function
 returns `None` and replaces the output only after successful rendering.
 Invalid layout attributes, unsupported page sizes and unreadable images raise

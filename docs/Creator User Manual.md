@@ -84,15 +84,18 @@ Choose **Export Directory…** to set the folder for manual exports. Select **MD
 
 ### Illustrated Story
 
-Save a copy of your draft as `Harbor Light/keeper.md`. Add the following
-line above the opening paragraph, leaving a blank line after it.
+Save a copy of your draft as `Harbor Light/keeper.md`. Run
+`venice-ai-illustrated-story` and choose **Open Markdown…** to open
+`keeper.md`. Place the cursor on an empty line above the first paragraph.
+Choose **Add Image**, browse to `sources/harbor-light.png`, choose **Right**
+and enable **Wrap text around image**. Enter `40%` for **Width** and leave
+**Height** blank. Choose **OK** to insert this line and preview the layout.
 
 ```markdown
-![The lighthouse](sources/harbor-light.png){width="40%" align="right" wrap="true"}
+![harbor-light](sources/harbor-light.png){width="40%" align="right" wrap="true"}
 ```
 
-Run `venice-ai-illustrated-story` and choose **Open Markdown…** to open
-`keeper.md`. Select **Letter** or **A4** under **Page size**. Check the
+Choose **Save Markdown**. Select **Letter** or **A4** under **Page size**. Check the
 text beside the picture and use **Next** to inspect subsequent pages.
 If you change the draft, choose **Refresh Preview**. Use **Export PDF…**
 to save the reviewed pages as `exports/keeper.pdf`. The

@@ -2,10 +2,11 @@
 
 from base64 import b64encode
 from io import BytesIO
+import os
 from pathlib import Path
 import re
 import tempfile
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from bs4 import BeautifulSoup
 from PIL import Image, ImageOps
@@ -48,6 +49,47 @@ def image_size(pixels, available, width=None, height=None):
     return w * scale, h * scale
 
 
+def _available(page_size):
+    if page_size not in PAGE_SIZES:
+        raise ValueError(f"Unsupported page size: {page_size}")
+    return tuple(length - 2 * MARGIN for length in PAGE_SIZES[page_size])
+
+
+def _fit_image(path, available, width, height):
+    try:
+        with Image.open(path) as picture:
+            oriented = ImageOps.exif_transpose(picture)
+            return oriented, image_size(oriented.size, available, width, height)
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise ValueError(f"{path} — {exc}") from exc
+
+
+def image_markdown(source, image, *, align="center", wrap=False, width=None, height=None, page_size="Letter"):
+    """Validate a local image and return its Markdown relative to the story path."""
+    if align not in ("left", "center", "right") or (wrap and align == "center"):
+        raise ValueError("Choose left or right alignment for wrapping.")
+    image = Path(image).absolute()
+    _fit_image(image, _available(page_size), width, height)
+
+    try:
+        path = Path(os.path.relpath(image, Path(source).absolute().parent)).as_posix()
+    except ValueError:
+        # A Windows image on another drive has no relative path.
+        path = image.as_posix()
+    alt = re.sub(r"([\\\[\]])", r"\\\1", image.stem)
+    attributes = []
+    if width:
+        attributes.append(f'width="{width}"')
+    if height:
+        attributes.append(f'height="{height}"')
+    if align != "center":
+        attributes.append(f'align="{align}"')
+    if wrap:
+        attributes.append('wrap="true"')
+    suffix = "{" + " ".join(attributes) + "}" if attributes else ""
+    return f"![{alt}]({quote(path)}){suffix}"
+
+
 def _illustration(tag, folder, available):
     source = tag.get("src", "")
     url = urlsplit(source)
@@ -60,14 +102,9 @@ def _illustration(tag, folder, available):
         raise ValueError(f"Invalid align or wrap attribute: {source}")
     if wrap == "true" and align == "center":
         raise ValueError(f"Choose left or right alignment for wrapping: {source}")
-    try:
-        with Image.open(path) as image:
-            oriented = ImageOps.exif_transpose(image)
-            w, h = image_size(oriented.size, available, tag.get("width"), tag.get("height"))
-            data = BytesIO()
-            oriented.convert("RGBA").save(data, format="PNG")
-    except (OSError, ValueError, Image.DecompressionBombError) as exc:
-        raise ValueError(f"{source} — {exc}") from exc
+    oriented, (w, h) = _fit_image(path, available, tag.get("width"), tag.get("height"))
+    data = BytesIO()
+    oriented.convert("RGBA").save(data, format="PNG")
     # Use a single embedded copy so the renderer never needs filesystem or network access.
     encoded = b64encode(data.getvalue()).decode("ascii")
     tag.attrs = {"alt": tag.get("alt", ""), "src": "data:image/png;base64," + encoded}
@@ -79,9 +116,10 @@ def _illustration(tag, folder, available):
         tag.parent.unwrap()
 
 
-def _story_html(source, page):
-    available = tuple(length - 2 * MARGIN for length in page)
-    document = BeautifulSoup(markdown_body(source.read_text(encoding="utf-8-sig")), "html.parser")
+def _story_html(source, page_size, text):
+    available = _available(page_size)
+    page = PAGE_SIZES[page_size]
+    document = BeautifulSoup(markdown_body(text), "html.parser")
     # Keep story formatting while excluding embedded styles and external resources.
     for tag in document.find_all(["script", "style", "link", "iframe", "object", "embed", "svg"]):
         tag.decompose()
@@ -108,16 +146,19 @@ def _story_html(source, page):
     </style></head><body>{document}</body></html>"""
 
 
-def render_story(source, output, page_size="Letter"):
-    """Render a UTF-8 Markdown path to a PDF path, replacing the output on success."""
+def render_story(source, output, page_size="Letter", *, markdown_text=None):
+    """Render a Markdown file or an in-memory draft to PDF, replacing the output on success.
+
+    The source path provides the base directory for relative illustrations in either case.
+    """
     from weasyprint import HTML, URLFetcher
 
     source, output = Path(source).absolute(), Path(output).absolute()
     if source == output:
         raise ValueError("Choose a separate PDF destination.")
-    if page_size not in PAGE_SIZES:
-        raise ValueError(f"Unsupported page size: {page_size}")
-    html = _story_html(source, PAGE_SIZES[page_size])
+    if markdown_text is None:
+        markdown_text = source.read_text(encoding="utf-8-sig")
+    html = _story_html(source, page_size, markdown_text)
     with tempfile.TemporaryDirectory(dir=output.parent) as directory:
         pdf = Path(directory) / "story.pdf"
         fetcher = URLFetcher(allowed_protocols=("data",), fail_on_errors=True)

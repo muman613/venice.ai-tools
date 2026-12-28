@@ -326,9 +326,11 @@ Story audio uses the same chunked Venice text-to-speech implementation as the st
 ## Illustrated Story
 
 Run `venice-ai-illustrated-story` or `python venice-ai-illustrated-story.py`
-from a source checkout. Choose **Open Markdown…**, select **Letter** or **A4**,
-and review the pages before choosing **Export PDF…**. Use **Refresh Preview**
-after editing the story or its images. Layout runs locally with WeasyPrint.
+from a source checkout. Choose **Open Markdown…**, place the cursor in the
+editor and use **Add Image** to insert an illustration with sizing, alignment
+and wrapping. Choose **Save Markdown** to keep your edits. Use **Refresh Preview**
+after typing or replacing an image, then review the **Letter** or **A4** pages
+before choosing **Export PDF…**. Layout runs locally with WeasyPrint.
 
 ```markdown
 ![A fox by the river](images/fox.png){width="40%" align="right" wrap="true"}

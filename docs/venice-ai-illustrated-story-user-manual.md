@@ -1,6 +1,6 @@
 # Illustrated Story
 
-Open a UTF-8 Markdown story, review its pages and save a PDF. The app runs
+Edit a UTF-8 Markdown story, review its pages and save a PDF. The app runs
 locally with WeasyPrint and Qt. It requires no account or Scribus installation.
 
 ## Open a story
@@ -46,10 +46,30 @@ stairs behind me.
 **Then** I saw the paper.
 ```
 
-Choose **Open Markdown…** and select `Harbor.md`. The preview shows the
-illustration on the right and the story flowing down its left side.
+Choose **Open Markdown…** and select `Harbor.md`. The Markdown editor opens
+on the left. The preview shows the illustration on the right and the story
+flowing down its left side. Drag the divider to resize either pane.
 
 ![Harbor Light in Illustrated Story with text wrapping around the lighthouse.](../images/illustrated-story.png)
+
+## Add an image at the cursor
+
+1. Place the cursor where you want the image in the Markdown editor. For a
+   standalone illustration, use an empty line between paragraphs.
+2. Choose **Add Image**. Select **Browse…** to choose an image, or enter its
+   path relative to the story.
+3. Choose **Left**, **Center** or **Right** under **Alignment**. For a left
+   or right image, select **Wrap text around image** to flow text beside it.
+4. Enter **Width**, **Height** or both. Leave both blank for automatic sizing.
+5. Choose **OK** to insert the Markdown at the cursor and update the preview.
+   **Cancel** leaves the editor and cursor untouched.
+
+![Add Image with right alignment, wrapping and a width of 40 percent.](../images/illustrated-story-add-image.png)
+
+The app uses the image filename without its extension as the description
+and writes a relative path when possible. You can edit the description
+in the Markdown. Press **Ctrl+Z** in the editor to undo the insertion.
+Choose **Save Markdown** to write the draft to disk.
 
 ## Place illustrations
 
@@ -80,9 +100,10 @@ itself with blank lines on both sides.
 - Choose **Letter** or **A4** under **Page size**. Both use 48-point margins.
 - Use **Previous**, **Next** or the **Page** field to move through the story.
   Choose **Fit page**, **Fit width**, **−** or **+** to adjust the preview.
-- After editing the Markdown or replacing an image, select **Refresh Preview**
-  to load the changes. If the preview fails, check the indicated image path
-  or attribute and refresh again.
+- Use **Refresh Preview** after typing changes or replacing an image.
+  With unsaved edits, the preview uses the editor text. With a clean
+  editor, refresh also picks up external changes to the Markdown file.
+  If the preview fails, check the indicated image path or attribute.
 - Select **Export PDF…** and choose a destination. The app saves the exact
-  PDF from the last successful preview. Keep the Markdown and images together
-  for future edits.
+  PDF from the current preview. Save the Markdown separately and keep
+  it with the images for future edits.

@@ -1,52 +1,131 @@
 #!/usr/bin/env python3
-"""Preview local Markdown stories and export the reviewed pages as a PDF."""
+"""Edit and preview local Markdown stories and export the reviewed pages as a PDF."""
 
 from pathlib import Path
 from shutil import copyfile
 import sys
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import QPointF, QSettings, QThread
+from PySide6.QtCore import QIODevice, QPointF, QSaveFile, QSettings, QThread, Qt
 from PySide6.QtGui import QKeySequence
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow,
-    QMessageBox, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+    QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
+    QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
 
-from modules.illustrated_story import PAGE_SIZES, render_story
+from modules.illustrated_story import PAGE_SIZES, image_markdown, render_story
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 
 
+class AddImageDialog(QDialog):
+    """Collect a local image and validate its layout before accepting the insertion."""
+
+    def __init__(self, source, page_size, parent):
+        super().__init__(parent)
+        self.source = source
+        self.page_size = page_size
+        self.markdown = ""
+        self.setWindowTitle("Add Image")
+        self.resize(480, 0)
+        form = QFormLayout(self)
+        path_row = QHBoxLayout()
+        self.path = QLineEdit()
+        self.path.setPlaceholderText("Choose an image or enter its path")
+        path_row.addWidget(self.path)
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self._browse)
+        path_row.addWidget(browse)
+        form.addRow("Image", path_row)
+        self.alignment = QComboBox()
+        self.alignment.addItems(("Left", "Center", "Right"))
+        self.alignment.setCurrentText("Center")
+        form.addRow("Alignment", self.alignment)
+        self.wrap = QCheckBox("Wrap text around image")
+        self.wrap.setEnabled(False)
+        self.alignment.currentTextChanged.connect(self._update_wrap)
+        form.addRow("", self.wrap)
+        self.image_width = QLineEdit()
+        self.image_height = QLineEdit()
+        self.image_width.setPlaceholderText("Auto or 40%")
+        self.image_height.setPlaceholderText("Auto or 2in")
+        form.addRow("Width", self.image_width)
+        form.addRow("Height", self.image_height)
+        form.addRow(QLabel("Leave dimensions blank for automatic sizing. Use %, px, pt, in, cm or mm."))
+        self.error = QLabel()
+        self.error.setWordWrap(True)
+        self.error.hide()
+        form.addRow(self.error)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    def _browse(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Choose Image", str(self.source.parent),
+            "Images (*.png *.jpg *.jpeg *.webp *.gif *.bmp *.tif *.tiff);;All files (*)")
+        if path:
+            self.path.setText(path)
+
+    def _update_wrap(self, alignment):
+        self.wrap.setEnabled(alignment != "Center")
+        if alignment == "Center":
+            self.wrap.setChecked(False)
+
+    def accept(self):
+        """Keep the dialog open when the image or dimensions are invalid."""
+        path = self.path.text().strip()
+        if not path:
+            self.error.setText("Choose an image first.")
+            self.error.show()
+            return
+        try:
+            self.markdown = image_markdown(
+                self.source, self.source.parent / path, page_size=self.page_size,
+                align=self.alignment.currentText().lower(), wrap=self.wrap.isChecked(),
+                width=self.image_width.text().strip() or None,
+                height=self.image_height.text().strip() or None)
+        except ValueError as exc:
+            self.error.setText(str(exc))
+            self.error.show()
+            return
+        super().accept()
+
+
 class PreviewWorker(QThread):
     """Lay out a story in the background while the window stays responsive."""
 
-    def __init__(self, source, output, page_size, parent):
+    def __init__(self, source, output, page_size, markdown_text, parent):
         super().__init__(parent)
         self.source = source
         self.output = output
+        self.markdown_text = markdown_text
         self.page_size = page_size
         self.error = ""
 
     def run(self):
         """Generate the preview or retain the error for the main window."""
         try:
-            render_story(self.source, self.output, self.page_size)
+            render_story(self.source, self.output, self.page_size, markdown_text=self.markdown_text)
         except Exception as exc:
             self.error = str(exc) or type(exc).__name__
 
 
 class IllustratedStoryWindow(QMainWindow):
-    """Review a paginated story and save an exact copy of the preview."""
+    """Edit a story, review its pages and save an exact copy of the preview."""
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Venice AI Illustrated Story")
-        self.resize(940, 860)
+        self.setWindowTitle("Venice AI Illustrated Story[*]")
+        self.resize(1200, 860)
         self.source = None
+        self._saved_bytes = None
+        self._preview_revision = None
         self._worker = None
         self._workspace = TemporaryDirectory()
         self._preview = Path(self._workspace.name) / "preview.pdf"
@@ -58,6 +137,8 @@ class IllustratedStoryWindow(QMainWindow):
 
         menu = self.menuBar().addMenu("&File")
         self.open_action = menu.addAction("&Open Markdown…", self.open_story, QKeySequence.Open)
+        self.save_action = menu.addAction("&Save Markdown", self.save_story, QKeySequence.Save)
+        self.add_image_action = menu.addAction("Add &Image…", self.add_image)
         self.refresh_action = menu.addAction("&Refresh Preview", self.refresh, QKeySequence.Refresh)
         self.export_action = menu.addAction("&Export PDF…", self.export_pdf, QKeySequence.SaveAs)
         add_quit_action(self, menu)
@@ -73,6 +154,12 @@ class IllustratedStoryWindow(QMainWindow):
         self.open_button = QPushButton("Open Markdown…")
         self.open_button.clicked.connect(self.open_action.trigger)
         toolbar.addWidget(self.open_button)
+        self.save_button = QPushButton("Save Markdown")
+        self.save_button.clicked.connect(self.save_action.trigger)
+        toolbar.addWidget(self.save_button)
+        self.add_image_button = QPushButton("Add Image")
+        self.add_image_button.clicked.connect(self.add_image_action.trigger)
+        toolbar.addWidget(self.add_image_button)
         self.refresh_button = QPushButton("Refresh Preview")
         self.refresh_button.clicked.connect(self.refresh_action.trigger)
         toolbar.addWidget(self.refresh_button)
@@ -85,7 +172,15 @@ class IllustratedStoryWindow(QMainWindow):
         self.export_button = QPushButton("Export PDF…")
         self.export_button.clicked.connect(self.export_action.trigger)
         toolbar.addWidget(self.export_button)
-        layout.addWidget(self.view, 1)
+        splitter = QSplitter(Qt.Horizontal)
+        self.editor = QPlainTextEdit()
+        self.editor.setPlaceholderText("Open a Markdown story to edit it here.")
+        self.editor.textChanged.connect(self._update_controls)
+        self.editor.document().modificationChanged.connect(self._update_controls)
+        splitter.addWidget(self.editor)
+        splitter.addWidget(self.view)
+        splitter.setSizes([480, 720])
+        layout.addWidget(splitter, 1)
 
         self.controls = QWidget()
         navigation = QHBoxLayout(self.controls)
@@ -132,34 +227,108 @@ class IllustratedStoryWindow(QMainWindow):
 
     def _update_controls(self):
         idle = self._worker is None
+        editing = idle and self.source is not None
+        modified = self.editor.document().isModified()
         ready = idle and self.document.status() == QPdfDocument.Status.Ready
+        current = ready and self._preview_revision == self.editor.document().revision()
+        self.setWindowModified(modified)
+        self.editor.setReadOnly(not editing)
+        self.save_action.setEnabled(editing and modified)
+        self.save_button.setEnabled(self.save_action.isEnabled())
+        self.add_image_action.setEnabled(editing)
+        self.add_image_button.setEnabled(editing)
         self.open_action.setEnabled(idle)
         self.open_button.setEnabled(idle)
-        self.refresh_action.setEnabled(idle and self.source is not None)
+        self.refresh_action.setEnabled(editing)
         self.refresh_button.setEnabled(self.refresh_action.isEnabled())
         self.page_size.setEnabled(idle)
-        self.export_action.setEnabled(ready)
-        self.export_button.setEnabled(ready)
+        self.export_action.setEnabled(current)
+        self.export_button.setEnabled(current)
+        if ready and not current:
+            self.statusBar().showMessage("Refresh Preview to review your edits before exporting.")
         self.controls.setEnabled(ready)
         self.page.setMaximum(max(1, self.document.pageCount()))
         self.total.setText(f"of {self.document.pageCount()}")
         self._page_changed(self.navigator.currentPage())
 
+    def _confirm_changes(self):
+        if not self.editor.document().isModified():
+            return True
+        choice = QMessageBox.question(
+            self, "Unsaved Markdown", "Save changes to the Markdown story?",
+            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
+        return choice == QMessageBox.Discard or (choice == QMessageBox.Save and self.save_story())
+
+    def _load_story(self, path, *, force=False):
+        try:
+            data = path.read_bytes()
+            text = data.decode("utf-8-sig")
+        except (OSError, UnicodeError) as exc:
+            QMessageBox.warning(self, "Open Markdown", str(exc))
+            return False
+        if force or path != self.source or data != self._saved_bytes:
+            self.source = path
+            self._saved_bytes = data
+            self.setWindowTitle(f"{path.name}[*] — Venice AI Illustrated Story")
+            self.editor.setPlainText(text)
+        return True
+
     def open_story(self):
         """Select a local Markdown file and start its first preview."""
         folder = str(self.source.parent) if self.source else ""
         path, _ = QFileDialog.getOpenFileName(self, "Open Markdown", folder, "Markdown (*.md *.markdown)")
-        if path:
-            self.source = Path(path)
-            self.setWindowTitle(f"{self.source.name} — Venice AI Illustrated Story")
-            self.refresh()
+        if path and self._confirm_changes() and self._load_story(Path(path), force=True):
+            self._start_preview()
+
+    def save_story(self):
+        """Save the edited Markdown atomically, preserving its original encoding and line endings."""
+        if self.source is None:
+            return False
+        try:
+            if self.source.read_bytes() != self._saved_bytes:
+                raise OSError("The Markdown file changed on disk. Save a copy of your edits before reopening it.")
+            text = self.editor.toPlainText()
+            if b"\r\n" in self._saved_bytes:
+                text = text.replace("\n", "\r\n")
+            data = text.encode("utf-8-sig" if self._saved_bytes.startswith(b"\xef\xbb\xbf") else "utf-8")
+            output = QSaveFile(str(self.source))
+            if not output.open(QIODevice.WriteOnly) or output.write(data) != len(data) or not output.commit():
+                raise OSError(output.errorString())
+        except OSError as exc:
+            QMessageBox.warning(self, "Save Markdown", str(exc))
+            return False
+        self._saved_bytes = data
+        self.editor.document().setModified(False)
+        self.statusBar().showMessage(f"Saved {self.source}")
+        return True
+
+    def add_image(self):
+        """Insert an accepted image at the cursor as one undoable edit."""
+        if not self.add_image_action.isEnabled():
+            return
+        cursor = self.editor.textCursor()
+        dialog = AddImageDialog(self.source, self.page_size.currentText(), self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        cursor.clearSelection()
+        cursor.insertText(dialog.markdown)
+        self.editor.setTextCursor(cursor)
+        self.editor.setFocus()
+        self._start_preview()
 
     def refresh(self):
-        """Re-read the story and its images for the selected page size."""
+        """Preview the draft, reloading external edits only when the editor is clean."""
         if self.source is None or self._worker is not None:
             return
+        if not self.editor.document().isModified() and not self._load_story(self.source):
+            return
+        self._start_preview()
+
+    def _start_preview(self):
         self.document.close()
-        self._worker = PreviewWorker(self.source, self._preview, self.page_size.currentText(), self)
+        self._preview_revision = self.editor.document().revision()
+        self._worker = PreviewWorker(self.source, self._preview, self.page_size.currentText(),
+                                     self.editor.toPlainText(), self)
         self._worker.finished.connect(self._preview_finished)
         self._update_controls()
         self.statusBar().showMessage("Preparing preview…")
@@ -203,6 +372,9 @@ class IllustratedStoryWindow(QMainWindow):
         """Keep the workspace available until the preview worker has finished."""
         if self._worker is not None:
             self.statusBar().showMessage("Wait for the preview to finish before closing.")
+            event.ignore()
+            return
+        if not self._confirm_changes():
             event.ignore()
             return
         self.document.close()
