@@ -44,7 +44,7 @@ def _rewrite_links(text, replacements):
 class IllustratedStoryProject:
     """Manage the editable draft and the original resources in a named story folder."""
 
-    def __init__(self, root, name, *, version=2):
+    def __init__(self, root, name, *, version=3):
         self.root = root
         self.name = name
         self.version = version
@@ -60,7 +60,7 @@ class IllustratedStoryProject:
 
     @property
     def _text_folder(self):
-        return "input" if self.version == 1 else "text"
+        return {1: "input", 2: "text", 3: "markdown"}[self.version]
 
     @property
     def draft(self):
@@ -70,7 +70,7 @@ class IllustratedStoryProject:
     @property
     def output_dir(self):
         """Return the default PDF directory for this project's layout."""
-        return self.draft.parent if self.version == 1 else self.root / "output"
+        return self.root / {1: "input", 2: "output", 3: "text"}[self.version]
 
     @classmethod
     def create(cls, parent, name):
@@ -104,7 +104,7 @@ class IllustratedStoryProject:
         snapshot = manifest.read_bytes()
         data = json.loads(snapshot)
         if (not isinstance(data, dict) or data.get("project_type") != PROJECT_TYPE
-                or data.get("version") not in (1, 2)):
+                or data.get("version") not in (1, 2, 3)):
             raise ValueError("Choose an Illustrated Story project directory.")
         name = data.get("name")
         if (not isinstance(name, str) or not name.strip() or not name.isprintable()
@@ -129,7 +129,12 @@ class IllustratedStoryProject:
         return project
 
     def _check_paths(self):
-        folders = ("input", "images") if self.version == 1 else RESOURCE_FOLDERS
+        # Older layouts retain their original paths when reopened and saved.
+        folders = {
+            1: ("input", "images"),
+            2: ("text", "images", "videos", "audio", "output"),
+            3: RESOURCE_FOLDERS,
+        }[self.version]
         for folder in folders:
             path = self.root / folder
             if path.is_symlink() or not path.is_dir():

@@ -16,7 +16,7 @@ Ubuntu, install `libpango-1.0-0` and `libpangoft2-1.0-0` for text layout.
    name such as `Harbor Light`. The app creates a folder with that name under
    **Projects**. Set the parent in **File → Storage Settings…**.
 2. Type in the editor or choose **Import Markdown…** to select a UTF-8
-   `.md` or `.markdown` file. Import copies the original file into `text/`
+   `.md` or `.markdown` file. Import copies the original file into `markdown/`
    and copies its linked local illustrations into `images/`. The app adds
    the text to the end of the draft and updates its image paths.
 3. Choose **Add Image** to copy another illustration into `images/` and
@@ -31,21 +31,22 @@ the project contains these files.
 ```text
 Harbor Light/
   Harbor Light.json
-  text/
-    Harbor Light.md
-    keeper.md
+  video/
+  audio/
   images/
     harbor-light.png
-  videos/
-  audio/
-  output/
+  markdown/
+    Harbor Light.md
+    keeper.md
+  html/
+  text/
 ```
 
 ![Harbor Light with Colorize checked, a centered title, wrapped illustration and the word missing highlighted in the preview.](../images/illustrated-story.png)
 
 The JSON records the working draft, imported files and illustrations as
 paths relative to the project folder. The editor saves to
-`text/Harbor Light.md`. The imported `text/keeper.md` retains its original
+`markdown/Harbor Light.md`. The imported `markdown/keeper.md` retains its original
 contents. If a filename is already in use, the app adds a suffix such as
 `-2` to the incoming file. The working draft refers to illustrations using
 paths such as `../images/harbor-light.png`. Move the entire folder to keep
@@ -53,8 +54,7 @@ those paths valid.
 
 Imported files are independent copies. Edits to the originals stay outside
 the project. Edit the working Markdown file to update the story.
-Older stories with `project.venice-illustrated-story-project.json` and
-`input/` still open and save in their original layout.
+Older stories with `input/` or with a Markdown draft in `text/` still open and save in their original layout.
 
 ## Open a standalone story
 
@@ -195,5 +195,5 @@ itself with blank lines on both sides.
   editor, refresh also picks up external changes to the Markdown file.
   If the preview fails, check the indicated image path or attribute.
 - Select **Export PDF…** and choose a destination. New projects suggest
-  `output/<projectname>.pdf`. The app saves the exact
+  `text/<projectname>.pdf`. The app saves the exact
   PDF from the current preview. Use **Save Markdown** to keep your edits.

@@ -123,9 +123,9 @@ images/starting-image.png
 images/title.png
 characters/characters.json       # when local characters are saved
 characters/images/
-videos/
+markdown/
+html/
 text/
-output/
 video/scenes/tides-of-hate-scene-1.mp4
 video/scenes/tides-of-hate-scene-2.mp4
 video/scenes/image-to-video/

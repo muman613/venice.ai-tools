@@ -127,7 +127,7 @@ class SuiteMenuTests(unittest.TestCase):
         cls.specs = list(desktop_window_specs())
 
     def test_storage_settings_persist_and_are_shared_across_apps(self):
-        """Rebase all output defaults when the shared Projects directory changes."""
+        """Save only the Projects root and create resources when a project is named."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             image = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-image")
@@ -136,38 +136,30 @@ class SuiteMenuTests(unittest.TestCase):
                 old_settings = QSettings(str(root / "suite.ini"), QSettings.IniFormat)
                 old_settings.setValue("directories/images", str(root / "Old images"))
                 old_settings.sync()
-                self.assertEqual(suite_storage.output_directory("images"), root / "Standalone/images")
                 settings = StorageDialog(window)
                 settings.saved.connect(window.refresh_storage_defaults)
                 projects = root / "New workspace"
-                standalone = projects / "Standalone"
-                locations = {
-                    "projects": projects, "video": standalone / "videos", "audio": standalone / "audio",
-                    "images": standalone / "images", "markdown": standalone / "text", "html": standalone / "output",
-                }
+                self.assertEqual(set(settings.fields), {"projects"})
                 settings.fields["projects"].setText(str(projects))
-                for key, path in locations.items():
-                    self.assertEqual(settings.fields[key].text(), str(path))
-                    self.assertEqual(settings.fields[key].isReadOnly(), key != "projects")
                 self.assertFalse(projects.exists())
                 settings.accept()
-                self.assertEqual(window.output_dir_edit.text(), str(locations["images"]))
-                self.assertEqual(suite_storage.directories(), locations)
-                self.assertTrue(all(path.is_dir() for path in locations.values()))
+                self.assertEqual(suite_storage.directories(), {"projects": projects})
+                self.assertFalse(projects.exists())
                 self.assertFalse(old_settings.contains("directories/images"))
                 with self.assertRaises(ValueError):
                     suite_storage.save_directories({"projects": "relative"})
-                self.assertEqual(suite_storage.directories(), locations)
+                self.assertEqual(suite_storage.project_directory(), projects)
                 with isolated_window(*speech, root) as (narrator, _):
-                    self.assertEqual(narrator.project.output_dir, locations["audio"])
-                    with patch.object(speech[1].QInputDialog, "getText", return_value=("Chapter", True)):
+                    with patch.object(speech[1].QInputDialog, "getText", return_value=("demo-1", True)):
                         self.assertTrue(narrator.new_project())
-                    self.assertEqual(narrator.project_path.parent, locations["projects"] / "Chapter")
-                    self.assertEqual(narrator.project.output_dir, narrator.project_path.parent / "audio")
-                    for folder in ("images", "videos", "audio", "text", "output"):
-                        self.assertTrue((narrator.project_path.parent / folder).is_dir())
+                    project = projects / "demo-1"
+                    self.assertEqual(narrator.project_path.parent, project)
+                    self.assertEqual(narrator.project.output_dir, project / "audio")
+                    self.assertEqual(list(projects.iterdir()), [project])
+                    self.assertEqual({p.name for p in project.iterdir() if p.is_dir()},
+                                     {"video", "audio", "images", "markdown", "html", "text"})
                     with self.assertRaises(FileExistsError):
-                        suite_storage.new_project_file("Chapter", ".json")
+                        suite_storage.new_project_file("demo-1", ".json")
                     with self.assertRaises(ValueError):
                         suite_storage.new_project_file("../outside", ".json")
 
@@ -279,7 +271,7 @@ class SuiteMenuTests(unittest.TestCase):
                 self.assertEqual(window.selected_video_model(), model.model_id)
                 self.assertEqual(window.source_file_edit.text(), str(moved.parent / "images/start.png"))
                 self.assertEqual(window.reference_files, [str(moved.parent / "images" / name) for name in ("b.png", "a.png")])
-                self.assertEqual(window.output_dir_edit.text(), str(moved.parent))
+                self.assertEqual(window.output_dir_edit.text(), str(moved.parent / "video"))
                 self.assertEqual(window.prompt_input.toPlainText(), "Waves at dusk")
                 self.assertEqual(window.current_model_settings()["resolution"], "720p")
                 self.assertEqual(window.planned_durations(), [10, 10, 10])
@@ -658,7 +650,7 @@ class SuiteMenuTests(unittest.TestCase):
                     self.assertEqual([item["prompt"] for item in queued], ["A boat drifts into view."])
                     post.assert_called_once()
                     self.assertEqual(post.call_args.args[0], module.VIDEO_QUOTE_URL)
-                    self.assertFalse((project.parent / "Manual-1.mp4").exists())
+                    self.assertFalse((project.parent / "video" / "Manual-1.mp4").exists())
                 with isolated_window(command, module, window_class, root) as (window, _):
                     self.assertTrue(window.activate_project(project))
                     self.assertTrue(window.manual_scenes.isChecked())
@@ -672,7 +664,7 @@ class SuiteMenuTests(unittest.TestCase):
                     saved = module.RenderProject.load(project)
                     self.assertEqual(saved.prompt, "Original overview")
                     self.assertEqual(saved.renders[0]["segment_prompts"], saved.scene_prompts)
-                    self.assertTrue((project.parent / "Manual-1.mp4").is_file())
+                    self.assertTrue((project.parent / "video" / "Manual-1.mp4").is_file())
                     self.assertTrue(clip.is_file())
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg and FFprobe")
@@ -801,7 +793,7 @@ class SuiteMenuTests(unittest.TestCase):
                     self.assertTrue(all("reference_image_urls" not in item for item in queued))
                     duration = subprocess.check_output([
                         "ffprobe", "-v", "error", "-show_entries", "format=duration",
-                        "-of", "default=nw=1:nk=1", str(path.parent / "Harbor-1.mp4"),
+                        "-of", "default=nw=1:nk=1", str(path.parent / "video" / "Harbor-1.mp4"),
                     ])
                     self.assertAlmostEqual(float(duration), 3, delta=0.1)
                 with isolated_window(command, module, window_class, root) as (window, _):
@@ -815,16 +807,16 @@ class SuiteMenuTests(unittest.TestCase):
                         render(window)
                     error.assert_called_once()
                     self.assertEqual(window.output_preview.text(), "Harbor Light-2.mp4")
-                    self.assertFalse((path.parent / "Harbor Light-2.mp4").exists())
+                    self.assertFalse((path.parent / "video" / "Harbor Light-2.mp4").exists())
                     render(window)
-                    self.assertTrue((path.parent / "Harbor Light-2.mp4").is_file())
+                    self.assertTrue((path.parent / "video" / "Harbor Light-2.mp4").is_file())
                     self.assertEqual(json.loads(path.read_text())["name"], "Harbor Light")
                     history = json.loads(path.read_text())["renders"]
                     self.assertEqual([item["index"] for item in history], [1, 2])
                     self.assertEqual([item["prompt"] for item in history], ["First prompt", "Second prompt"])
                     self.assertEqual(history[0]["segment_prompts"], [item["prompt"] for item in queued[:3]])
                     self.assertEqual(history[1]["character_names"], ["Mara"])
-                    (path.parent / "Harbor Light-3.mp4").touch()
+                    (path.parent / "video" / "Harbor Light-3.mp4").touch()
                     self.assertEqual(window.project.next_output()[0], 4)
 
     def test_image_generator_creates_and_reopens_native_project(self):
@@ -1090,7 +1082,8 @@ class SuiteMenuTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 isolated_window(command, module, window_class, Path(directory)) as (window, _):
             root = Path(directory) / "Harbor"
-            output = root / "output"
+            markdown = root / "markdown"
+            html = root / "html"
             with patch.object(module.QInputDialog, "getText", return_value=("Harbor", True)):
                 window.new_project_button.click()
             window.models_loaded_once = True
@@ -1113,14 +1106,14 @@ class SuiteMenuTests(unittest.TestCase):
             self.assertTrue(window.md_checkbox.isChecked())
             self.assertTrue(window.html_checkbox.isChecked())
             send("Begin", "# First")
-            self.assertEqual((output / "Harbor-1.md").read_text(), "# First")
-            first_html = (output / "Harbor-1.html").read_text()
+            self.assertEqual((markdown / "Harbor-1.md").read_text(), "# First")
+            first_html = (html / "Harbor-1.html").read_text()
             self.assertIn("<h1>First</h1>", first_html)
             self.assertNotIn("Begin", first_html)
             window.html_checkbox.click()
             send("Continue", "# Second")
-            self.assertEqual((output / "Harbor-2.md").read_text(), "# Second")
-            self.assertFalse((output / "Harbor-2.html").exists())
+            self.assertEqual((markdown / "Harbor-2.md").read_text(), "# Second")
+            self.assertFalse((html / "Harbor-2.html").exists())
             window.html_checkbox.click()
             window.md_checkbox.click()
             window.html_checkbox.click()
@@ -1139,11 +1132,11 @@ class SuiteMenuTests(unittest.TestCase):
             messages = send("Finish", "# Third")
             self.assertEqual([message["content"] for message in messages[-5:]],
                              ["Begin", "# First", "Continue", "# Second", "Finish"])
-            third_html = (output / "Harbor-3.html").read_text()
+            third_html = (html / "Harbor-3.html").read_text()
             self.assertIn("<h1>Third</h1>", third_html)
             self.assertNotIn("Finish", third_html)
             self.assertNotIn("Second", third_html)
-            self.assertFalse((output / "Harbor-3.md").exists())
+            self.assertFalse((markdown / "Harbor-3.md").exists())
             with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
                 window.clear_response_button.click()
             self.assertFalse(module.StoryProject.load(root).history)

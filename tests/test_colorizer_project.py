@@ -27,6 +27,18 @@ class ColorizerProjectTests(unittest.TestCase):
         (self.root / "ignore.json").write_text("{}")
         (self.project.output_dir / "chapter.html").write_text("Existing")
 
+    def test_html_source_copy_is_separate_from_report(self):
+        """Keep the HTML input readable after a save and reopen."""
+        project, path = ColorizerProject.create(self.root, "Portable", copy_sources=True)
+        source = self.root / "notes/summary.html"
+        self.assertEqual(project.add_files([source]), 1)
+        project.save(path)
+        restored = ColorizerProject.load(path)
+        job = restored.jobs[0]
+        self.assertEqual(job.source, path.parent / "html/sources/summary.html")
+        self.assertEqual(job.source.read_bytes(), source.read_bytes())
+        self.assertEqual(job.output, path.parent / "html/summary.html")
+
     def test_mixed_documents_and_rescan(self):
         """Keep sources and prior results safe when scanning a project more than once."""
         self.assertEqual(self.project.add_directory(self.root), 3)

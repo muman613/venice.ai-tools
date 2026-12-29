@@ -1337,7 +1337,7 @@ class StoryWriterWindow(QMainWindow):
         if not self.project or self.save_project():
             if self.project:
                 filenames = ", ".join(f"{self.project.name}-{entry.number}.{suffix}" for suffix in entry.formats)
-                status = f"{status} · Saved {filenames} in output/"
+                status = f"{status} · Saved {filenames} in the project"
             self.status_label.setText(status)
         self.set_generating(False)
 

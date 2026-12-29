@@ -131,21 +131,20 @@ can update its standalone form at that point.
 [modules.suite_storage](../modules/suite_storage.py) uses a single
 `QSettings.IniFormat` file under Qt's `GenericConfigLocation`. The
 `[directories]` group stores `projects`, which defaults to `~/Venice AI/Projects`.
-The keys `video`, `audio`, `images`, `markdown` and `html` map to folders
-`videos`, `audio`, `images`, `text` and `output` under `Projects/Standalone/`.
-Earlier independent output settings are ignored. New projects include the
-same five resource folders alongside any app-specific folders. Low-level project APIs still accept
+Saving the setting creates no directories. New projects get `video`, `audio`,
+`images`, `markdown`, `html` and `text` beneath their named folder.
+Apps may add working directories. Low-level project APIs still accept
 explicit parents for embedding, tests and nested production projects.
 
 | API | Behavior |
 | --- | --- |
 | `settings_path()` | Return the shared `venice-ai-tools/settings.ini` path. |
 | `directories(projects=None)` | Return a mapping of directory keys to `Path` objects for the saved root or a proposed absolute root. |
-| `save_directories(values)` | Validate `values["projects"]`, create the root and its standalone directories, then sync the INI file. Raises `ValueError` or `OSError` on failure. |
-| `document_queue.create_project_root(parent, name)` | Create a new named folder and the five directories in `document_queue.RESOURCE_FOLDERS`. |
+| `save_directories(values)` | Validate and persist `values["projects"]` without creating directories. Raises `ValueError` or `OSError` on failure. |
+| `document_queue.create_project_root(parent, name)` | Create a new named folder and the six directories in `document_queue.RESOURCE_FOLDERS`. |
 | `document_queue.remove_empty_project(root)` | Remove empty standard folders and an empty root after a failed creation. |
 | `project_directory(*, create=False)` | Return the resolved parent. With `create=True`, initialize the settings file on first use and ensure the parent exists. |
-| `output_directory(kind)` | Return the standalone directory for an asset type. |
+| `output_directory(kind)` | Return the Projects root for standalone file dialogs, falling back to the home directory if the root is missing. |
 | `new_project_file(name, suffix)` | Reserve a new named directory and return the manifest path. The caller writes the file. |
 | `project_destination(root, directory)` | Resolve a local destination and reject paths outside the project. |
 | `video_project.project_asset(root, source, folder, *, reuse=True)` | Return an existing internal path or copy a local source to a project subfolder. Reuse identical files by default and suffix name conflicts. |
@@ -1101,7 +1100,7 @@ Both input and output must be distinct files for muxing. The output slot is clea
 | --- | --- |
 | `_character_from_record(record, directory)` | Resolve a saved library-relative reference image for a character. |
 | `_is_project_document(candidate)` | Recognize video project JSON by filename or contents. |
-| `_create_project_directories(paths, created_dirs)`, `_rollback_project_assets(installed, created_dirs)` | Track created directories and installed assets for recovery if organization fails. |
+| `_create_project_directories(paths, created_dirs, *, new=False)`, `_rollback_project_assets(installed, created_dirs)` | Track created directories and installed assets for recovery if organization fails. |
 | `_install_project_asset(source, directory, *, link=False, reuse=False)` | Allocate a collision-safe destination and install the resource, optionally linking or reusing identical content. |
 | `publish_new_file(source, destination)` | Publish a file exclusively by hard link, falling back to `_copy_new_file` when links are unsupported. An occupied destination raises `FileExistsError`. |
 | `_asset_version(path)`, `_remove_original_assets(sources, original_versions)` | Track original filesystem identity/version and remove an original only while its recorded version is still current and its destination is present. |
@@ -2449,7 +2448,7 @@ The optional [modules.image_to_text_project](../modules/image_to_text_project.py
 project API uses a version 1 `project.venice-image-to-text-project.json` manifest
 in a named directory created beneath the suite project directory. The name
 entered in the New Project dialog becomes the project name, and
-`images/` and `descriptions/` contain numbered project-named assets. New images
+`images/` and `html/` contain numbered project-named assets. Older manifests use `descriptions/`. New images
 use the filename `<project>-<image number>-r01.<extension>` and story exports
 use `<project>-<description number>.html`. Existing image paths without the
 revision suffix remain valid. The manifest
@@ -2479,7 +2478,7 @@ when available.
 | `project.copy_catalog_entry(suggestion, *, render_story=story_html)` | Load the approved `CatalogSuggestion.source` file, verify its SHA-256 digest, copy the image and description into numbered assets, and save the manifest. Return `(ProjectImage, ProjectDescription, EditImage)` with the loaded snapshot. Preserve the source and project settings. Reject empty descriptions or changed images with `ValueError`. |
 | `project.image_path(image)` | Resolve a `ProjectImage` within the project image directory. |
 | `project.story_name(description)` | Return the numbered story name for its generated or exported description. |
-| `project.export_description(number, *, render_story=story_html)` | Save a generated record to a numbered UTF-8 HTML file in `descriptions/`, returning its path and preserving existing unrelated files. |
+| `project.export_description(number, *, render_story=story_html)` | Save a generated record to a numbered UTF-8 HTML file in the project’s `description_dir`, returning its path and preserving existing unrelated files. |
 
 The optional `render_story` callable accepts the saved Markdown and returns
 an HTML string. The GUI passes the selected dictionary, font and frequency
@@ -2742,8 +2741,7 @@ manager separately on the target platform using a test credential.
 [modules/colorizer_project.py](../modules/colorizer_project.py) manages a
 version 1 `venice-colorizer` project. Its `project.venice-colorizer-project.json`
 manifest stores a dictionary UUID, the frequency option and an ordered list
-of source paths, output filenames, statuses and errors. The `output/` directory
-is relative to the manifest. Internal source paths are relative and external
+of source paths, output filenames, statuses and errors. The `output_dir` field selects `html/` for new projects and defaults to `output/` for older projects. Internal source paths are relative and external
 paths are absolute.
 
 | API | Behavior |
@@ -2766,7 +2764,10 @@ symlinks and the optional excluded tree. `stored_path(path, root)` and
 folder under an existing parent, returning its path.
 `create_project(project_class, parent, name, directory, filename, *, copy_sources=False)` creates a
 project with its output folder and returns the project and manifest path. With
-`copy_sources=True`, the queue imports external documents into `documents/`.
+`copy_sources=True`, the queue imports external documents by format.
+`document_folder(source, *, html_reports=False)` returns `markdown`, `text`
+or `html`. Text Colorizer uses `html/sources` for copied HTML inputs so
+reports can be written to `html/`.
 `add_documents(project, files, extension, make_job, *, exclude_output=False)`
 calls `make_job(source, output)` for each new document and returns the count.
 
@@ -2913,14 +2914,13 @@ timeline available for retry.
 ## 25. Story Writer projects
 
 [modules/story_project.py](../modules/story_project.py) stores a version 1
-`project.venice-story-writer-project.json` beside the project's `output/`
-directory. `StoryProject.create(parent, name)` creates a named folder.
+`project.venice-story-writer-project.json` beside the project’s resource folders. `StoryProject.create(parent, name)` creates a named folder.
 `StoryProject.load(directory)` reads the folder and validates the manifest.
 Both return a `StoryProject`. The `root`, `file` and `output_dir` paths identify
-the project, manifest and automatic exports.
+the project, manifest and Markdown output folder. New projects store HTML replies in `html/`. Older projects retain `output/` for both formats.
 
 The `draft` holds the request editor text. The `export_directory` is a
-`Path` for manual saves. It defaults to `output/`. Paths inside the project
+`Path` for manual saves. It defaults to `markdown/` in new projects. Paths inside the project
 are relative in the manifest. `formats` is a tuple containing `"md"`,
 `"html"` or both. New projects default to `("md", "html")`. Each completed `ChatEntry` retains its own formats and
 response number. `entries` includes unanswered requests. `history` returns
@@ -2947,7 +2947,7 @@ with TemporaryDirectory() as parent:
     restored = StoryProject.load(project.root)
     assert restored.history[0].prompt == project.draft
     assert (restored.output_dir / "Harbor-1.md").read_text(encoding="utf-8") == entry.response
-    assert (restored.output_dir / "Harbor-1.html").is_file()
+    assert (restored.root / "html/Harbor-1.html").is_file()
 ```
 
 `save()` commits the manifest atomically and assigns numbers, skipping
@@ -2961,20 +2961,20 @@ project. Invalid records or format selections raise `ValueError`.
 
 [IllustratedStoryProject](../modules/illustrated_story_project.py) manages
 a named folder with `<name>.json`. The
-version 2 manifest stores `name`, `draft`, `inputs` and `images`. File
+version 3 manifest stores `name`, `draft`, `inputs` and `images`. File
 references are relative to the project root.
 
 - `IllustratedStoryProject.create(parent, name)` creates a new project
-  with the five standard folders and an empty `text/<name>.md`.
+  with the six standard folders and an empty `markdown/<name>.md`.
   `IllustratedStoryProject.load(directory)` also opens version 1 projects
   with `project.venice-illustrated-story-project.json` and `input/`.
-  The constructor accepts `version=2` by default. Version 1 projects retain
-  their layout on save.
+  The constructor accepts `version=3` by default. Older projects retain
+  their layout on save. Version 2 uses `text/` for Markdown and `output/` for PDFs.
 - `project.root`, `project.file` and `project.draft` give the folder,
   manifest and editable Markdown paths.
-- `project.output_dir` gives the suggested PDF folder, `output/` for new
+- `project.output_dir` gives the suggested PDF folder, `text/` for new
   projects and the draft folder for version 1.
-- `project.import_markdown(source, text)` copies the source into `text/`
+- `project.import_markdown(source, text)` copies the source into `markdown/` for new projects
   and linked images into `images/`. It appends the imported text to the
   supplied editor text, saves the result and returns that string.
 - `project.add_image(source, **layout)` copies a local file into `images/`,
@@ -3042,11 +3042,11 @@ PDF into `QPdfView`. Export copies that PDF to the chosen destination.
 ## 27. Reference to Image projects
 
 [modules/reference_to_image.py](../modules/reference_to_image.py) provides a
-project with an `output/` directory for generated images. The version 1 manifest is
+project with an `images/` directory for generated images. The version 1 manifest is
 `project.venice-reference-to-image-project.json` in the project folder.
 
 - `ReferenceProject.create(parent, name)` creates a named directory and
-  default `output/` folder. `ReferenceProject.load(directory)` reads the
+  default `images/` folder. `ReferenceProject.load(directory)` reads the
   project without making a Venice request.
 - The desktop window uses the suite project directory, copies external local
   references into `images/` and limits new output destinations to the project folder.

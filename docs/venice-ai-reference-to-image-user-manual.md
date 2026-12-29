@@ -13,7 +13,7 @@ From a source checkout, activate the Python environment and run
 1. Choose **New Project…**, enter a name
    such as *Harbor Light*. The app creates a folder with that name and
    writes `project.venice-reference-to-image-project.json` inside it.
-2. Use **Browse…** beside **Destination** to choose a folder within the project for saved PNGs. The default is the project's `output/` directory.
+2. Use **Browse…** beside **Destination** to choose a folder within the project for saved PNGs. The default is the project's `images/` directory.
 3. Set up a [Venice API key](venice-ai-keyring-user-manual.md) or enter it
    in the masked field. Model discovery and generation require the key.
    You can prepare and save a project offline.

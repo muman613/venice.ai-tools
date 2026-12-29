@@ -61,7 +61,7 @@ class ReferenceProject:
     @classmethod
     def create(cls, parent, name):
         """Create a named project with its own default output folder."""
-        project, _ = create_project(cls, parent, name, "output", PROJECT_FILE)
+        project, _ = create_project(cls, parent, name, "images", PROJECT_FILE)
         return project
 
     @classmethod
@@ -82,7 +82,7 @@ class ReferenceProject:
                 raise ValueError("Invalid project prompt or model.")
             if not isinstance(data["references"], list) or not isinstance(data["outputs"], list):
                 raise ValueError("Invalid project resources.")
-            project = cls(root / "output", data["prompt"], data["model_id"])
+            project = cls(root / "images", data["prompt"], data["model_id"])
             project.output_dir = read_path(data["output_dir"], root)
             for item in data["references"]:
                 reference = Reference(**item)
