@@ -724,7 +724,7 @@ venice-ai-slideshow-project "/path/to/song.venice-slideshow-project.json"
 
 Choose **File → Theme → Light** or **Dark** to change the appearance. The application remembers your choice.
 
-1. Create a project, choose the WAV or MP3 soundtrack, and set your preferred seconds per slide. The editor builds a slide plan covering the song. Choose the aspect ratio, overall visual style, and Venice text-to-image and reference image models. **Refresh Venice Models** retrieves the currently available selections.
+1. Create a project, choose the WAV or MP3 soundtrack, and set your preferred seconds per slide. The editor builds a slide plan covering the song. Choose the aspect ratio, overall visual style, and Venice text-to-image and reference image models. **Refresh Venice Models…** retrieves the currently available selections.
 2. On **Slides**, enter each scene's prompt, adjust its duration, and select recurring characters from the global or project-local library. Use **Character Editor…** to create or refine them, then **Reload Character Library** to refresh the selections. Automatic mode uses the selected characters' reference images when available. You can also specify text-to-image, reference-to-image, or use **Choose Image or Video…** for a local still or MP4.
 3. Generate each slide individually to preview and refine the result, or select **Generate Missing Images** to fill the plan. Images are reused when their inputs are unchanged. The final slide automatically adjusts to cover the rest of the song.
 4. On **Lyrics & Subtitles**, import the lyrics file from Suno or paste the lyrics. Extract the vocal stem using Demucs, then generate timed subtitles with Whisper and review the editable SRT. You may also import a vocal stem or an existing SRT file.
@@ -734,6 +734,24 @@ Choose **File → Theme → Light** or **Dark** to change the appearance. The ap
 <p align="center">
   <img src="images/slideshow-project/title-render.png" alt="Music Slideshow showing a five-second MP4 title with a caption and a quarter-second fade" width="85%">
 </p>
+
+### Choose image models and safe mode
+
+On **Soundtrack & Style**, select **Refresh Venice Models…**. Both lists
+show models Venice marks **[Uncensored]** first. Choose a **Text-to-image
+model** for stills and title backgrounds and a **Reference image model**
+for scenes that use character images.
+
+**Safe mode** controls blurring for images Venice classifies as adult content.
+Choose **Off** to request unblurred images, **On** to request blurring, or
+**Use API key setting** to inherit your key's preference. This is the default
+for new projects and projects saved before the setting was added.
+
+Select **Save Project** to keep your choice. Changing **Safe mode** changes
+which cached images the project uses. **Generate Missing Images** can request
+new images for the selected setting. Local stills and MP4 clips stay in place.
+
+![Soundtrack and Style with both uncensored model labels and Safe mode set to Off](images/slideshow-project/image-settings.png)
 
 ### Build a slide plan without timed lyrics
 

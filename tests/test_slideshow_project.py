@@ -124,7 +124,13 @@ class SlideshowProjectTests(unittest.TestCase):
         project.settings["overall_style"] = "Film photography"
         project.settings["text_model"] = "test-model"
         slide = Slide(prompt="A red sunrise")
+        project.settings.update(title_enabled=True, title_prompt="A blue sky")
+        inherited = image_plan(project, slide, [])[0]
+        title = title_plan(project)[0]
+        project.settings["safe_mode"] = False
         plan = image_plan(project, slide, [])
+        self.assertNotEqual(plan[0], inherited)
+        self.assertNotEqual(title_plan(project)[0], title)
         self.assertIn("Film photography", plan[1])
         response = Mock(ok=True, headers={"content-type": "application/json"})
         response.json.return_value = {"images": [base64.b64encode(self.source.read_bytes()).decode()]}
@@ -141,7 +147,11 @@ class SlideshowProjectTests(unittest.TestCase):
         args, kwargs = post.call_args
         self.assertTrue(args[0].endswith("/image/generate"))
         self.assertEqual(kwargs["json"]["aspect_ratio"], "16:9")
+        self.assertIs(kwargs["json"]["safe_mode"], False)
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer test-key")
+        project.settings["safe_mode"] = True
+        self.assertNotEqual(image_plan(project, slide, [])[0], path)
+        project.settings["safe_mode"] = False
         slide.revision += 1
         self.assertNotEqual(image_plan(project, slide, [])[0], path)
 
@@ -153,6 +163,7 @@ class SlideshowProjectTests(unittest.TestCase):
         Image.new("RGB", (256, 256), "blue").save(second)
         characters = [Character("Alice", "Red hair", str(self.source)), Character("Bob", "Blue shirt", str(second))]
         slide = Slide(prompt="Walking together", character_names=["Bob", "Alice"], mode="reference")
+        project.settings["safe_mode"] = False
         plan = image_plan(project, slide, characters)
         self.assertEqual(plan[2], [second, self.source])
         self.assertIn("Bob (reference image 1): Blue shirt", plan[1])
@@ -164,6 +175,7 @@ class SlideshowProjectTests(unittest.TestCase):
             self.assertTrue(url.endswith("/image/multi-edit"))
             payload = post.call_args.kwargs["json"]
             self.assertEqual(payload["modelId"], "edit-model")
+            self.assertIs(payload["safe_mode"], False)
             self.assertEqual(payload["aspect_ratio"], "9:16")
             self.assertEqual(base64.b64decode(payload["images"][0]), second.read_bytes())
         slide.revision += 1
@@ -182,7 +194,7 @@ class SlideshowProjectTests(unittest.TestCase):
         Image.new("RGB", (256, 256), "blue").save(back)
         character = Character("Alice", "Red hair", str(self.source),
                               side_image_path=str(side), back_image_path=str(back))
-        self.project.settings.update(reference_model="edit-model")
+        self.project.settings.update(reference_model="edit-model", safe_mode=True)
         slide = Slide(prompt="Walking", character_names=["Alice"], mode="reference")
         plan = image_plan(self.project, slide, [character])
         self.assertEqual(len(plan[2]), 1)
@@ -192,6 +204,7 @@ class SlideshowProjectTests(unittest.TestCase):
             generate_still(self.project, plan, "test-key", [], [model], self.cancel)
             self.assertTrue(post.call_args.args[0].endswith("/image/edit"))
             payload = post.call_args.kwargs["json"]
+            self.assertIs(payload["safe_mode"], True)
             self.assertEqual(base64.b64decode(payload["image"]), plan[2][0].read_bytes())
             self.assertIn("reference sheet shows one character", payload["prompt"])
         Image.new("RGB", (256, 256), "yellow").save(back)

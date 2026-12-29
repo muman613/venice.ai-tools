@@ -1406,7 +1406,7 @@ The slideshow module manages soundtrack-driven presentations with local MP4 clip
 | Group | Settings |
 | --- | --- |
 | Soundtrack and timing | `audio_path`, `audio_seconds`, `seconds_per_slide` |
-| Generation and appearance | `planning_brief`, `overall_style`, `text_model`, `reference_model`, `image_sizing`, `image_resolution`, `aspect_ratio`, `video_resolution` |
+| Generation and appearance | `planning_brief`, `overall_style`, `text_model`, `reference_model`, `safe_mode`, `image_sizing`, `image_resolution`, `aspect_ratio`, `video_resolution` |
 | Slide transitions | `transition`, `fade_seconds` (the transition duration in seconds, including for `xfade` effects) |
 | Title card | `title_enabled`, `title_image_path`, `title_prompt`, `title_seconds`, `title_caption`, `title_alignment`, `title_revision` |
 | Lyrics and subtitles | `lyrics_text`, `srt_text`, `vocal_path`, `whisper_model`, `burn_subtitles`, `font_name`, `font_size` |
@@ -1422,6 +1422,13 @@ The slideshow module manages soundtrack-driven presentations with local MP4 clip
 `Slide.from_dict(data)` restores fields from a saved record and ignores unknown keys. The slide's `id` and `revision` participate in the generated still's filename signature.
 
 `TextImageModel(model_id, name, constraints={}, pricing={}, uncensored=False)` is a frozen dataclass holding a text-to-image model ID, display name, generation constraints and pricing metadata. The `uncensored` flag is true only for an explicit boolean `true` in `model_spec.uncensored`.
+
+The desktop model lists show **[Uncensored]** first for both text and edit
+models with the flag set. The project stores the model IDs. The **Safe mode**
+choice controls the separate `safe_mode` request field on `/image/generate`,
+`/image/edit` and `/image/multi-edit`. The values `False` and `True` request
+unblurred and blurred output respectively. The default `None` omits the field
+so Venice applies the API key setting. Older projects use this default.
 
 ### SlideshowProject
 
@@ -1464,7 +1471,7 @@ before replacing the slides. An empty field offers **Open Lyrics & Subtitles**,
 against the song duration. `plan_slides()` remains independent of subtitles
 and returns slides with empty scene prompts.
 
-The still cache key changes with the prompt, model, framing, reference-image contents, slide identity and revision. Increment the slide revision when requesting a new generation from the same inputs. The same mechanism supports title regeneration through `title_revision`. Cancellation during a service call can still leave a completed, validated still in the cache for reuse.
+The still cache key changes with the prompt, model, framing, reference-image contents, slide identity, revision and explicit `safe_mode` choice. The inherited setting keeps existing cache keys. Increment the slide revision when requesting a new generation from the same inputs. The same mechanism supports title regeneration through `title_revision`. Cancellation during a service call can still leave a completed, validated still in the cache for reuse.
 
 ### Plan still-image prompts
 

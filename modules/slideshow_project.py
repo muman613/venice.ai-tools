@@ -61,6 +61,7 @@ TRANSITIONS = {
 DEFAULTS = {
     "audio_path": "", "audio_seconds": 0.0, "overall_style": "", "planning_brief": "", "seconds_per_slide": 10.0,
     "text_model": DEFAULT_TEXT_MODEL, "reference_model": DEFAULT_REFERENCE_MODEL,
+    "safe_mode": None,
     "image_sizing": "auto", "image_resolution": "1K", "aspect_ratio": "16:9",
     "video_resolution": "1080p", "transition": "fade_in_out", "fade_seconds": 0.5,
     "title_enabled": False, "title_image_path": "", "title_prompt": "", "title_seconds": 5.0,
@@ -306,6 +307,9 @@ def _image_signature(project, prompt, references, identity, revision):
               "resolution": settings["image_resolution"], "identity": identity, "revision": revision,
               "references": [path.reference_identity() if isinstance(path, Character)
                              else hashlib.sha256(path.read_bytes()).hexdigest() for path in references]}
+    # Keep the existing cache keys for projects that inherit the API key setting.
+    if settings.get("safe_mode") is not None:
+        inputs["safe_mode"] = settings["safe_mode"]
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode("utf-8")).hexdigest()[:24]
 
 
@@ -460,10 +464,13 @@ def generate_still(project, plan, api_key, text_models, edit_models, cancel, *, 
         ratio = settings["aspect_ratio"] if settings["aspect_ratio"] in ratios else None
         resolution = settings["image_resolution"] if settings["image_resolution"] in model.resolutions else None
         if len(images) == 1:
-            result = edit_image(images[0], prompt, model=model, api_key=api_key, aspect_ratio=ratio, resolution=resolution)
+            result = edit_image(images[0], prompt, model=model, api_key=api_key, aspect_ratio=ratio,
+                                resolution=resolution, safe_mode=settings.get("safe_mode"))
         else:
             encoded = [base64.b64encode(image.data).decode("ascii") for image in images]
             payload = {"modelId": model.model_id, "prompt": prompt, "images": encoded, "output_format": "png"}
+            if settings.get("safe_mode") is not None:
+                payload["safe_mode"] = settings["safe_mode"]
             if ratio:
                 payload["aspect_ratio"] = ratio
             if resolution:

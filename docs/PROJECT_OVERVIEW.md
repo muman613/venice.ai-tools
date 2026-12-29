@@ -163,6 +163,10 @@ MP4 clips from Video Generator. Each
 slide has its own prompt and duration, and the application adjusts the final
 slide to complete the soundtrack.
 
+**Soundtrack & Style** shows Venice's **[Uncensored]** model labels after a
+catalog refresh. The project saves its **Safe mode** choice for generated
+slides and title backgrounds.
+
 **Build Slide Plan** sets the interval for each slide. If song-relative
 subtitles are missing, the editor offers to open **Lyrics & Subtitles** or
 build a timing-only plan. Scene prompts and local media are selected on **Slides**.
