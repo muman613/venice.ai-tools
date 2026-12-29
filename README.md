@@ -76,7 +76,7 @@ short descriptions and links to each user manual.
 | Video Project Builder | `venice-ai-video-project` | Build music videos with reusable scenes, vocal isolation, lyric SRT timing, title cards, previews, and captioned renders. |
 | Music Slideshow | `venice-ai-slideshow-project` | Combine WAV or MP3 soundtracks with still images, local MP4 clips, transitions, title cards and timed lyrics. |
 | Non-linear Video Editor (NLVE) | `venice-ai-nlve` | Assemble video, still images, mono and stereo audio, title cards and subtitles on a multitrack timeline, mix tracks with live volume and balance, apply clip fades and reverb, and render MP4. |
-| Suno Music Project | `suno-ai-music-project` | Draft lyrics and styles with Venice, generate songs with Suno, and embed Venice cover art in MP3s. |
+| Suno Music Project | `suno-ai-music-project` | Generate songs, import library tracks and lyrics, and embed Venice cover art in MP3s. |
 | Suno Library CLI | `suno-library` | Search your songs, export metadata and lyrics, check download credits, download MP3/WAV files, and play saved tracks. |
 | Audio Post-Processing | `venice-ai-audio-post-processing` | Import and position multiple recordings, isolate stems per recording, edit stereo waveforms, remix tracks and export audio. |
 | Classic Video Generator | `venice-ai-video-classic` | Build a fixed one-minute video from four Wan 2.7 image-to-video clips. |
@@ -147,7 +147,7 @@ walks through a shared workspace.
 
 - Python 3.10 or newer
 - A Venice.ai API key for Venice tools and the optional Suno songwriting feature
-- A Suno account for music generation in the Suno Music Project
+- A Suno account for music generation and library downloads in the Suno Music Project
 - FFmpeg and FFprobe on `PATH` for video and local audio processing (FFmpeg 4.4 or newer for the slideshow transition effects)
 - Pango and PangoFT2 for Illustrated Story PDF layout
 - A desktop environment capable of running PySide6 applications
@@ -822,6 +822,13 @@ and select **Generate Songs (2 takes)**. The app opens **Takes** to show progres
 downloads and playback controls.
 Download availability and credits depend on your Suno plan, and the application
 asks for permission if Suno requires a download credit.
+
+To bring existing songs into the project, open **File → Suno Library…**. Choose
+MP3 or WAV, filter by **Free to download** or **Requires credit**, and click
+**Created** or **Duration** to sort. Select one or more tracks and choose
+**Download Selected**. The app asks before spending a credit and saves audio
+in `audio/` and available lyrics in `text/`. Imported tracks appear in **Takes**.
+See the [library import workflow](docs/suno-ai-music-project-user-manual.md#import-tracks-from-your-suno-library).
 
 To prepare a song with Venice AI, enter the song idea in **Song prompt**. Select
 **Refresh Models** beside **Venice text model**, choose a text model, and select

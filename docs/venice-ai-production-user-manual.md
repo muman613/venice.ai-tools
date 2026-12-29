@@ -29,7 +29,7 @@ The screenshot uses a local WAV and a sample Suno project.
 ## Import a Suno take and its lyrics
 
 1. In [Suno Music Project](suno-ai-music-project-user-manual.md), download the
-   chosen take as WAV or MP3.
+   chosen take as WAV or MP3. For an existing song, use **File → Suno Library…**.
 2. In Production Project, choose **Import Suno Take…** and open the
    `*.suno-music-project.json` file. Select the generation and take by number.
    If both formats are downloaded, the importer uses WAV.

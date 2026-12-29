@@ -1603,14 +1603,14 @@ python -m modules.suno_mcp --no-browser
 
 The Suno Library CLI (`suno-library.py`) also uses `connect_suno(manual=args.no_browser)` with the shared browser preference and token storage. It discovers tool schemas and calls `library-list`, `library-search`, `audio-retrieve`, and `audio-download`. The `SunoClient.songs()` method enumerates cursor pages and deduplicates track IDs. The `detail()` method retrieves a single track. The CLI stores its local catalog and audio files separately from the shared OAuth credential file.
 
-The shared client and metadata helpers live in
+The CLI and **File → Suno Library…** share the client and metadata helpers in
 [modules/suno_library.py](../modules/suno_library.py). The CLI keeps its SQLite
 catalog and command dispatch in `suno-library.py`.
 
 | Library API | Behavior |
 | --- | --- |
 | `await SunoClient.discover(session, *, cancel=None)` | Discovers permitted library tools. A supplied threading event stops subsequent calls when set. |
-| `track_duration(track)` | Returns the first valid duration in seconds as a float or `None`. |
+| `track_duration(track)` | Returns the first valid duration in seconds as a float or `None`. The grid sorts by this value. |
 | `format_track_duration(track)` | Formats duration metadata in seconds as `MM:SS` for table output, truncating fractional seconds. Returns `--:--` when no valid duration is present. JSON and CSV exports retain the underlying metadata values. |
 | `response_json(result, *, download=False)` | Parses structured or JSON-text results. With `download=True`, returns credit requirements and preparation states even when the MCP result flags them as errors. |
 | `download_state(response)` | Classifies the response as `available` (valid HTTPS URL), `requires_credit`, `processing`, or `unavailable`. |
@@ -1709,7 +1709,9 @@ A resumed request with stored clip IDs continues retrieving those clips. A submi
 
 ### Import tracks from a Suno library
 
-Retrieve details and check the download offer through
+The GUI loads `SunoClient.songs()` and calls `download_offer()` without approval
+for each track and selected format. It retains the eligibility state only.
+The download worker retrieves details and checks the offer again through
 `await import_library_track(project, client, track, audio_format, cancel, approve)`
 in `modules.suno_music_project`. Pass a track dictionary from `songs()`, `"mp3"`
 or `"wav"`, a threading event and a synchronous `approve(title, format)`

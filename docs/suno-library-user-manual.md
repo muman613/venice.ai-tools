@@ -4,6 +4,10 @@ Use `suno-library` to find completed tracks in your Suno account and save
 individual recordings as MP3 or WAV files. You can check whether a track
 requires a download credit before you save it.
 
+For a desktop grid with download filters and sorting, open a project and choose
+**File → Suno Library…**. The [project import workflow](suno-ai-music-project-user-manual.md#import-tracks-from-your-suno-library)
+saves the selected audio and lyrics inside that project.
+
 [Sign in](#1-sign-in) · [List tracks](#2-list-your-tracks) ·
 [Choose a recording](#3-choose-the-right-recording) ·
 [Check credits](#4-check-download-credits) · [Download](#5-download-the-track) ·
