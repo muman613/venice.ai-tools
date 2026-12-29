@@ -278,6 +278,45 @@ class SuiteMenuTests(unittest.TestCase):
                     self.assertFalse(window.open_project())
                     self.assertEqual(picker.call_args.args[2], str(root))
 
+    def test_video_generator_imports_after_project_directory_changes(self):
+        """Keep new images with the project after changing Projects and relocating the folder."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = root / "sources"
+            sources.mkdir()
+            for name in ("start.png", "reference.png", "end.png", "replacement.png"):
+                Image.new("RGB", (16, 16), "blue").save(sources / name)
+            with isolated_window(command, module, window_class, root) as (window, _):
+                model = module.VideoModelOption("test-reference-to-video", "Test", durations=("5s",),
+                                                max_reference_images=2)
+                window.populate_models(model)
+                window.source_file_edit.setText(str(sources / "start.png"))
+                with patch.object(module.QInputDialog, "getText", return_value=("Harbor", True)):
+                    self.assertTrue(window.new_project())
+                path = window.project_path
+                suite_storage.save_directories({**suite_storage.directories(), "projects": root / "New"})
+                window.reference_files = [str(sources / "reference.png")]
+                window.model_settings[window.selected_generation_mode(), model.model_id] = {
+                    "end_image_url": str(sources / "end.png"),
+                }
+                self.assertTrue(window.save_project())
+                data = json.loads(path.read_text())
+                self.assertEqual(data["reference_images"], ["images/reference.png"])
+                self.assertEqual(data["model_settings"]["end_image_url"], "images/end.png")
+
+            moved = path.parent.rename(root / "Archive") / path.name
+            with isolated_window(command, module, window_class, root) as (window, _):
+                self.assertTrue(window.activate_project(moved))
+                window.source_file_edit.setText(str(sources / "replacement.png"))
+                self.assertTrue(window.save_project())
+                self.assertEqual(json.loads(moved.read_text())["starting_image"], "images/replacement.png")
+            sources.rename(root / "Offline")
+            restored = module.RenderProject.load(moved)
+            for value in (restored.starting_image, *restored.reference_images, restored.model_settings["end_image_url"]):
+                self.assertEqual(Path(value).parent, moved.parent / "images")
+                self.assertEqual(Path(value).read_bytes(), (root / "Offline" / Path(value).name).read_bytes())
+
     def test_video_generator_mediaman_retry(self):
         """Reopen a local project and retry its staged MP4 without repeating generation."""
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")

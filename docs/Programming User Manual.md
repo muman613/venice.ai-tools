@@ -859,11 +859,12 @@ Failed queue and retrieval requests report the segment number and stage.
 
 The [Video Generator](../venice-ai-video.py) uses version 1 `*.venice-render.json` documents. Its `RenderProject(name, mode, model, output_directory, ...)` dataclass holds a `VideoModelOption` snapshot, `model_settings`, `starting_image`, ordered `reference_images`, `character_names`, the current `prompt` and `retain_intermediate_files`. The mode is `image-to-video` or `text-to-video`. The JSON stores local paths or MediaMan references.
 
-New projects use `new_project_file(name, PROJECT_SUFFIX)`. The generator copies
-local images into the project and stores project-owned inputs, outputs and
-retained scene paths relative to the manifest. Loading resolves them against
-the document's directory and accepts older absolute paths. MediaMan references
-remain URLs.
+New projects use `new_project_file(name, PROJECT_SUFFIX)`. On save, the generator
+copies external local images into `images/` beside the active manifest. The
+shared Projects setting controls new project locations and the open dialog.
+Project-owned inputs, outputs and retained scene paths are relative to the
+manifest. Loading resolves them against its directory and accepts older
+absolute paths. MediaMan references remain URLs.
 
 The optional [MediaMan client](../modules/mediaman.py) runs `mediaman browser --pick`, `download` and `upload` through Qt's `QProcess`. The CLI handles GNOME Keyring, private HTTPS certificates and previews. The transfer dialog reads progress from stderr and the receipt from stdout. The [setup instructions](../README.md#use-mediaman) cover the executable and environment.
 

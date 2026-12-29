@@ -341,7 +341,8 @@ See the [Image Browser user manual](venice-ai-image-browser-user-manual.md).
 
 The standalone **Video Generator** saves a prompt, model, media paths,
 character selections and output directory in a reusable JSON project.
-The generator copies local input images into the project. Open dialogs start in the suite project directory.
+The generator copies local input images into the open project's `images/` folder
+when saving. Open dialogs start in the suite project directory.
 **Uncensored models only** filters the current video catalog using Venice’s
 model metadata. Select a model from the filtered list to use it for the render.
 Characters from the shared or project library supply descriptions for all

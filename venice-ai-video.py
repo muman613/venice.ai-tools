@@ -3865,22 +3865,25 @@ class VideoWindow(QMainWindow):
             self.load_video_models()
 
     def _save_project_inputs(self, project, path):
+        """Save local images beside the manifest, even after the project moves."""
         def install(value):
             if not value or value.startswith(("http://", "https://", "data:image:", "mediaman:")):
                 return value
             return str(project_asset(path.parent, value, "images"))
 
-        if path.parent.parent == project_directory():
-            if not mediaman.remote(project.output_directory):
-                project_destination(path.parent, project.output_directory)
-            project.starting_image = install(project.starting_image)
-            project.reference_images = [install(value) for value in project.reference_images]
-            end = project.model_settings.get("end_image_url")
-            if end:
-                project.model_settings["end_image_url"] = install(end)
+        # Older projects can retain an existing external render destination.
+        if not mediaman.remote(project.output_directory) and (
+                path != self.project_path or project.output_directory != self.project.output_directory):
+            project_destination(path.parent, project.output_directory)
+        project.starting_image = install(project.starting_image)
+        project.reference_images = [install(value) for value in project.reference_images]
+        end = project.model_settings.get("end_image_url")
+        if end:
+            project.model_settings["end_image_url"] = install(end)
         project.save(path)
         self.source_file_edit.setText(project.starting_image)
         self.reference_files = list(project.reference_images)
+        self.update_reference_files_text()
         self.model_settings[project.mode, project.model.model_id] = dict(project.model_settings)
 
     def save_project(self):
@@ -4578,11 +4581,14 @@ class VideoWindow(QMainWindow):
                 self, "Reuse completed clips",
                 f"Use the {len(saved)} existing clip(s) from this plan with the current project settings?"
         ) == QMessageBox.Yes:
-            self._reuse_scene_clips(saved, durations, references + images)
+            self._reuse_scene_clips(saved, durations, images)
 
-    def _reuse_scene_clips(self, saved, durations, references):
+    def _reuse_scene_clips(self, saved, durations, character_images):
         if not self.save_project():
             return
+        references = list(character_images)
+        if self.project.mode == IMAGE_TO_VIDEO_MODE:
+            references = self.project.reference_images + references
         try:
             targets = self.project.manual_clip_paths(durations, references, self.local_directory())
             for index, clip in saved:
@@ -5078,6 +5084,12 @@ class VideoWindow(QMainWindow):
 
         if not self.save_project():
             return
+        # Use the saved copies for both the scene cache and the worker.
+        if generation_mode == IMAGE_TO_VIDEO_MODE:
+            source_file = self.project.starting_image
+            reference_files = self.project.reference_images + character_images
+        if "end_image_url" in settings:
+            settings["end_image_url"] = self.project.model_settings["end_image_url"]
         manual_plan = None
         try:
             directory = self.local_directory()
