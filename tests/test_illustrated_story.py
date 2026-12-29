@@ -34,6 +34,32 @@ class IllustratedStoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             image_size((200, 100), available, width="-2in")
 
+    def test_heading_alignment(self):
+        """Check PDF positions, default alignment and filtering of unsupported attributes."""
+        headings = (
+            "# **Harbor**",
+            '## **Harbor** {align="left"}',
+            '### **Harbor** {align="center"}',
+            '###### **Harbor** {align="right"}',
+            '## **Harbor** {align="invalid" style="text-align:right"}',
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "story.pdf"
+            render_story(root / "story.md", output, markdown_text="\n\n---\n\n".join(headings))
+            pdf = QPdfDocument()
+            self.assertEqual(pdf.load(str(output)), QPdfDocument.Error.None_)
+            self.assertEqual(pdf.pageCount(), len(headings))
+            selections = [pdf.getAllText(page) for page in range(pdf.pageCount())]
+            pdf.close()
+            self.assertTrue(all(selection.text().strip() == "Harbor" for selection in selections))
+            default, left, center, right, invalid = [selection.boundingRectangle() for selection in selections]
+            self.assertAlmostEqual(default.left(), 48, delta=4)
+            self.assertAlmostEqual(left.left(), 48, delta=4)
+            self.assertAlmostEqual(center.center().x(), 306, delta=4)
+            self.assertAlmostEqual(right.right(), 564, delta=4)
+            self.assertEqual(invalid, left)
+
     def test_wrapping(self):
         """Text must occupy the space beside and below the image without crossing it."""
         with tempfile.TemporaryDirectory() as directory:
@@ -77,30 +103,59 @@ class IllustratedStoryTests(unittest.TestCase):
 class IllustratedStoryProjectTests(unittest.TestCase):
     """Exercise project movement, name collisions and recovery with local assets."""
 
+    def test_legacy_project_keeps_original_layout(self):
+        """Open and edit a version 1 project without moving any files."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "Story"
+            (root / "input").mkdir(parents=True)
+            (root / "images").mkdir()
+            (root / "input/Story.md").write_text("Original")
+            (root / "notes.json").write_text("{}")
+            file = root / "project.venice-illustrated-story-project.json"
+            file.write_text(json.dumps({
+                "project_type": "venice-illustrated-story", "version": 1, "name": "Story",
+                "draft": "input/Story.md", "inputs": [], "images": [],
+            }))
+            project = IllustratedStoryProject.load(root)
+            self.assertEqual(project.file, file)
+            source = Path(directory) / "keeper.md"
+            source.write_text("New text")
+            project.import_markdown(source, "Original")
+            reopened = IllustratedStoryProject.load(root)
+            self.assertEqual(reopened.inputs, ["input/keeper.md"])
+            self.assertEqual(reopened.draft.read_text(), "Original\n\nNew text")
+            self.assertFalse((root / "Story.json").exists())
+
     def test_import_and_reopen(self):
         """A relocated project restores the draft and renders its images independently."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             project = IllustratedStoryProject.create(root, "Harbor Light")
+            self.assertEqual(project.file, project.root / "Harbor Light.json")
+            self.assertEqual(project.output_dir, project.root / "output")
+            for folder in ("images", "videos", "audio", "text", "output"):
+                self.assertTrue((project.root / folder).is_dir())
             source = root / "Harbor Light.md"
-            original = '# Story\n\n![Boat](boat.png){width="40%" align="left" wrap="true"}\n\nThe tide.'
+            original = '# Story {align="center"}\n\n![Boat](boat.png){width="40%" align="left" wrap="true"}\n\nThe tide.'
             source.write_text(original, encoding="utf-8")
             image = root / "boat.png"
             Image.new("RGB", (100, 100), "red").save(image)
             text = project.import_markdown(source, "")
-            self.assertFalse(source.exists())
-            self.assertFalse(image.exists())
-            self.assertEqual((project.root / "input/Harbor Light-2.md").read_text(), original)
+            self.assertEqual(source.read_text(), original)
+            self.assertEqual((project.root / "images/boat.png").read_bytes(), image.read_bytes())
+            self.assertEqual((project.root / "text/Harbor Light-2.md").read_text(), original)
             self.assertEqual(text, original.replace("boat.png", "../images/boat.png"))
             Image.new("RGB", (100, 100), "blue").save(image)
             reference = project.add_image(image, height="2in")
             self.assertEqual(reference, '![boat-2](../images/boat-2.png){height="2in"}')
-            self.assertFalse(image.exists())
+            self.assertEqual((project.root / "images/boat-2.png").read_bytes(), image.read_bytes())
+            self.assertNotEqual((project.root / "images/boat.png").read_bytes(), image.read_bytes())
+            self.assertFalse(image.samefile(project.root / "images/boat-2.png"))
             project.save(text + "\n\n" + reference)
             data = json.loads(project.file.read_bytes())
-            self.assertEqual(data["inputs"], ["input/Harbor Light-2.md"])
+            self.assertEqual(data["inputs"], ["text/Harbor Light-2.md"])
             self.assertEqual(data["images"], ["images/boat.png", "images/boat-2.png"])
-            self.assertEqual(data["draft"], "input/Harbor Light.md")
+            self.assertEqual(data["draft"], "text/Harbor Light.md")
             moved = project.root.rename(root / "moved")
             reopened = IllustratedStoryProject.load(moved)
             self.assertEqual(reopened.draft.read_text(), text + "\n\n" + reference)
@@ -126,7 +181,7 @@ class IllustratedStoryProjectTests(unittest.TestCase):
             self.assertEqual(project.inputs, [])
             self.assertEqual(project.images, [])
             self.assertEqual(list((project.root / "images").iterdir()), [])
-            self.assertEqual(list((project.root / "input").iterdir()), [project.draft])
+            self.assertEqual(list((project.root / "text").iterdir()), [project.draft])
             project.import_markdown(source, "Earlier text")
             self.assertTrue(project.draft.read_text().startswith("Earlier text\n\n"))
 

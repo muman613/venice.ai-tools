@@ -17,6 +17,7 @@ from modules.audio_post_processing_gui import AudioWorker
 from modules.production_project import PROJECT_FILE, ProductionProject, owned_path, read_suno_takes
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
+from modules.suite_storage import project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.suno_music_project import PROJECT_SUFFIX
 
@@ -107,15 +108,13 @@ class ProductionWindow(QMainWindow):
         name, accepted = QInputDialog.getText(self, "New Production", "Production name")
         if not accepted:
             return
-        parent = QFileDialog.getExistingDirectory(self, "Choose the parent folder", str(Path.home()))
-        if parent:
-            try:
-                self._set_project(ProductionProject.create(parent, name))
-            except (OSError, ValueError) as exc:
-                self._error(exc)
+        try:
+            self._set_project(ProductionProject.create(project_directory(create=True), name))
+        except (OSError, ValueError) as exc:
+            self._error(exc)
 
     def _open(self):
-        starting_dir = str(self.project.root) if self.project else str(Path.home())
+        starting_dir = str(project_directory())
         file, _ = QFileDialog.getOpenFileName(self, "Open Production", starting_dir,
                                              f"Production manifest ({PROJECT_FILE})")
         if file:
@@ -174,7 +173,7 @@ class ProductionWindow(QMainWindow):
         self.cancel_button.setEnabled(busy)
 
     def _import(self):
-        file, _ = QFileDialog.getOpenFileName(self, "Choose a Suno Music Project", "",
+        file, _ = QFileDialog.getOpenFileName(self, "Choose a Suno Music Project", str(project_directory()),
                                              f"Suno Music Project (*{PROJECT_SUFFIX});;JSON (*.json)")
         if not file:
             return

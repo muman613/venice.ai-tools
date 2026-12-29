@@ -37,7 +37,7 @@ A lighthouse keeper spots an empty boat at dusk. Who brought it ashore? In *Harb
 
 Make a folder called `Harbor Light` with subfolders `sources`, `projects` and `exports`. Save a copy of the [cover artwork](../images/manuals/harbor-light.png) as `sources/harbor-light.png`. It was created for this manual with OpenAI image generation. The screenshots show separate sample projects, so expect different names, files and model choices.
 
-Use **sources** for originals, **projects** as the parent when a wizard asks where to create a new project, and **exports** for deliverables. Keep a working copy of any image you plan to archive or rename. When an app creates its own project folder, keep its files together.
+Open **File → Storage Settings…** in any desktop app. Set **Projects** to `Harbor Light/projects` and click **Save**. Standalone defaults follow the root under `projects/Standalone/`. All apps now create named project folders under `projects`. Give each project a distinct name, such as *Harbor story*, *Harbor song* or *Harbor video*. Use **sources** for originals and choose **exports** when saving deliverables. Keep a working copy of any image you plan to archive or rename. When an app creates its own project folder, keep its files together.
 
 ### Install and launch
 
@@ -68,7 +68,7 @@ Before a paid request, check the model, number of outputs, duration and displaye
 
 ### Story Writer
 
-Run `venice-ai-story-writer`. Choose **New Project…**, select a parent directory and name the project *Harbor Light*. Leave both **.md** and **.html** checked under **Project output** to save each reply in both formats. Select **Refresh Models**, choose a chat model, and set **Max tokens** for the response. Start with genre **General** as shown below, or choose **None** for direct instructions. Use **Edit Genres** to save a style you want to reuse.
+Run `venice-ai-story-writer`. Choose **New Project…** and name the project *Harbor story*. Leave both **.md** and **.html** checked under **Project output** to save each reply in both formats. Select **Refresh Models**, choose a chat model, and set **Max tokens** for the response. Start with genre **General** as shown below, or choose **None** for direct instructions. Use **Edit Genres** to save a style you want to reuse.
 
 ![The Harbor Light project with both output formats selected and the first response saved.](../images/story-writer.png)
 
@@ -78,21 +78,19 @@ Enter this in **Request** and select **Send** or press Ctrl+Enter.
 
 > Write a 90-word first-person story for a lighthouse keeper. Begin with a sound. The keeper sees an empty red boat at dusk. End with a question. Use short sentences suitable for reading aloud.
 
-Look in `Harbor Light/output/` for `Harbor Light-1.md` and `Harbor Light-1.html`. Read the result aloud. If the ending gives away too much, replace the request with *Keep the opening. Rewrite the final two sentences so the keeper recognizes the oar.* Send the revision to create the second pair of files. The conversation supplies the earlier draft.
+Look in `Harbor story/output/` for `Harbor story-1.md` and `Harbor story-1.html`. Read the result aloud. If the ending gives away too much, replace the request with *Keep the opening. Rewrite the final two sentences so the keeper recognizes the oar.* Send the revision to create the second pair of files. The conversation supplies the earlier draft.
 
-Use **Open Project…** and select the *Harbor Light* folder to resume later. The project keeps every submitted prompt and restores the request editor and active conversation. **Clear Prompt** keeps the conversation. **Clear Response** starts a fresh conversation and leaves the saved drafts on disk.
+Use **Open Project…** and select the *Harbor story* folder to resume later. The project keeps every submitted prompt and restores the request editor and active conversation. **Clear Prompt** keeps the conversation. **Clear Response** starts a fresh conversation and leaves the saved drafts on disk.
 
 Choose **Export Directory…** to set the folder for manual exports. Select **MD** under **Save as** and use **Save Story** to save the latest response as `keeper.md`. Use **Export Session** for the active conversation or select a speech model and voice and use **Save Audio** to write an MP3.
 
 ### Illustrated Story
 
-Make working copies of `keeper.md` and `sources/harbor-light.png` in a scratch
-folder. Illustrated Story moves imported resources into its project. Run
-`venice-ai-illustrated-story`, choose **New Project…**, select `projects`
-and enter `Harbor Illustrated`. Choose **Import Markdown…** and select the
-working copy of `keeper.md`. Place the cursor on an empty line above the
-first paragraph. Choose **Add Image**, browse to the working copy of
-`harbor-light.png`, choose **Right** and enable **Wrap text around image**.
+Illustrated Story copies imported resources into its project. Run
+`venice-ai-illustrated-story`, choose **New Project…** and enter `Harbor Illustrated`. Choose **Import Markdown…** and select the
+`keeper.md` file. Place the cursor on an empty line above the
+first paragraph. Choose **Add Image**, browse to
+`sources/harbor-light.png`, choose **Right** and enable **Wrap text around image**.
 Enter `40%` for **Width** and leave
 **Height** blank. Choose **OK** to insert this line and preview the layout.
 
@@ -100,7 +98,7 @@ Enter `40%` for **Width** and leave
 ![harbor-light](../images/harbor-light.png){width="40%" align="right" wrap="true"}
 ```
 
-Choose **Save Markdown** to save `input/Harbor Illustrated.md`. To resume
+Choose **Save Markdown** to save `text/Harbor Illustrated.md`. To resume
 later, choose **Open Project…** and select `projects/Harbor Illustrated`.
 Select **Letter** or **A4** under **Page size**. Check the
 text beside the picture and use **Next** to inspect subsequent pages.
@@ -117,7 +115,7 @@ Run `venice-ai-colorizer` to check repeated words across drafts offline. For a q
 
 1. Choose **File → New Project…** and name it *Draft review*. Use **Add Files…** for the passage or **Add Directory…** for a folder of drafts.
 2. Select the **Sample** dictionary and enable **Word frequency table**. Choose **Convert Queue**, then **Open HTML** on the completed row.
-3. Find the two uses of *ready*. Try replacing the second sentence with *The boat rocked in the shallows.* Save the source and choose **Regenerate All** to refresh every report. To refresh just one, select its row, choose **Requeue** and run **Convert Queue**.
+3. Find the two uses of *ready*. In `projects/Draft review/documents/keeper.md`, replace the second sentence with *The boat rocked in the shallows.* Save the file and choose **Regenerate All** to refresh every report. To refresh just one, select its row, choose **Requeue** and run **Convert Queue**.
 
 ![Text Colorizer shows the document queue, dictionary selection and report outputs.](../images/text-colorizer.png)
 
@@ -140,7 +138,7 @@ On a small screen, scroll down to reach **Convert Queue** and **Play**. Use the 
 
 Use **Stop Queue** to interrupt narration after the current request. **Convert Queue** restarts the unfinished passage. To discard the project's recordings first, choose **Clear Output and Regenerate** and confirm. This deletes the assigned MP3s before conversion, so a failed request leaves that passage without audio.
 
-The app joins long passages into one MP3 per document. Reopen `project.venice-tts-project.json` with **File → Open Project…**. Both apps check folders added through **Add Directory** for new documents when you convert. **Convert Queue** skips completed rows. To record every passage again, choose **Regenerate All** and confirm the new Venice requests. Keep external source documents at their recorded paths. Use the MP3s in chapter 6 or 9.
+The app joins long passages into one MP3 per document. Reopen `project.venice-tts-project.json` with **File → Open Project…**. Both apps check folders added through **Add Directory** for new documents when you convert. **Convert Queue** skips completed rows. To record every passage again, choose **Regenerate All** and confirm the new Venice requests. New projects keep copies of external source documents in `documents/`. Use the MP3s in chapter 6 or 9.
 
 ## 3. Create and revise artwork
 
@@ -192,8 +190,7 @@ Use **Copy to Other Library** and save the copy if you want a project version of
 
 ### Reference to Image
 
-Run `venice-ai-reference-to-image` and choose **New Project…**. Select
-`projects` as the parent and enter *Keeper at dusk*. Choose **Add Image…**
+Run `venice-ai-reference-to-image` and choose **New Project…**. Enter *Keeper at dusk*. Choose **Add Image…**
 and select `sources/harbor-light.png` as the base. Use **Add Character…**
 to select Mara from the global library. The app combines her available
 views into a single reference sheet.
@@ -216,7 +213,7 @@ Run `venice-ai-image-to-text`. For a single caption, use **Open Image…**, choo
 
 Use **Copy Text** for Markdown or **Save HTML…** for a highlighted report. Clear **Highlight words** to inspect the original text. Check the result against the picture. For the cover, a possible caption is *A lighthouse casts a golden beam over dark waves beside a red boat on a rocky beach.*
 
-**Project mode moves originals.** Start with a copy. Choose **New Project…** and drop a PNG, JPEG or WebP file onto the preview. After a successful description, the app archives the bytes in `images/`, saves a numbered report in `descriptions/` and removes the unchanged source file. A failed request leaves the source in place. Reopen the project to review the saved descriptions.
+Choose **New Project…** and drop a PNG, JPEG or WebP file onto the preview. After a successful description, the app copies the image into `images/` and saves a numbered report in `descriptions/`. The original stays in its source folder. Reopen the project to review the saved descriptions.
 
 ### Catalog a folder
 
@@ -262,7 +259,7 @@ venice-ai-image-edit --input harbor-light.png --output dusk.png \
 
 Run `suno-ai-music-project`. Select **Settings → Suno Authorization Browser…** if you need a particular browser profile. Choose **Connect / Refresh Models**, authorize the account in the browser, and wait for **Suno account: connected**. For remote login, see the [OAuth setup guide](suno-oauth-setup.md).
 
-1. Choose **New Project…** and name it *Harbor Light*. Enter a **Song title** and describe the idea in **Song prompt**. Try *A keeper finds a boat at dusk. A quiet verse asks who left it. The chorus answers with a promise to return.*
+1. Choose **New Project…** and name it *Harbor song*. Enter a **Song title** and describe the idea in **Song prompt**. Try *A keeper finds a boat at dusk. A quiet verse asks who left it. The chorus answers with a promise to return.*
 2. In **Simple** mode you can submit the description directly. For editable lyrics, choose a **Venice text model** and select **Generate Lyrics and Style**. Review the resulting **Custom** draft. You can also enter your own text and style in **Custom** mode.
 3. Keep performance directions in **Music style** and sung words in **Lyrics**. Check that repeated lines are intentional. For an instrumental, check **Instrumental (no vocals)** and use **Generate Music Style**.
 4. Choose the **Suno model**, **Target duration** and **Download format**. A target is a request. Use the actual downloaded length for video planning. Choose WAV for editing if your plan allows it, or MP3 for a smaller file. Save the project.
@@ -301,7 +298,7 @@ The check reports eligibility. **Free-only** skips downloads that require credit
 
 ### Audio Post-Processing
 
-Run `venice-ai-audio-post-processing`. Choose **File → New Project…**, select the keeper narration and choose a parent folder. The app copies recordings into the project. Use **Import audio tracks…** for the reply and give it a start time just after the keeper's last word. If you selected both at once, they start together. Select the reply and use **Position…** to move it.
+Run `venice-ai-audio-post-processing`. Choose **File → New Project…**, select the keeper narration. The app copies recordings into the project. Use **Import audio tracks…** for the reply and give it a start time just after the keeper's last word. If you selected both at once, they start together. Select the reply and use **Position…** to move it.
 
 ![The timeline shows stereo waveforms and a selected range.](../images/audio-post-processing/timeline.png)
 
@@ -330,9 +327,9 @@ Save with **File → Save Project**. Check mute and solo settings before selecti
 
 ### Video Generator
 
-Run `venice-ai-video`. Select **New…** in the **Project name** row and save `Harbor Light.venice-render.json` in your `projects` folder. Choose **Image-to-video**, select **Refresh Models** and pick a model that supports 5-second clips. Choose **16:9** under **Aspect ratio** if the model offers it. Use **Model Settings…** to choose the resolution and other supported parameters. Browse to `sources/harbor-light.png` for the **Starting image**.
+Run `venice-ai-video`. Select **New…** in the **Project name** row and enter *Harbor Light*. The generator creates `projects/Harbor Light/Harbor Light.venice-render.json`. Choose **Image-to-video**, select **Refresh Models** and pick a model that supports 5-second clips. Choose **16:9** under **Aspect ratio** if the model offers it. Use **Model Settings…** to choose the resolution and other supported parameters. Browse to `sources/harbor-light.png` for the **Starting image**.
 
-Set **Clip length** to **5 s** and **Multiplier** to **× 3**. Check that the total reads **15 s total · 3 clips**. Choose your `exports` folder under **Output destination**. The **Next render** field shows `Harbor Light-1.mp4` in an empty folder.
+Set **Clip length** to **5 s** and **Multiplier** to **× 3**. Check that the total reads **15 s total · 3 clips**. Use the project folder under **Output destination**. The **Next render** field shows `Harbor Light-1.mp4` in an empty folder.
 
 Use **Uncensored models only** beside **Video model** to show models that Venice marks as uncensored. **Preferred** identifies an app preference. If the current model disappears, choose a listed model or clear the checkbox to restore your previous selection. The filter resets when you open a project or change modes. Each video model applies its own content rules to each clip.
 
@@ -352,7 +349,7 @@ Describe the motion in order.
 
 Select **Generate**. The app saves the project, divides the prompt into timed parts and requests quotes when available. It generates each clip in sequence and uses the preceding clip's last frame to start the next one. FFmpeg joins all three into one MP4. For a reference-to-video model, add reference images in the intended order within the model's limit.
 
-Use **Open…** to return to the project. **Project name** controls the local MP4 filename. Editing it changes future local filenames and keeps the render count. Change the prompt and generate again to save `Harbor Light-2.mp4`. The JSON keeps both prompts in `renders`, along with the output references and the prompts sent for individual clips. **Save** updates the current settings without rendering. Keep the original local image files in place so the project can find them.
+Use **Open…** to return to the project. The file picker starts in the shared project directory. **Project name** controls the local MP4 filename. Editing it changes future local filenames and keeps the render count. Change the prompt and generate again to save `Harbor Light-2.mp4`. The JSON keeps both prompts in `renders`, along with the output references and the prompts sent for individual clips. **Save** updates the current settings without rendering. The project keeps copies of the local image files in its `images/` folder.
 
 For a scene without a starting frame, choose **Text-to-video**. Include the framing, setting and lighting in the prompt. For example, *Close view of a brass key swinging in a lighthouse doorway at dawn, amber light, fixed camera.*
 
@@ -407,7 +404,7 @@ The MP4 is in `video/output/`. The editable `metadata/slideshow-song.srt` starts
 
 ### Video Project Builder
 
-Run `venice-ai-video-project` and choose **New Project**. Select the parent folder, project name, soundtrack, aspect ratio, resolution, model and maximum segment length. Enter an overall visual style such as *Indigo and amber linocut, steady camera, dusk on a rocky coast*.
+Run `venice-ai-video-project` and choose **New Project**. Select the project name, soundtrack, aspect ratio, resolution, model and maximum segment length. Enter an overall visual style such as *Indigo and amber linocut, steady camera, dusk on a rocky coast*.
 
 Choose **Image-to-video** for continuity from the preceding frame, **Reference-to-video** for character images, or **Text-to-video** for descriptions. For image mode, select the cover as your starting image. Add a title card if desired. Keep **Remove audio from generated clips** enabled for a clean soundtrack. Select **Create Project**.
 
@@ -446,7 +443,7 @@ Choose **Build preview** (Ctrl+P) and press **Play**. Use **Solo** to inspect on
 
 Choose **File → Output size…** and select a frame size appropriate to your destination. Use **File → Save** for the editable `.nlve.json` timeline. Select **Render MP4…** (Ctrl+R) and export `harbor-light.mp4`. The result is H.264 at 30 frames per second with stereo AAC audio and burned-in subtitles.
 
-A standalone timeline references files at their existing paths. If you move a file, select it in the bin and choose **Media → Relink selected asset…**. The replacement must cover all the original source intervals.
+New timelines keep imported files in the project's `media/` folder. If a referenced file moves, select it in the bin and choose **Media → Relink selected asset…**. The replacement must cover all the original source intervals.
 
 ## 10. Keep a production together
 

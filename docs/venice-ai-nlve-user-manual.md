@@ -64,8 +64,8 @@ MKV, WebM, WAV, MP3, FLAC, M4A and Ogg) and still images readable by Pillow
 FFmpeg build supports them. Mono and stereo audio sources both use the same
 audio tracks and mix to stereo in the output.
 
-The standalone editor references original media from its existing locations.
-Importing and trimming clips does not modify them. Choose **Media → Relink
+The standalone editor copies imported media into a saved project's `media/`
+folder. Importing and trimming clips leaves the originals intact. Choose **Media → Relink
 selected asset…** if a file has moved. The replacement must have the same
 media type and support all the source intervals already on the timeline.
 Use **Media → Remove unused asset** to remove a bin entry after its clips
@@ -225,9 +225,11 @@ title and subtitle text, clip audio gain, fades and reverb, track volume
 and balance, and frame dimensions. Older projects load with neutral mixer
 settings and clip effects disabled.
 
-The project references source files by relative path when they are in the
+New timelines and **Save as…** create a named project folder under
+the suite's **Projects** directory. The editor copies external media into
+`media/`. The project references source files by relative path when they are in the
 project document's folder or a subfolder, and by absolute path otherwise.
-Keep the originals available. To move a self-contained project, keep the
+Keep any external files referenced by older timelines available. To move a self-contained project, keep the
 project file and its source files in the same relative folder structure.
 Missing media are marked in the bin and can be relinked.
 

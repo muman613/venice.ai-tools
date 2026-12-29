@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QLockFile
 
 from modules.colorizer import story_html
-from modules.document_queue import write_new_file as _write_new_file
+from modules.document_queue import create_project_root, remove_empty_project, write_new_file as _write_new_file
 from modules.image_to_text import ImageDescription, load_image
 from modules.video_project import save_project
 
@@ -115,18 +115,17 @@ class ImageToTextProject:
         root = parent / name if create_folder else parent
         if create_folder:
             try:
-                root.mkdir()
+                root = create_project_root(parent, name)
             except FileExistsError as exc:
                 raise FileExistsError(f"Project folder already exists: {root}. Choose another name or open the existing project.") from exc
         return root, name
 
     @staticmethod
     def _remove_empty_directories(root):
-        for path in (root / "images", root / "descriptions", root):
-            try:
-                path.rmdir()
-            except OSError:
-                pass
+        descriptions = root / "descriptions"
+        if descriptions.is_dir() and not any(descriptions.iterdir()):
+            descriptions.rmdir()
+        remove_empty_project(root)
 
     @classmethod
     def create(cls, directory, name=None, *, settings=None):
@@ -234,7 +233,7 @@ class ImageToTextProject:
             created_files = []
             try:
                 for folder in ("images", "descriptions"):
-                    duplicate._directory(folder).mkdir()
+                    duplicate._directory(folder).mkdir(exist_ok=True)
                 for image in current.images:
                     source = current.image_path(image)
                     prefix = f"{current.name}-{image.number:03d}"
@@ -335,10 +334,10 @@ class ImageToTextProject:
 
     def record_description(self, source, image, result, *, prompt, model, max_tokens, model_name="",
                            render_story=story_html):
-        """Archive the described image and numbered HTML story before removing the original.
+        """Save a project copy of the described image and its numbered HTML story.
 
-        Return the image record, description record, and a warning if an original
-        could not safely be removed. An existing archived image can have many descriptions.
+        Return the image record, description record, and a warning if the source
+        changed. An existing archived image can have many descriptions.
         """
         source = Path(source).absolute()
         digest = hashlib.sha256(image.data).hexdigest()
@@ -353,14 +352,8 @@ class ImageToTextProject:
             archived, description = current._store_description(
                 source, image, digest, result, prompt=prompt, model=model, max_tokens=max_tokens,
                 render_story=render_story, archived=archived)
-            # Remove the original only after its image, HTML story, and manifest have been saved.
             if existing is None:
-                if matches and _source_matches(source, image.data):
-                    try:
-                        source.unlink()
-                    except OSError as exc:
-                        warning = f"Original image could not be removed: {exc}"
-                elif source.exists() or source.is_symlink():
+                if not matches and (source.exists() or source.is_symlink()):
                     warning = "Original image changed or is a symbolic link; its described snapshot was archived and the source was kept."
             elif archived != existing:
                 warning = "The archived image changed; a new image snapshot was saved and the existing file was kept."

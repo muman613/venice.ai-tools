@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from modules.illustrated_story import PAGE_SIZES, image_markdown, render_story
 from modules.illustrated_story_project import IllustratedStoryProject
+from modules.suite_storage import project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
@@ -59,7 +60,7 @@ class AddImageDialog(QDialog):
         form.addRow("Height", self.image_height)
         form.addRow(QLabel("Leave dimensions blank for automatic sizing. Use %, px, pt, in, cm or mm."))
         if self.project:
-            form.addRow(QLabel("OK moves the image into the project’s images folder."))
+            form.addRow(QLabel("OK copies the image into the project’s images folder."))
         self.error = QLabel()
         self.error.setWordWrap(True)
         self.error.hide()
@@ -275,27 +276,20 @@ class IllustratedStoryWindow(QMainWindow):
         self.total.setText(f"of {self.document.pageCount()}")
         self._page_changed(self.navigator.currentPage())
 
-    def _project_directory(self):
-        return self.settings.value("paths/projects", str(Path.home()), str)
-
     def new_project(self):
-        """Create an empty named project beneath a selected parent directory."""
-        parent = QFileDialog.getExistingDirectory(self, "Choose Project Parent Directory",
-                                                  self._project_directory())
-        if not parent:
-            return
+        """Create an empty named project in the suite project directory."""
         name, accepted = QInputDialog.getText(self, "New Project", "Project name")
         if not accepted or not self._confirm_changes():
             return
         try:
-            self._activate_project(IllustratedStoryProject.create(parent, name))
+            self._activate_project(IllustratedStoryProject.create(project_directory(create=True), name))
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "New Project", str(exc))
 
     def open_project(self):
         """Reopen the working Markdown in a saved Illustrated Story directory."""
         directory = QFileDialog.getExistingDirectory(self, "Open Illustrated Story Project",
-                                                     self._project_directory())
+                                                     str(project_directory()))
         if not directory or not self._confirm_changes():
             return
         try:
@@ -307,7 +301,6 @@ class IllustratedStoryWindow(QMainWindow):
         if not self._load_story(project.draft, force=force):
             return
         self.project = project
-        self.settings.setValue("paths/projects", str(project.root.parent))
         self.open_action.setText("Import &Markdown…")
         self.open_button.setText("Import Markdown…")
         self.save_action.setText("&Save Project")
@@ -357,7 +350,7 @@ class IllustratedStoryWindow(QMainWindow):
         folder = str(self.source.parent) if self.source else ""
         if self.project:
             folder = str(self.project.root.parent)
-        title = "Import Markdown and move its local images into the project" if self.project else "Open Markdown"
+        title = "Import Markdown and copy its local images into the project" if self.project else "Open Markdown"
         path, _ = QFileDialog.getOpenFileName(self, title, folder, "Markdown (*.md *.markdown)")
         if not path:
             return
@@ -369,16 +362,9 @@ class IllustratedStoryWindow(QMainWindow):
                 return
             self._saved_bytes = text.encode("utf-8")
             self.editor.setPlainText(text)
-            self._warn_retained()
         elif not self._confirm_changes() or not self._load_story(Path(path), force=True):
             return
         self._start_preview()
-
-    def _warn_retained(self):
-        if self.project.retained:
-            files = "\n".join(map(str, self.project.retained))
-            QMessageBox.warning(self, "Original files retained",
-                                f"The project saved these resources but could not remove the originals:\n{files}")
 
     def save_story(self):
         """Save the edited Markdown atomically, preserving its original encoding and line endings."""
@@ -421,7 +407,6 @@ class IllustratedStoryWindow(QMainWindow):
         self.editor.setTextCursor(cursor)
         self.editor.setFocus()
         if self.project:
-            self._warn_retained()
             self.save_story()
         self._start_preview()
 
@@ -474,7 +459,9 @@ class IllustratedStoryWindow(QMainWindow):
         """Save the reviewed PDF without reading the source again."""
         if not self.export_action.isEnabled():
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export PDF", str(self.source.with_suffix(".pdf")), "PDF (*.pdf)")
+        directory = self.project.output_dir if self.project else self.source.parent
+        suggested = directory / self.source.with_suffix(".pdf").name
+        path, _ = QFileDialog.getSaveFileName(self, "Export PDF", str(suggested), "PDF (*.pdf)")
         if not path:
             return
         target = Path(path)

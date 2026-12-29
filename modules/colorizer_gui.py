@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 from modules.colorizer_project import ColorizerProject
 from modules.dictionary_menu import DictionaryMenu
 from modules.document_queue import scan_directories, stored_path
+from modules.suite_storage import project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
@@ -131,20 +132,13 @@ class ColorizerWindow(QMainWindow):
         actions.addWidget(self.regenerate_button)
         layout.addLayout(actions)
 
-    def _project_directory(self):
-        return self.settings.value("paths/projects", str(Path.home()), str)
-
     def new_project(self):
         """Create a project in a named folder and select the shared default dictionary."""
-        parent = QFileDialog.getExistingDirectory(self, "Choose Project Parent Directory",
-                                                  self._project_directory())
-        if not parent:
-            return
         name, accepted = QInputDialog.getText(self, "New Project", "Project name")
         if not accepted or (self._dirty and not self.save_project()):
             return
         try:
-            project, path = ColorizerProject.create(parent, name)
+            project, path = ColorizerProject.create(project_directory(create=True), name, copy_sources=True)
             self._activate(project, path, new=True)
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, "New Project", str(exc))
@@ -152,7 +146,7 @@ class ColorizerWindow(QMainWindow):
     def open_project(self):
         """Open a saved queue without running it."""
         filename, _ = QFileDialog.getOpenFileName(
-            self, "Open Text Colorizer Project", self._project_directory(),
+            self, "Open Text Colorizer Project", str(project_directory()),
             "Text Colorizer projects (*.venice-colorizer-project.json);;JSON files (*.json)")
         if not filename or (self._dirty and not self.save_project()):
             return
@@ -173,7 +167,6 @@ class ColorizerWindow(QMainWindow):
         self._lock = lock
         self.project = project
         self.project_path = path
-        self.settings.setValue("paths/projects", str(path.parent.parent))
         self.project_label.setText(f"{path.parent.name}    •    {project.output_dir}")
         self._groups = None
         self.frequencies.blockSignals(True)

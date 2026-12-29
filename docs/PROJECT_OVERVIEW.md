@@ -25,7 +25,10 @@ About dialog describing the tool and crediting its author, Michael Uman. The
 View menu toggles full-screen mode with `F11`. The
 File menu also provides Light and Dark themes, with the selected appearance
 remembered for each application. The project editors use the File menu to
-create and open their native projects.
+create and open their native projects. **File → Storage Settings…** configures
+one shared project directory. Standalone defaults follow it under `Standalone/`.
+New projects include `images/`, `videos/`, `audio/`, `text/` and `output/`, with assets stored
+beside their manifests. See the [storage guide](../README.md#project-storage).
 
 The tools can share one Venice API credential through a dedicated,
 password-protected native credential store. The **Venice AI API Keyring** manager
@@ -208,10 +211,12 @@ for creators who want to work in both written and spoken formats.
 
 **Illustrated Story** opens a Markdown draft beside its page preview.
 A project stores a JSON manifest, original Markdown inputs and the editable
-`input/<projectname>.md` file. **Import Markdown…** moves sources into
-`input/` and their illustrations into `images/`. **Add Image** inserts
+`text/<projectname>.md` file. **Import Markdown…** copies sources into
+`text/` and their illustrations into `images/`. **Add Image** inserts
 an illustration at the cursor with the selected size, alignment and wrapping.
 **Open Project…** restores the draft from the project folder.
+Use `# Title {align="center"}` to center a heading. Each heading can align
+left, center or right.
 WeasyPrint lays out Letter or A4 pages offline. Review the pages, refresh
 after editing the source and export the preview as a PDF. See the
 [Illustrated Story manual](venice-ai-illustrated-story-user-manual.md).
@@ -285,12 +290,12 @@ saved results. [Reference to Image manual](venice-ai-reference-to-image-user-man
 caption, alt text, or transcription. Choose from available Venice vision
 models, edit the instructions, and compare estimated costs before sending the
 image. The tool starts with Venice Uncensored 1.2 and supports both desktop
-and command-line use. The desktop app remembers image and HTML export
-directories across sessions, preselects the current image in the file picker,
-and lets you save and reuse named custom prompts. An optional project archives
+and command-line use. The desktop app remembers the image source folder,
+uses `Standalone/output/` for standalone exports, preselects the current image in the file picker,
+and lets you save and reuse named custom prompts. An optional project copies
 successfully described images under numbered project filenames starting at
 revision `r01` and records every generated description. New projects create a
-named folder in the selected parent directory. The desktop app remembers the
+named folder in the suite project directory. The desktop app remembers the
 vision model and completion token limit. Save the project's current instructions
 and generation settings, or copy the project with **Save Project As…**.
 An open project also enables drag and drop onto the image preview.
@@ -338,6 +343,8 @@ See the [Image Browser user manual](venice-ai-image-browser-user-manual.md).
 
 The standalone **Video Generator** saves a prompt, model, media paths,
 character selections and output directory in a reusable JSON project.
+The generator copies local input images into the open project's `images/` folder
+when saving. Open dialogs start in the suite project directory.
 **Uncensored models only** filters the current video catalog using Venice’s
 model metadata. Select a model from the filtered list to use it for the render.
 Characters from the shared or project library supply descriptions for all

@@ -109,7 +109,7 @@ class ProjectWizardTests(unittest.TestCase):
             ):
                 wizard.button(wizard.WizardButton.FinishButton).click()
             self.assertEqual(wizard.result(), QDialog.Accepted)
-            self.assertEqual(settings.value("project_parent"), str(root))
+            self.assertTrue(wizard.parent_folder.isReadOnly())
 
             project_file = project_folder / "Portrait-Video.venice-video-project.json"
             saved = json.loads(project_file.read_text(encoding="utf-8"))

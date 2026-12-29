@@ -10,11 +10,10 @@ Run `venice-ai-reference-to-image` after [installing the suite](../README.md#ins
 From a source checkout, activate the Python environment and run
 `python venice-ai-reference-to-image.py`.
 
-1. Choose **New Project…**, select a parent directory and enter a name
+1. Choose **New Project…**, enter a name
    such as *Harbor Light*. The app creates a folder with that name and
    writes `project.venice-reference-to-image-project.json` inside it.
-2. Use **Browse…** beside **Destination** to select where PNGs will be
-   saved. The default is the project's `output/` directory.
+2. Use **Browse…** beside **Destination** to choose a folder within the project for saved PNGs. The default is the project's `output/` directory.
 3. Set up a [Venice API key](venice-ai-keyring-user-manual.md) or enter it
    in the masked field. Model discovery and generation require the key.
    You can prepare and save a project offline.
@@ -23,6 +22,8 @@ From a source checkout, activate the Python environment and run
    additional input charges.
 
 ## Add references
+
+The app copies local images from outside the project into its `images/` folder.
 
 Choose **Add Character…** to select a character. Repeat for other characters.
 The list includes the global library and the current project's library.

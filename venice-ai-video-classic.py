@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
 )
 
 from modules.qt_window import fit_window_to_available_screen
+from modules.suite_storage import output_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_credentials import (
@@ -1613,7 +1614,7 @@ class OneMinuteWindow(QMainWindow):
         filename, _ = QFileDialog.getSaveFileName(
             self,
             "Save final video as",
-            "",
+            str(output_directory("video") / "video.mp4"),
             "MP4 video (*.mp4);;All files (*)",
         )
 

@@ -12,13 +12,14 @@ Ubuntu, install `libpango-1.0-0` and `libpangoft2-1.0-0` for text layout.
 
 ## Create a project
 
-1. Choose **New Project…**, select the parent directory and enter a project
-   name such as `Harbor Light`. The app creates a new folder with that name.
+1. Choose **New Project…**, enter a project
+   name such as `Harbor Light`. The app creates a folder with that name under
+   **Projects**. Set the parent in **File → Storage Settings…**.
 2. Type in the editor or choose **Import Markdown…** to select a UTF-8
-   `.md` or `.markdown` file. Import moves the original file into `input/`
-   and moves its linked local illustrations into `images/`. The app adds
+   `.md` or `.markdown` file. Import copies the original file into `text/`
+   and copies its linked local illustrations into `images/`. The app adds
    the text to the end of the draft and updates its image paths.
-3. Choose **Add Image** to move another illustration into `images/` and
+3. Choose **Add Image** to copy another illustration into `images/` and
    insert its reference at the cursor. Both import actions save the draft.
    Use **Save Markdown** or **File → Save Project** to save typing changes.
 4. Choose **Open Project…** and select the named folder to resume. Use
@@ -29,27 +30,31 @@ the project contains these files.
 
 ```text
 Harbor Light/
-  project.venice-illustrated-story-project.json
-  input/
+  Harbor Light.json
+  text/
     Harbor Light.md
     keeper.md
   images/
     harbor-light.png
+  videos/
+  audio/
+  output/
 ```
 
-![Harbor Light project with the working Markdown on the left and the PDF preview on the right.](../images/illustrated-story.png)
+![Harbor Light project with the alignment attribute in the editor and a centered title in the preview.](../images/illustrated-story.png)
 
 The JSON records the working draft, imported files and illustrations as
 paths relative to the project folder. The editor saves to
-`input/Harbor Light.md`. The imported `input/keeper.md` retains its original
+`text/Harbor Light.md`. The imported `text/keeper.md` retains its original
 contents. If a filename is already in use, the app adds a suffix such as
 `-2` to the incoming file. The working draft refers to illustrations using
 paths such as `../images/harbor-light.png`. Move the entire folder to keep
 those paths valid.
 
-The project takes ownership of imported files. Use copies for files you
-also need in their original locations. If a source cannot be removed after
-the project saves it, the app lists the retained originals.
+Imported files are independent copies. Edits to the originals stay outside
+the project. Edit the working Markdown file to update the story.
+Older stories with `project.venice-illustrated-story-project.json` and
+`input/` still open and save in their original layout.
 
 ## Open a standalone story
 
@@ -61,7 +66,7 @@ Save the [Harbor Light artwork](../images/manuals/harbor-light.png) beside
 a file named `Harbor.md` and paste in this example.
 
 ```markdown
-# Harbor Light
+# Harbor Light {align="center"}
 
 ![The lighthouse](harbor-light.png){width="40%" align="right" wrap="true"}
 
@@ -86,7 +91,7 @@ stairs behind me.
 
 ---
 
-## The letter
+## The letter {align="right"}
 
 ![Harbor](harbor-light.png){height="2in" align="left" wrap="true"}
 
@@ -96,6 +101,22 @@ stairs behind me.
 Choose **Open Markdown…** and select `Harbor.md`. The Markdown editor opens
 on the left. The preview shows the illustration on the right and the story
 flowing down its left side. Drag the divider to resize either pane.
+
+## Align headings
+
+Add a space and an alignment attribute at the end of a heading. This works
+with one to six `#` marks in projects and standalone stories.
+
+```markdown
+# Harbor Light {align="center"}
+## The letter {align="right"}
+### Back at the pier {align="left"}
+```
+
+Choose **Refresh Preview** to see the alignment. **Export PDF…** saves the
+same layout. A plain heading such as `# Harbor Light` stays left-aligned.
+Illustrated Story ignores unknown alignment values. Other Markdown readers
+may display the attribute as text.
 
 ## Add an image at the cursor
 
@@ -112,7 +133,7 @@ flowing down its left side. Drag the divider to resize either pane.
 ![Add Image with right alignment, wrapping and a width of 40 percent.](../images/illustrated-story-add-image.png)
 
 The app uses the image filename without its extension as the description
-and writes a relative path when possible. In a project, **OK** moves the
+and writes a relative path when possible. In a project, **OK** copies the
 file into `images/` and records it in the JSON. Undo removes the insertion
 from the editor while the image stays in the project. You can edit the description
 in the Markdown. Press **Ctrl+Z** in the editor to undo the insertion.
@@ -151,5 +172,6 @@ itself with blank lines on both sides.
   With unsaved edits, the preview uses the editor text. With a clean
   editor, refresh also picks up external changes to the Markdown file.
   If the preview fails, check the indicated image path or attribute.
-- Select **Export PDF…** and choose a destination. The app saves the exact
+- Select **Export PDF…** and choose a destination. New projects suggest
+  `output/<projectname>.pdf`. The app saves the exact
   PDF from the current preview. Use **Save Markdown** to keep your edits.

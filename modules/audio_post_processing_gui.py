@@ -32,6 +32,7 @@ from modules.audio_timeline import SAMPLE_RATE, TimelineEdit
 from modules.audio_timeline_gui import AudioTimelineWidget
 from modules.music_video import OperationCancelled
 from modules.qt_theme import add_theme_menu
+from modules.suite_storage import project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 
 
@@ -780,12 +781,12 @@ class AudioPostProcessingWindow(QMainWindow):
         sources, _ = QFileDialog.getOpenFileNames(self, "Choose audio recordings", "", self._audio_filter())
         if not sources:
             return
-        parent = QFileDialog.getExistingDirectory(self, "Choose parent folder for audio project",
-                                                   str(Path(sources[0]).parent))
-        if parent:
-            self._start_job("Importing audio recordings…",
-                            lambda cancel: create_project(sources[0], parent, cancel, additional_sources=sources[1:]),
-                            self._new_project_ready)
+        self._start_job(
+            "Importing audio recordings…",
+            lambda cancel: create_project(sources[0], project_directory(create=True), cancel,
+                                          additional_sources=sources[1:]),
+            self._new_project_ready,
+        )
 
     @staticmethod
     def _audio_filter():
@@ -814,7 +815,7 @@ class AudioPostProcessingWindow(QMainWindow):
     def _open_project(self):
         if not self._confirm_leave():
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Open audio project", "", "Audio project (project.json);;JSON (*.json)")
+        path, _ = QFileDialog.getOpenFileName(self, "Open audio project", str(project_directory()), "Audio project (project.json);;JSON (*.json)")
         if path:
             self._load_project(path)
 

@@ -12,6 +12,7 @@ Workflow:
 import base64
 import hashlib
 import json
+from copy import deepcopy
 import mimetypes
 import os
 import shutil
@@ -57,12 +58,14 @@ from PySide6.QtWidgets import (
 )
 
 from modules import mediaman
-from modules.music_video import OperationCancelled, ProjectPaths, run_cancellable
+from modules.music_video import OperationCancelled, ProjectPaths, run_cancellable, stored_project_path
+from modules.video_project import project_asset
 from modules.video_project import (
     Character, character_continuity, load_characters, load_project_characters, probe_video_duration, publish_new_file,
     reference_image_tag, scene_duration_matches, supported_scene_durations,
 )
 from modules.qt_window import fit_window_to_available_screen
+from modules.suite_storage import new_project_file, project_destination, project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_credentials import (
@@ -299,6 +302,7 @@ class RenderProject:
                     for render in project.renders):
                 raise ValueError("Invalid render history.")
             project.validate_media()
+            project._project_paths(path.parent, loading=True)
             return project
         except (KeyError, TypeError, AttributeError) as exc:
             raise ValueError("Invalid Video Generator project.") from exc
@@ -321,11 +325,33 @@ class RenderProject:
             if "pending_upload" in render:
                 mediaman.parse(render["pending_upload"], output=True)
 
+    def _project_paths(self, root, *, loading):
+        def convert(value):
+            if not value or value.startswith(("http://", "https://", "data:image:", "mediaman:")):
+                return value
+            if loading:
+                return str((root / value).resolve())
+            return stored_project_path(value, root)
+
+        self.output_directory = convert(self.output_directory)
+        self.starting_image = convert(self.starting_image)
+        self.reference_images = [convert(value) for value in self.reference_images]
+        if isinstance(self.model_settings.get("end_image_url"), str):
+            self.model_settings["end_image_url"] = convert(self.model_settings["end_image_url"])
+        for render in self.renders:
+            for key in ("output", "parts_directory", "scene_directory"):
+                if key in render:
+                    render[key] = convert(render[key])
+            if "scene_files" in render:
+                render["scene_files"] = [convert(value) for value in render["scene_files"]]
+
     def save(self, path):
         """Atomically replace the project document after writing all settings."""
         self.validate_name()
         self.validate_media()
-        data = json.dumps({"version": 1, **asdict(self)}, indent=2, ensure_ascii=False)
+        snapshot = deepcopy(self)
+        snapshot._project_paths(path.parent, loading=False)
+        data = json.dumps({"version": 1, **asdict(snapshot)}, indent=2, ensure_ascii=False)
         encoded = (data + "\n").encode("utf-8")
         file = QSaveFile(str(path))
         if not file.open(QIODevice.WriteOnly) or file.write(encoded) != len(encoded) or not file.commit():
@@ -3748,27 +3774,27 @@ class VideoWindow(QMainWindow):
         return answer == QMessageBox.Discard or (answer == QMessageBox.Save and self.save_project())
 
     def new_project(self):
-        """Start a new render history using the current form as a template."""
-        filename, _ = QFileDialog.getSaveFileName(
-            self, "New Video Generator project", "video" + PROJECT_SUFFIX, PROJECT_FILTER
-        )
-        if not filename or not self.confirm_project_change():
+        """Start a new render history in its own suite project folder."""
+        name, accepted = QInputDialog.getText(self, "New Video Generator project", "Project name")
+        if not accepted or not self.confirm_project_change():
             return False
-        path = Path(filename).resolve()
-        if path.suffix.lower() != ".json":
-            path = path.with_name(path.name + PROJECT_SUFFIX)
-        name = path.name.removesuffix(PROJECT_SUFFIX) if path.name.endswith(PROJECT_SUFFIX) else path.stem
-        directory = self.output_dir_edit.text().strip() or str(path.parent)
-        project = self.project_snapshot(name, directory, [])
+        try:
+            path = new_project_file(name, PROJECT_SUFFIX)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Project error", str(exc))
+            return False
+        directory = self.output_dir_edit.text().strip()
+        if not mediaman.remote(directory):
+            directory = str(path.parent)
+        project = self.project_snapshot(path.parent.name, directory, [])
         project.scene_cache_id = uuid4().hex if project.manual_scenes else ""
-        if self.project_path is not None and self.project_path.parent != path.parent:
-            project.character_names = [key for key in self.character_names if not key.startswith("project:")]
+        project.character_names = [key for key in self.character_names if not key.startswith("project:")]
         return self.activate_project(path, project)
 
     def open_project(self):
         """Open a saved generator project and restore its model and media choices."""
         filename, _ = QFileDialog.getOpenFileName(
-            self, "Open Video Generator project", str(self.project_path or ""), PROJECT_FILTER
+            self, "Open Video Generator project", str(project_directory()), PROJECT_FILTER
         )
         if not filename or not self.confirm_project_change():
             return False
@@ -3788,7 +3814,7 @@ class VideoWindow(QMainWindow):
                 if path.exists():
                     raise FileExistsError("Choose a new filename or open the existing project.")
                 project = new_project
-                project.save(path)
+                self._save_project_inputs(project, path)
         except (OSError, ValueError) as exc:
             if lock is not self.project_lock:
                 lock.unlock()
@@ -3838,6 +3864,28 @@ class VideoWindow(QMainWindow):
         if project.mode not in self.catalog and has_venice_credentials(self.api_key):
             self.load_video_models()
 
+    def _save_project_inputs(self, project, path):
+        """Save local images beside the manifest, even after the project moves."""
+        def install(value):
+            if not value or value.startswith(("http://", "https://", "data:image:", "mediaman:")):
+                return value
+            return str(project_asset(path.parent, value, "images"))
+
+        # Older projects can retain an existing external render destination.
+        if not mediaman.remote(project.output_directory) and (
+                path != self.project_path or project.output_directory != self.project.output_directory):
+            project_destination(path.parent, project.output_directory)
+        project.starting_image = install(project.starting_image)
+        project.reference_images = [install(value) for value in project.reference_images]
+        end = project.model_settings.get("end_image_url")
+        if end:
+            project.model_settings["end_image_url"] = install(end)
+        project.save(path)
+        self.source_file_edit.setText(project.starting_image)
+        self.reference_files = list(project.reference_images)
+        self.update_reference_files_text()
+        self.model_settings[project.mode, project.model.model_id] = dict(project.model_settings)
+
     def save_project(self):
         """Save the current form while preserving all completed render records."""
         if self.project is None:
@@ -3850,7 +3898,7 @@ class VideoWindow(QMainWindow):
         if project.manual_scenes and not project.scene_cache_id:
             project.scene_cache_id = uuid4().hex
         try:
-            project.save(self.project_path)
+            self._save_project_inputs(project, self.project_path)
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, "Save project failed", str(exc))
             return False
@@ -4035,6 +4083,12 @@ class VideoWindow(QMainWindow):
             self, "Choose output directory", self.local_directory()
         )
         if directory:
+            if self.project_path:
+                try:
+                    project_destination(self.project_path.parent, directory)
+                except ValueError as exc:
+                    QMessageBox.warning(self, "Output directory", str(exc))
+                    return
             self.output_dir_edit.setText(directory)
 
     def choose_reference_files(self):
@@ -4527,11 +4581,14 @@ class VideoWindow(QMainWindow):
                 self, "Reuse completed clips",
                 f"Use the {len(saved)} existing clip(s) from this plan with the current project settings?"
         ) == QMessageBox.Yes:
-            self._reuse_scene_clips(saved, durations, references + images)
+            self._reuse_scene_clips(saved, durations, images)
 
-    def _reuse_scene_clips(self, saved, durations, references):
+    def _reuse_scene_clips(self, saved, durations, character_images):
         if not self.save_project():
             return
+        references = list(character_images)
+        if self.project.mode == IMAGE_TO_VIDEO_MODE:
+            references = self.project.reference_images + references
         try:
             targets = self.project.manual_clip_paths(durations, references, self.local_directory())
             for index, clip in saved:
@@ -5027,6 +5084,12 @@ class VideoWindow(QMainWindow):
 
         if not self.save_project():
             return
+        # Use the saved copies for both the scene cache and the worker.
+        if generation_mode == IMAGE_TO_VIDEO_MODE:
+            source_file = self.project.starting_image
+            reference_files = self.project.reference_images + character_images
+        if "end_image_url" in settings:
+            settings["end_image_url"] = self.project.model_settings["end_image_url"]
         manual_plan = None
         try:
             directory = self.local_directory()

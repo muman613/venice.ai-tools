@@ -25,7 +25,9 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QFileDialog, QListWidget, QMessageBox
 
 import install
+from modules import suite_storage
 from modules.character_editor import character_project_paths
+from modules.qt_menus import StorageDialog
 from modules.qt_theme import theme_palette
 from modules.video_project import Character, load_project_characters, save_characters
 
@@ -72,6 +74,9 @@ def isolated_window(command, module, window_class, root, handlers=None):
     """Construct a real window without touching service credentials or personal settings."""
     with ExitStack() as stack:
         stack.enter_context(patch.dict(os.environ, {"VENICE_API_KEY": ""}))
+        stack.enter_context(patch("modules.suite_storage.settings_path", return_value=root / "suite.ini"))
+        if not suite_storage.settings_path().exists():
+            suite_storage.save_directories({"projects": root})
         stack.enter_context(patch("requests.sessions.Session.request", side_effect=AssertionError("Unexpected network request")))
         if hasattr(module, "get_venice_api_key"):
             stack.enter_context(patch.object(module, "get_venice_api_key", return_value=""))
@@ -118,6 +123,51 @@ class SuiteMenuTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
         cls.specs = list(desktop_window_specs())
 
+    def test_storage_settings_persist_and_are_shared_across_apps(self):
+        """Rebase all output defaults when the shared Projects directory changes."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            image = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-image")
+            speech = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-tts")
+            with isolated_window(*image, root) as (window, _):
+                old_settings = QSettings(str(root / "suite.ini"), QSettings.IniFormat)
+                old_settings.setValue("directories/images", str(root / "Old images"))
+                old_settings.sync()
+                self.assertEqual(suite_storage.output_directory("images"), root / "Standalone/images")
+                settings = StorageDialog(window)
+                settings.saved.connect(window.refresh_storage_defaults)
+                projects = root / "New workspace"
+                standalone = projects / "Standalone"
+                locations = {
+                    "projects": projects, "video": standalone / "videos", "audio": standalone / "audio",
+                    "images": standalone / "images", "markdown": standalone / "text", "html": standalone / "output",
+                }
+                settings.fields["projects"].setText(str(projects))
+                for key, path in locations.items():
+                    self.assertEqual(settings.fields[key].text(), str(path))
+                    self.assertEqual(settings.fields[key].isReadOnly(), key != "projects")
+                self.assertFalse(projects.exists())
+                settings.accept()
+                self.assertEqual(window.output_dir_edit.text(), str(locations["images"]))
+                self.assertEqual(suite_storage.directories(), locations)
+                self.assertTrue(all(path.is_dir() for path in locations.values()))
+                self.assertFalse(old_settings.contains("directories/images"))
+                with self.assertRaises(ValueError):
+                    suite_storage.save_directories({"projects": "relative"})
+                self.assertEqual(suite_storage.directories(), locations)
+                with isolated_window(*speech, root) as (narrator, _):
+                    self.assertEqual(narrator.project.output_dir, locations["audio"])
+                    with patch.object(speech[1].QInputDialog, "getText", return_value=("Chapter", True)):
+                        self.assertTrue(narrator.new_project())
+                    self.assertEqual(narrator.project_path.parent, locations["projects"] / "Chapter")
+                    self.assertEqual(narrator.project.output_dir, narrator.project_path.parent / "audio")
+                    for folder in ("images", "videos", "audio", "text", "output"):
+                        self.assertTrue((narrator.project_path.parent / folder).is_dir())
+                    with self.assertRaises(FileExistsError):
+                        suite_storage.new_project_file("Chapter", ".json")
+                    with self.assertRaises(ValueError):
+                        suite_storage.new_project_file("../outside", ".json")
+
     def test_every_desktop_application_has_standard_file_view_and_help_actions(self):
         """Every GUI can toggle full screen, quit, and show its author credit."""
         self.assertEqual(set(install.APPLICATIONS), {command for command, *_ in self.specs})
@@ -132,6 +182,7 @@ class SuiteMenuTests(unittest.TestCase):
                     self.assertIn("View", menus)
                     self.assertIn("Help", menus)
                     actions = {action.text().replace("&", ""): action for action in menus["File"].actions()}
+                    self.assertIn("Storage Settings…", actions)
                     self.assertEqual(
                         actions["Quit"].shortcuts(),
                         QKeySequence.keyBindings(QKeySequence.StandardKey.Quit),
@@ -199,7 +250,9 @@ class SuiteMenuTests(unittest.TestCase):
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            path = root / "Harbor.venice-render.json"
+            path = root / "Harbor" / "Harbor.venice-render.json"
+            for name in ("start.png", "a.png", "b.png"):
+                Image.new("RGB", (16, 16), "blue").save(root / name)
             model = module.VideoModelOption(
                 "test-reference-to-video", "Test", durations=("10s", "5s"), max_reference_images=2,
                 resolutions=("720p",),
@@ -212,15 +265,18 @@ class SuiteMenuTests(unittest.TestCase):
                 window.prompt_input.setPlainText("Waves at dusk")
                 window.clip_length_combo.setCurrentIndex(window.clip_length_combo.findData(10))
                 window.multiplier_spin.setValue(3)
-                with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")):
+                with patch.object(module.QInputDialog, "getText", return_value=(path.parent.name, True)):
                     self.assertTrue(window.new_project())
+            moved = root / "archive" / path.name
+            path.parent.rename(moved.parent)
             with isolated_window(command, module, window_class, root) as (window, _):
-                with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")):
+                with patch.object(QFileDialog, "getOpenFileName", return_value=(str(moved), "")) as picker:
                     self.assertTrue(window.open_project())
+                    self.assertEqual(picker.call_args.args[2], str(root))
                 self.assertEqual(window.selected_video_model(), model.model_id)
-                self.assertEqual(window.source_file_edit.text(), str(root / "start.png"))
-                self.assertEqual(window.reference_files, [str(root / "b.png"), str(root / "a.png")])
-                self.assertEqual(window.output_dir_edit.text(), str(root / "renders"))
+                self.assertEqual(window.source_file_edit.text(), str(moved.parent / "images/start.png"))
+                self.assertEqual(window.reference_files, [str(moved.parent / "images" / name) for name in ("b.png", "a.png")])
+                self.assertEqual(window.output_dir_edit.text(), str(moved.parent))
                 self.assertEqual(window.prompt_input.toPlainText(), "Waves at dusk")
                 self.assertEqual(window.current_model_settings()["resolution"], "720p")
                 self.assertEqual(window.planned_durations(), [10, 10, 10])
@@ -229,6 +285,51 @@ class SuiteMenuTests(unittest.TestCase):
                 window.output_seconds_spin.setValue(15)
                 self.assertEqual(window.planned_durations(), [10, 5])
                 self.assertTrue(window.save_project())
+            with isolated_window(command, module, window_class, root) as (window, _):
+                with patch.object(module.QInputDialog, "getText", return_value=("", False)):
+                    self.assertFalse(window.new_project())
+                with patch.object(QFileDialog, "getOpenFileName", return_value=("", "")) as picker:
+                    self.assertFalse(window.open_project())
+                    self.assertEqual(picker.call_args.args[2], str(root))
+
+    def test_video_generator_imports_after_project_directory_changes(self):
+        """Keep new images with the project after changing Projects and relocating the folder."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = root / "sources"
+            sources.mkdir()
+            for name in ("start.png", "reference.png", "end.png", "replacement.png"):
+                Image.new("RGB", (16, 16), "blue").save(sources / name)
+            with isolated_window(command, module, window_class, root) as (window, _):
+                model = module.VideoModelOption("test-reference-to-video", "Test", durations=("5s",),
+                                                max_reference_images=2)
+                window.populate_models(model)
+                window.source_file_edit.setText(str(sources / "start.png"))
+                with patch.object(module.QInputDialog, "getText", return_value=("Harbor", True)):
+                    self.assertTrue(window.new_project())
+                path = window.project_path
+                suite_storage.save_directories({**suite_storage.directories(), "projects": root / "New"})
+                window.reference_files = [str(sources / "reference.png")]
+                window.model_settings[window.selected_generation_mode(), model.model_id] = {
+                    "end_image_url": str(sources / "end.png"),
+                }
+                self.assertTrue(window.save_project())
+                data = json.loads(path.read_text())
+                self.assertEqual(data["reference_images"], ["images/reference.png"])
+                self.assertEqual(data["model_settings"]["end_image_url"], "images/end.png")
+
+            moved = path.parent.rename(root / "Archive") / path.name
+            with isolated_window(command, module, window_class, root) as (window, _):
+                self.assertTrue(window.activate_project(moved))
+                window.source_file_edit.setText(str(sources / "replacement.png"))
+                self.assertTrue(window.save_project())
+                self.assertEqual(json.loads(moved.read_text())["starting_image"], "images/replacement.png")
+            sources.rename(root / "Offline")
+            restored = module.RenderProject.load(moved)
+            for value in (restored.starting_image, *restored.reference_images, restored.model_settings["end_image_url"]):
+                self.assertEqual(Path(value).parent, moved.parent / "images")
+                self.assertEqual(Path(value).read_bytes(), (root / "Offline" / Path(value).name).read_bytes())
 
     def test_video_generator_mediaman_retry(self):
         """Reopen a local project and retry its staged MP4 without repeating generation."""
@@ -237,7 +338,7 @@ class SuiteMenuTests(unittest.TestCase):
         identifier = "a" * 32
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            path = root / "Harbor.venice-render.json"
+            path = root / "Harbor/Harbor.venice-render.json"
             fixture = root / "frame.png"
             Image.new("RGB", (64, 64), "blue").save(fixture)
             queued = []
@@ -276,7 +377,7 @@ class SuiteMenuTests(unittest.TestCase):
                     window.prompt_input.setPlainText("Waves at dusk")
                     window.remote_source_button.click()
                     window.remote_output_button.click()
-                    with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")):
+                    with patch.object(module.QInputDialog, "getText", return_value=(path.parent.name, True)):
                         window.generate()
                     deadline = time.monotonic() + 5
                     while window.thread is not None and time.monotonic() < deadline:
@@ -390,7 +491,8 @@ class SuiteMenuTests(unittest.TestCase):
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            path = root / "Cast.venice-render.json"
+            path = root / "Cast/Cast.venice-render.json"
+            Image.new("RGB", (16, 16), "blue").save(root / "background.png")
             model = module.VideoModelOption(
                 "seedance-reference-to-video", "Test", durations=("5s",), max_reference_images=2,
             )
@@ -398,10 +500,10 @@ class SuiteMenuTests(unittest.TestCase):
                 window.populate_models(model)
                 window.output_dir_edit.setText(str(root / "exports"))
                 window.reference_files = [str(root / "background.png")]
-                with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")):
+                with patch.object(module.QInputDialog, "getText", return_value=(path.parent.name, True)):
                     self.assertTrue(window.new_project())
                 paths = character_project_paths(path)
-                self.assertEqual(paths.root, root)
+                self.assertEqual(paths.root, path.parent)
                 for view in ("front", "side"):
                     Image.new("RGB", (16, 16), "red").save(root / f"{view}.png")
                 save_characters([Character("Mara", "Red coat", str(root / "front.png"),
@@ -424,7 +526,7 @@ class SuiteMenuTests(unittest.TestCase):
                 with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")):
                     self.assertTrue(window.open_project())
                 self.assertEqual(window.character_names, ["Mara", "project:Mara"])
-                self.assertEqual(window.reference_files, [str(root / "background.png")])
+                self.assertEqual(window.reference_files, [str(path.parent / "images/background.png")])
                 with patch.object(window, "character_library", return_value=load_project_characters(paths, shared)):
                     prompt, images = window.character_inputs(model, 1)
                     self.assertEqual(len(images), 1)
@@ -502,7 +604,7 @@ class SuiteMenuTests(unittest.TestCase):
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            project = root / "Manual.venice-render.json"
+            project = root / "Manual" / "Manual.venice-render.json"
             plan = root / "previous-segments.json"
             clip = root / "previous-segment-01.mp4"
             subprocess.run([
@@ -538,7 +640,7 @@ class SuiteMenuTests(unittest.TestCase):
                     window.prompt_input.setPlainText("Original overview")
                     window.manual_scenes.setChecked(True)
                     window.output_dir_edit.setText(str(root))
-                    with patch.object(QFileDialog, "getSaveFileName", return_value=(str(project), "")):
+                    with patch.object(module.QInputDialog, "getText", return_value=(project.parent.name, True)):
                         self.assertTrue(window.new_project())
                     with (patch.object(QFileDialog, "getOpenFileName", return_value=(str(plan), "")),
                           patch.object(QMessageBox, "question", return_value=QMessageBox.Yes)):
@@ -553,7 +655,7 @@ class SuiteMenuTests(unittest.TestCase):
                     self.assertEqual([item["prompt"] for item in queued], ["A boat drifts into view."])
                     post.assert_called_once()
                     self.assertEqual(post.call_args.args[0], module.VIDEO_QUOTE_URL)
-                    self.assertFalse((root / "Manual-1.mp4").exists())
+                    self.assertFalse((project.parent / "Manual-1.mp4").exists())
                 with isolated_window(command, module, window_class, root) as (window, _):
                     self.assertTrue(window.activate_project(project))
                     self.assertTrue(window.manual_scenes.isChecked())
@@ -567,7 +669,7 @@ class SuiteMenuTests(unittest.TestCase):
                     saved = module.RenderProject.load(project)
                     self.assertEqual(saved.prompt, "Original overview")
                     self.assertEqual(saved.renders[0]["segment_prompts"], saved.scene_prompts)
-                    self.assertTrue((root / "Manual-1.mp4").is_file())
+                    self.assertTrue((project.parent / "Manual-1.mp4").is_file())
                     self.assertTrue(clip.is_file())
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg and FFprobe")
@@ -648,7 +750,7 @@ class SuiteMenuTests(unittest.TestCase):
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            path = root / "Harbor.venice-render.json"
+            path = root / "Harbor/Harbor.venice-render.json"
             clip = root / "fixture.mp4"
             subprocess.run([
                 "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=blue:s=64x64:d=1",
@@ -687,7 +789,7 @@ class SuiteMenuTests(unittest.TestCase):
                     window.multiplier_spin.setValue(3)
                     window.prompt_input.setPlainText("First prompt")
                     window.set_character_names(["Mara"])
-                    with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")):
+                    with patch.object(module.QInputDialog, "getText", return_value=(path.parent.name, True)):
                         render(window)
                     error.assert_not_called()
                     self.assertEqual([item["duration"] for item in queued], ["1s"] * 3)
@@ -696,7 +798,7 @@ class SuiteMenuTests(unittest.TestCase):
                     self.assertTrue(all("reference_image_urls" not in item for item in queued))
                     duration = subprocess.check_output([
                         "ffprobe", "-v", "error", "-show_entries", "format=duration",
-                        "-of", "default=nw=1:nk=1", str(root / "Harbor-1.mp4"),
+                        "-of", "default=nw=1:nk=1", str(path.parent / "Harbor-1.mp4"),
                     ])
                     self.assertAlmostEqual(float(duration), 3, delta=0.1)
                 with isolated_window(command, module, window_class, root) as (window, _):
@@ -710,16 +812,16 @@ class SuiteMenuTests(unittest.TestCase):
                         render(window)
                     error.assert_called_once()
                     self.assertEqual(window.output_preview.text(), "Harbor Light-2.mp4")
-                    self.assertFalse((root / "Harbor Light-2.mp4").exists())
+                    self.assertFalse((path.parent / "Harbor Light-2.mp4").exists())
                     render(window)
-                    self.assertTrue((root / "Harbor Light-2.mp4").is_file())
+                    self.assertTrue((path.parent / "Harbor Light-2.mp4").is_file())
                     self.assertEqual(json.loads(path.read_text())["name"], "Harbor Light")
                     history = json.loads(path.read_text())["renders"]
                     self.assertEqual([item["index"] for item in history], [1, 2])
                     self.assertEqual([item["prompt"] for item in history], ["First prompt", "Second prompt"])
                     self.assertEqual(history[0]["segment_prompts"], [item["prompt"] for item in queued[:3]])
                     self.assertEqual(history[1]["character_names"], ["Mara"])
-                    (root / "Harbor Light-3.mp4").touch()
+                    (path.parent / "Harbor Light-3.mp4").touch()
                     self.assertEqual(window.project.next_output()[0], 4)
 
     def test_image_generator_creates_and_reopens_native_project(self):
@@ -728,11 +830,11 @@ class SuiteMenuTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with isolated_window(command, module, window_class, root) as (window, _):
-                path = root / "new-image.json"
-                with patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")):
+                path = root / "new-image/new-image.json"
+                with patch.object(module.QInputDialog, "getText", return_value=(path.parent.name, True)):
                     self.assertTrue(window.new_project())
                 self.assertEqual(window.project_path, path)
-                self.assertEqual(window.project_output()[0], str(root))
+                self.assertEqual(window.project_output()[0], str(path.parent / "images"))
                 window.close_project()
                 self.assertIsNone(window.project_path)
                 with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")):
@@ -939,8 +1041,7 @@ class SuiteMenuTests(unittest.TestCase):
                 isolated_window(command, module, window_class, Path(directory)) as (window, _):
             root = Path(directory) / "Harbor"
             output = root / "output"
-            with patch.object(QFileDialog, "getExistingDirectory", return_value=directory), \
-                    patch.object(module.QInputDialog, "getText", return_value=("Harbor", True)):
+            with patch.object(module.QInputDialog, "getText", return_value=("Harbor", True)):
                 window.new_project_button.click()
             window.models_loaded_once = True
             window.api_key_edit.setText("fixture")
@@ -1064,8 +1165,7 @@ class SuiteMenuTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with isolated_window(command, module, window_class, root) as (window, _):
-                with patch.object(QFileDialog, "getExistingDirectory", return_value=directory), \
-                        patch.object(module.QInputDialog, "getText", return_value=("Narration", True)):
+                with patch.object(module.QInputDialog, "getText", return_value=("Narration", True)):
                     self.assertTrue(window.new_project())
                 path = window.project_path
                 source = root / "chapter.md"

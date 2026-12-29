@@ -167,7 +167,7 @@ The current implementation:
 ### Scene-planning guidelines
 
 1. Select the original `source/song.mp3`; use **Rebuild from audio** to populate the scene list.
-2. Save a project name and output directory. Save the project JSON early.
+2. Enter a project name. The wizard saves the project JSON in its own folder under **Projects**.
 3. Write an overall art direction: aspect ratio, cinematography, palette, recurring symbols, mood, camera movement, and continuity rules.
 4. Use the SRT as the timing source for **specific imagery within each scene**. For example, scene 3 covering 01:00–01:30 may need several narrative beats; describe the intended beats within that scene prompt, although video generation does **not guarantee frame-accurate adherence**.
 5. Prefer concise, strongly visual prompts with explicitly named characters and consistent reference images where supported.

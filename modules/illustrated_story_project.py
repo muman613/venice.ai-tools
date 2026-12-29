@@ -1,7 +1,6 @@
 """Store a portable Illustrated Story draft, original Markdown inputs and images."""
 
 from contextlib import contextmanager
-import filecmp
 import json
 from pathlib import Path
 import re
@@ -10,10 +9,10 @@ from urllib.parse import quote, unquote, urlsplit
 from bs4 import BeautifulSoup
 from PySide6.QtCore import QIODevice, QLockFile, QSaveFile
 
-from modules.document_queue import create_project_root
+from modules.document_queue import RESOURCE_FOLDERS, create_project_root, remove_empty_project
 from modules.illustrated_story import image_markdown
 from modules.markdown_converter import markdown_body
-from modules.video_project import publish_new_file
+from modules.video_project import project_asset
 
 
 PROJECT_FILE = "project.venice-illustrated-story-project.json"
@@ -45,24 +44,33 @@ def _rewrite_links(text, replacements):
 class IllustratedStoryProject:
     """Manage the editable draft and the original resources in a named story folder."""
 
-    def __init__(self, root, name):
+    def __init__(self, root, name, *, version=2):
         self.root = root
         self.name = name
+        self.version = version
         self.inputs = []
         self.images = []
         self._snapshot = None
         self._draft = b""
-        self.retained = []
 
     @property
     def file(self):
         """Return the project JSON path."""
-        return self.root / PROJECT_FILE
+        return self.root / (PROJECT_FILE if self.version == 1 else f"{self.name}.json")
+
+    @property
+    def _text_folder(self):
+        return "input" if self.version == 1 else "text"
 
     @property
     def draft(self):
         """Return the working Markdown path."""
-        return self.root / "input" / f"{self.name}.md"
+        return self.root / self._text_folder / f"{self.name}.md"
+
+    @property
+    def output_dir(self):
+        """Return the default PDF directory for this project's layout."""
+        return self.draft.parent if self.version == 1 else self.root / "output"
 
     @classmethod
     def create(cls, parent, name):
@@ -70,16 +78,11 @@ class IllustratedStoryProject:
         root = create_project_root(parent, name)
         project = cls(root, root.name)
         try:
-            (root / "input").mkdir()
-            (root / "images").mkdir()
             _write_file(project.draft, b"")
             project._save_manifest()
         except (OSError, ValueError):
             project.draft.unlink(missing_ok=True)
-            for folder in ("images", "input"):
-                if (root / folder).is_dir():
-                    (root / folder).rmdir()
-            root.rmdir()
+            remove_empty_project(root)
             raise
         return project
 
@@ -87,22 +90,32 @@ class IllustratedStoryProject:
     def load(cls, directory):
         """Reopen a project using only paths inside the selected directory."""
         root = Path(directory).resolve(strict=True)
-        manifest = root / PROJECT_FILE
+        for manifest in (root / PROJECT_FILE, root / f"{root.name}.json"):
+            if manifest.exists() or manifest.is_symlink():
+                break
+        else:
+            # A renamed project folder still contains its original manifest name.
+            candidates = list(root.glob("*.json"))
+            if len(candidates) != 1:
+                raise ValueError("Choose an Illustrated Story project directory.")
+            manifest = candidates[0]
         if manifest.is_symlink():
             raise ValueError("The project manifest must be a local file.")
         snapshot = manifest.read_bytes()
         data = json.loads(snapshot)
         if (not isinstance(data, dict) or data.get("project_type") != PROJECT_TYPE
-                or data.get("version") != 1):
+                or data.get("version") not in (1, 2)):
             raise ValueError("Choose an Illustrated Story project directory.")
         name = data.get("name")
         if (not isinstance(name, str) or not name.strip() or not name.isprintable()
                 or name in (".", "..") or "/" in name or "\\" in name):
             raise ValueError("Invalid project name.")
-        project = cls(root, name)
+        project = cls(root, name, version=data["version"])
+        if manifest != project.file:
+            raise ValueError("Invalid Illustrated Story manifest name.")
         if data.get("draft") != project.draft.relative_to(root).as_posix():
             raise ValueError("Invalid working Markdown path.")
-        for folder, field in (("input", "inputs"), ("images", "images")):
+        for folder, field in ((project._text_folder, "inputs"), ("images", "images")):
             paths = data.get(field)
             if not isinstance(paths, list) or any(
                     not isinstance(path, str) or Path(path).parent != Path(folder)
@@ -116,7 +129,8 @@ class IllustratedStoryProject:
         return project
 
     def _check_paths(self):
-        for folder in ("input", "images"):
+        folders = ("input", "images") if self.version == 1 else RESOURCE_FOLDERS
+        for folder in folders:
             path = self.root / folder
             if path.is_symlink() or not path.is_dir():
                 raise ValueError(f"Invalid project folder: {path}")
@@ -129,7 +143,7 @@ class IllustratedStoryProject:
 
     def _save_manifest(self):
         payload = {
-            "project_type": PROJECT_TYPE, "version": 1, "name": self.name,
+            "project_type": PROJECT_TYPE, "version": self.version, "name": self.name,
             "draft": self.draft.relative_to(self.root).as_posix(),
             "inputs": self.inputs, "images": self.images,
         }
@@ -172,26 +186,17 @@ class IllustratedStoryProject:
             return source
         if source.is_relative_to(self.root):
             raise ValueError(f"Choose a file outside the project or in {folder}/.")
-        destination = directory / source.name
-        count = 1
-        while True:
-            try:
-                publish_new_file(source, destination)
-                installed[source] = destination
-                return destination
-            except FileExistsError:
-                count += 1
-                destination = directory / f"{source.stem}-{count}{source.suffix}"
+        destination = project_asset(self.root, source, folder, reuse=False)
+        installed[source] = destination
+        return destination
 
     @contextmanager
     def _importing(self):
-        # Publish complete project files before removing any source. A failed
-        # import must leave the previous draft and originals available.
+        # Roll back only the copies created by this import.
         with self._editing():
             installed = {}
             inputs, images = self.inputs.copy(), self.images.copy()
             old_draft = self._draft
-            self.retained = []
             try:
                 yield installed
                 self._save_manifest()
@@ -203,14 +208,6 @@ class IllustratedStoryProject:
                 for destination in installed.values():
                     destination.unlink(missing_ok=True)
                 raise
-            for source, destination in installed.items():
-                try:
-                    if not filecmp.cmp(source, destination, shallow=False):
-                        self.retained.append(source)
-                    else:
-                        source.unlink()
-                except OSError:
-                    self.retained.append(source)
 
     def _image(self, source, installed):
         path = Path(source).resolve(strict=True)
@@ -223,7 +220,7 @@ class IllustratedStoryProject:
         return destination
 
     def add_image(self, source, **layout):
-        """Move an image into images/ and return its working Markdown reference."""
+        """Copy an image into images/ and return its working Markdown reference."""
         with self._importing() as installed:
             image = self._image(source, installed)
             return image_markdown(self.draft, image, **layout)
@@ -231,13 +228,13 @@ class IllustratedStoryProject:
     def import_markdown(self, source, text):
         """Archive a Markdown input and append its contents to the current draft.
 
-        Move linked local images into images/ and update only the working copy.
+        Copy linked local images into images/ and update only the working copy.
         """
         source = Path(source).absolute()
         if source.suffix.lower() not in (".md", ".markdown"):
             raise ValueError("Choose a Markdown file.")
         with self._importing() as installed:
-            archive = self._install(source, "input", installed)
+            archive = self._install(source, self._text_folder, installed)
             relative = archive.relative_to(self.root).as_posix()
             if relative in self.inputs:
                 raise ValueError("This Markdown file is already in the project.")

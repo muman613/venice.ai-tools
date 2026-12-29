@@ -90,6 +90,7 @@ from modules.project_wizard import (
 )
 from modules.slideshow_project import DEFAULT_TEXT_MODEL, fetch_text_image_models, text_image_payload
 from modules.qt_window import fit_window_to_available_screen
+from modules.suite_storage import project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_credentials import (
@@ -109,6 +110,7 @@ from modules.video_project import (
     load_project_characters,
     misplaced_project_assets,
     mux_project_audio,
+    new_project_paths,
     organize_project_document,
     plan_scene_durations,
     probe_audio_duration,
@@ -1415,11 +1417,9 @@ class ProjectWindow(QMainWindow):
         self.project_name_edit.textChanged.connect(self.clear_scene_file_status)
         self.output_dir_edit = QLineEdit()
         self.output_dir_edit.textChanged.connect(self.clear_scene_file_status)
-        output_button = QPushButton("Browse...")
-        output_button.clicked.connect(self.choose_output_dir)
+        self.output_dir_edit.setReadOnly(True)
         self.output_row = QHBoxLayout()
         self.output_row.addWidget(self.output_dir_edit, 1)
-        self.output_row.addWidget(output_button)
         self.audio_edit = QLineEdit()
         audio_button = QPushButton("Choose Soundtrack…")
         audio_button.clicked.connect(self.choose_audio)
@@ -1871,11 +1871,6 @@ class ProjectWindow(QMainWindow):
             self.schedule_estimate_refresh()
             return True
         return False
-
-    def choose_output_dir(self):
-        path = QFileDialog.getExistingDirectory(self, "Choose Output Directory", self.output_dir_edit.text())
-        if path:
-            self.output_dir_edit.setText(path)
 
     def choose_audio(self):
         """Select a soundtrack and rebuild the scene plan from its duration."""
@@ -2826,7 +2821,12 @@ class ProjectWindow(QMainWindow):
             return
         fallback = video.VideoModelOption(DEFAULT_PROJECT_MODEL, DEFAULT_PROJECT_MODEL,
                                           durations=tuple(f"{value}s" for value in TAIL_DURATIONS))
-        wizard = NewProjectWizard(self, self.project_parent(), fallback, self.create_wizard_project)
+        try:
+            parent = project_directory(create=True)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Cannot create project", str(exc))
+            return
+        wizard = NewProjectWizard(self, str(parent), fallback, self.create_wizard_project)
         wizard.set_models(self.live_models)
         wizard.set_image_models(self.live_image_models)
         self.setup_wizard = wizard
@@ -2844,16 +2844,12 @@ class ProjectWindow(QMainWindow):
             self.load_models(parent=wizard)
 
     def project_parent(self):
-        """Return the last parent folder used to create a project."""
-        videos = Path.home() / "Videos"
-        default = videos if videos.is_dir() else Path.home()
-        return self.settings.value("project_parent", str(default), type=str)
+        """Return the suite project directory for the wizard and open dialog."""
+        return str(project_directory())
 
     def create_wizard_project(self, paths, project_file, data, organize_assets):
-        """Write the new project, remember its parent, and populate the editor."""
+        """Write the new project and populate the editor."""
         remaining = create_project_document(paths, project_file, data, organize_assets=organize_assets)
-        self.settings.setValue("project_parent", str(paths.root.parent))
-        self.settings.sync()
         self._apply_project(project_file, data, [Scene.from_dict(item) for item in data["scenes"]])
         self.tabs.setCurrentWidget(self.project_tab)
         if remaining:
@@ -2873,7 +2869,7 @@ class ProjectWindow(QMainWindow):
         self.preview_player.setSource(QUrl())
 
         self.project_name_edit.clear()
-        self.output_dir_edit.setText(self.project_parent())
+        self.output_dir_edit.clear()
         self.audio_edit.clear()
         self.audio_seconds = 0.0
         self.audio_info.setText("No audio selected")
@@ -2945,7 +2941,7 @@ class ProjectWindow(QMainWindow):
         data = {
             "version": 2,
             "project_name": self.project_name_edit.text().strip(),
-            "output_directory": str(root),
+            "output_directory": stored_project_path(root, self.current_project_file.parent) if self.current_project_file else ".",
             "audio_path": stored_project_path(self.audio_edit.text(), root),
             "audio_seconds": self.audio_seconds,
             "remove_generated_audio": self.remove_audio_checkbox.isChecked(),
@@ -2983,7 +2979,7 @@ class ProjectWindow(QMainWindow):
         return data
 
     def save_project_dialog(self):
-        """Save to the active project file, prompting only for the first save."""
+        """Save to the active project file or create one in the shared directory."""
         try:
             slug = project_slug(self.project_name_edit.text())
         except ValueError as exc:
@@ -2992,13 +2988,8 @@ class ProjectWindow(QMainWindow):
         try:
             project_file = self.current_project_file
             if project_file is None:
-                default = self.project_paths().root / f"{slug}.venice-video-project.json"
-                selected, _ = QFileDialog.getSaveFileName(
-                    self, "Save Video Project", str(default), "Video project (*.json)"
-                )
-                if not selected:
-                    return
-                project_file = Path(selected).resolve()
+                paths, project_file = new_project_paths(project_directory(create=True), slug)
+                self.output_dir_edit.setText(str(paths.root))
             self.prepare_project_assets()
             payload = self.project_payload()
             save_project(project_file, payload)
@@ -3081,7 +3072,7 @@ class ProjectWindow(QMainWindow):
 
     def load_project_dialog(self):
         """Select a project file using the file dialog."""
-        initial = self.output_dir_edit.text() if self.current_project_file else self.project_parent()
+        initial = self.project_parent()
         path, _ = QFileDialog.getOpenFileName(self, "Open Video Project", initial, "Video project (*.json)")
         if path:
             self.load_project(path)

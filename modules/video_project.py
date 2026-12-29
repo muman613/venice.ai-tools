@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import filecmp
 import hashlib
 import io
 import json
@@ -20,6 +21,7 @@ from PIL import Image, ImageOps
 from PySide6.QtCore import QLockFile
 
 from modules import mediaman
+from modules.document_queue import RESOURCE_FOLDERS
 from modules.music_video import ProjectPaths, resolve_project_path, run_cancellable, stored_project_path
 
 
@@ -525,7 +527,7 @@ def new_project_paths(parent, name):
 
 
 def _is_project_document(candidate):
-    if candidate.name.endswith(".venice-video-project.json"):
+    if candidate.name.endswith(("-project.json", ".venice-render.json", ".nlve.json", ".venice-suite.json")):
         return True
     if candidate.is_symlink() or not candidate.is_file():
         return False
@@ -533,7 +535,10 @@ def _is_project_document(candidate):
         payload = json.loads(candidate.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return isinstance(payload, dict) and "scenes" in payload and ("project_name" in payload or "video_model" in payload)
+    return isinstance(payload, dict) and (
+        "project_type" in payload or ("scenes" in payload and ("project_name" in payload or "video_model" in payload))
+        or ("output_dir" in payload and "filename_prefix" in payload)
+    )
 
 
 def loose_project_assets(paths):
@@ -655,9 +660,12 @@ def organize_project_document(paths, project_file, data, destinations):
     return updated, moved, remaining
 
 
-def _create_project_directories(paths, created_dirs):
+def _create_project_directories(paths, created_dirs, *, new=False):
     """Create project directories in parent-first order for rollback."""
-    for directory in (paths.root, paths.scenes.parent, *paths.resource_directories, paths.temporary):
+    directories = (paths.root, paths.scenes.parent, *paths.resource_directories, paths.temporary)
+    if new:
+        directories += tuple(paths.root / folder for folder in RESOURCE_FOLDERS)
+    for directory in directories:
         if directory.is_symlink():
             raise ValueError(f"Project directories cannot be symbolic links:\n{directory}")
         if not directory.is_dir():
@@ -694,6 +702,19 @@ def _remove_original_assets(sources, original_versions):
     return remaining
 
 
+def project_asset(root, source, folder, *, reuse=True):
+    """Keep local assets in place and copy external files into a managed project."""
+    root = Path(root).resolve()
+    source = Path(source).expanduser().resolve(strict=True)
+    if source.is_relative_to(root):
+        return source
+    directory = root / folder
+    if not directory.resolve().is_relative_to(root):
+        raise ValueError(f"Asset directory leaves the project: {directory}")
+    directory.mkdir(parents=True, exist_ok=True)
+    return _install_project_asset(source, directory, reuse=reuse)
+
+
 def _install_project_asset(source, directory, *, link=False, reuse=False):
     """Install an asset without overwriting files, optionally reusing identical copies."""
     if source.parent == directory:
@@ -709,7 +730,7 @@ def _install_project_asset(source, directory, *, link=False, reuse=False):
             return destination
         except FileExistsError:
             if reuse and destination.is_file() and not destination.is_symlink():
-                if source.read_bytes() == destination.read_bytes():
+                if filecmp.cmp(source, destination, shallow=False):
                     return destination
             count += 1
             destination = directory / f"{source.stem}-{count}{source.suffix}"
@@ -749,7 +770,7 @@ def create_project_document(paths, project_file, data, *, organize_assets=False)
     sources = {}
     original_versions = {}
     try:
-        _create_project_directories(paths, created_dirs)
+        _create_project_directories(paths, created_dirs, new=True)
         if organize_assets:
             for source, directory in loose_project_assets(paths).items():
                 original_versions[source] = _asset_version(source)
@@ -775,6 +796,7 @@ def create_project_document(paths, project_file, data, *, organize_assets=False)
                     sources[source] = destination
                 owner[key] = stored_project_path(destination, paths.root)
 
+        data["output_directory"] = stored_project_path(paths.root, project_file.parent)
         # Publish exclusively while all original files are still present.
         with NamedTemporaryFile(dir=paths.root, prefix=".project-", delete=False) as temporary:
             temporary_path = Path(temporary.name)

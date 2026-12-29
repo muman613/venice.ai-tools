@@ -18,12 +18,13 @@ from modules.image_edit import DEFAULT_MODEL, EditImage, EditModel, fetch_edit_m
 from modules.image_edit_gui import IMAGE_FILTER, ImagePreview, RequestWorker, populate_image_models
 from modules.music_video import ProjectPaths
 from modules.qt_credentials import api_key_field
+from modules.suite_storage import project_destination, project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 from modules.reference_to_image import Reference, ReferenceProject
 from modules.venice_credentials import get_venice_api_key, has_venice_credentials
-from modules.video_project import load_project_characters
+from modules.video_project import load_project_characters, project_asset
 
 
 class ReferenceToImageWindow(QMainWindow):
@@ -186,7 +187,6 @@ class ReferenceToImageWindow(QMainWindow):
 
     def _activate(self, project):
         self.project = project
-        self.settings.setValue("paths/projects", str(project.root.parent))
         self.setWindowTitle(f"{project.root.name} — Venice AI Reference to Image")
         self._set_model(project.model_id)
         self.prompt_edit.setPlainText(project.prompt)
@@ -202,22 +202,18 @@ class ReferenceToImageWindow(QMainWindow):
         self.statusBar().showMessage(str(project.file))
 
     def new_project(self):
-        """Create a named project under a selected parent directory."""
-        parent = QFileDialog.getExistingDirectory(
-            self, "Choose Project Parent Directory", self.settings.value("paths/projects", str(Path.home()), str))
-        if not parent:
-            return
+        """Create a named project in the suite project directory."""
         name, accepted = QInputDialog.getText(self, "New Project", "Project name")
         if accepted and self._confirm_change():
             try:
-                self._activate(ReferenceProject.create(parent, name))
+                self._activate(ReferenceProject.create(project_directory(create=True), name))
             except (ValueError, OSError) as exc:
                 QMessageBox.warning(self, "New Project", str(exc))
 
     def open_project(self):
         """Restore a project from its directory."""
         directory = QFileDialog.getExistingDirectory(
-            self, "Open Reference to Image Project", self.settings.value("paths/projects", str(Path.home()), str))
+            self, "Open Reference to Image Project", str(project_directory()))
         if directory and self._confirm_change():
             try:
                 self._activate(ReferenceProject.load(directory))
@@ -243,10 +239,13 @@ class ReferenceToImageWindow(QMainWindow):
         return True
 
     def choose_destination(self):
-        """Choose the image destination independently of the project folder."""
+        """Choose an image destination inside the project folder."""
         directory = QFileDialog.getExistingDirectory(self, "Choose Destination", self.output_dir_edit.text())
         if directory:
-            self.output_dir_edit.setText(directory)
+            try:
+                self.output_dir_edit.setText(str(project_destination(self.project.root, directory)))
+            except ValueError as exc:
+                QMessageBox.warning(self, "Destination", str(exc))
 
     def _add_reference(self, reference):
         for index in range(self.reference_list.count()):
@@ -292,7 +291,11 @@ class ReferenceToImageWindow(QMainWindow):
         """Append selected local reference images in order."""
         filenames, _ = QFileDialog.getOpenFileNames(self, "Add Images", str(self.project.root), IMAGE_FILTER)
         for filename in filenames:
-            self._add_reference(Reference("image", filename))
+            try:
+                path = project_asset(self.project.root, filename, "images")
+                self._add_reference(Reference("image", str(path)))
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Reference image", str(exc))
 
     def add_mediaman_images(self):
         """Pick remote images and retain their resource IDs until generation."""

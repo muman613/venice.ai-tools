@@ -17,6 +17,8 @@ from modules.markdown_converter import markdown_body
 # Page sizes and margins are in PostScript points.
 PAGE_SIZES = {"Letter": (612, 792), "A4": (595, 842)}
 MARGIN = 48
+_HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+_ALIGNMENTS = {"left", "center", "right"}
 
 
 def _dimension(value, available):
@@ -66,7 +68,7 @@ def _fit_image(path, available, width, height):
 
 def image_markdown(source, image, *, align="center", wrap=False, width=None, height=None, page_size="Letter"):
     """Validate a local image and return its Markdown relative to the story path."""
-    if align not in ("left", "center", "right") or (wrap and align == "center"):
+    if align not in _ALIGNMENTS or (wrap and align == "center"):
         raise ValueError("Choose left or right alignment for wrapping.")
     image = Path(image).absolute()
     _fit_image(image, _available(page_size), width, height)
@@ -98,7 +100,7 @@ def _illustration(tag, folder, available):
     path = folder / unquote(url.path)
     align = tag.get("align", "center").lower()
     wrap = tag.get("wrap", "false").lower()
-    if align not in ("left", "center", "right") or wrap not in ("true", "false"):
+    if align not in _ALIGNMENTS or wrap not in ("true", "false"):
         raise ValueError(f"Invalid align or wrap attribute: {source}")
     if wrap == "true" and align == "center":
         raise ValueError(f"Choose left or right alignment for wrapping: {source}")
@@ -127,7 +129,10 @@ def _story_html(source, page_size, text):
         if tag.name == "img":
             _illustration(tag, source.parent, available)
         else:
+            align = tag.get("align", "").lower() if tag.name in _HEADINGS else ""
             tag.attrs = {}
+            if align in _ALIGNMENTS:
+                tag["style"] = f"text-align: {align}"
     if not document.get_text(strip=True) and not document.find("img"):
         raise ValueError("The story contains no text or illustrations.")
     return f"""<!doctype html><html><head><meta charset="utf-8"><style>
@@ -150,6 +155,7 @@ def render_story(source, output, page_size="Letter", *, markdown_text=None):
     """Render a Markdown file or an in-memory draft to PDF, replacing the output on success.
 
     The source path provides the base directory for relative illustrations in either case.
+    Headings accept an optional attribute such as `# Title {align="center"}`.
     """
     from weasyprint import HTML, URLFetcher
 
