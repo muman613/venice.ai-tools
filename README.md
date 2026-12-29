@@ -76,7 +76,7 @@ short descriptions and links to each user manual.
 | Video Project Builder | `venice-ai-video-project` | Build music videos with reusable scenes, vocal isolation, lyric SRT timing, title cards, previews, and captioned renders. |
 | Music Slideshow | `venice-ai-slideshow-project` | Plan scenes from timed lyrics and combine WAV or MP3 soundtracks with stills, MP4 clips, transitions and titles. |
 | Non-linear Video Editor (NLVE) | `venice-ai-nlve` | Assemble video, still images, mono and stereo audio, title cards and subtitles on a multitrack timeline, mix tracks with live volume and balance, apply clip fades and reverb, and render MP4. |
-| Suno Music Project | `suno-ai-music-project` | Draft lyrics and styles with Venice, generate songs with Suno, and embed Venice cover art in MP3s. |
+| Suno Music Project | `suno-ai-music-project` | Generate songs, import library tracks and lyrics, and embed Venice cover art in MP3s. |
 | Suno Library CLI | `suno-library` | Search your songs, export metadata and lyrics, check download credits, download MP3/WAV files, and play saved tracks. |
 | Audio Post-Processing | `venice-ai-audio-post-processing` | Import and position multiple recordings, isolate stems per recording, edit stereo waveforms, remix tracks and export audio. |
 | Classic Video Generator | `venice-ai-video-classic` | Build a fixed one-minute video from four Wan 2.7 image-to-video clips. |
@@ -147,7 +147,7 @@ walks through a shared workspace.
 
 - Python 3.10 or newer
 - A Venice.ai API key for Venice tools and the optional Suno songwriting feature
-- A Suno account for music generation in the Suno Music Project
+- A Suno account for music generation and library downloads in the Suno Music Project
 - FFmpeg and FFprobe on `PATH` for video and local audio processing (FFmpeg 4.4 or newer for the slideshow transition effects)
 - Pango and PangoFT2 for Illustrated Story PDF layout
 - A desktop environment capable of running PySide6 applications
@@ -735,6 +735,20 @@ Choose **File → Theme → Light** or **Dark** to change the appearance. The ap
   <img src="images/slideshow-project/title-render.png" alt="Music Slideshow showing a five-second MP4 title with a caption and a quarter-second fade" width="85%">
 </p>
 
+### Play a title video before the music
+
+On **Title & Render**, select the MP4 with **Choose Image or Video…**.
+The preview shows the first frame with your caption. The title plays
+silently for the full clip duration. **Title duration (before music)**
+shows the length automatically. For a still title, you can set the duration.
+
+The soundtrack starts at the first slide, after the title ends. Song
+subtitles shift by the same interval. For a short fade through black,
+choose **Fade in / fade out** and set **Transition duration** to **0.25 s**.
+The title fades out over its last quarter second and the first slide
+fades in over its first quarter second. This setting also applies to
+the other slides.
+
 ### Plan image prompts from timed lyrics
 
 1. Set the slide durations on **Slides**. For a vocal song, use **Lyrics &
@@ -757,20 +771,6 @@ from 10 to 20 seconds uses all lyrics overlapping that interval. A line that
 spans 20 seconds gives context to both adjacent slides. The slide change stays
 at 20 seconds. During instrumental gaps the model uses the surrounding scenes.
 The opening title plays before the song and adds no offset to the planning times.
-
-### Play a title video before the music
-
-On **Title & Render**, select the MP4 with **Choose Image or Video…**.
-The preview shows the first frame with your caption. The title plays
-silently for the full clip duration. **Title duration (before music)**
-shows the length automatically. For a still title, you can set the duration.
-
-The soundtrack starts at the first slide, after the title ends. Song
-subtitles shift by the same interval. For a short fade through black,
-choose **Fade in / fade out** and set **Transition duration** to **0.25 s**.
-The title fades out over its last quarter second and the first slide
-fades in over its first quarter second. This setting also applies to
-the other slides.
 
 ### Use a Video Generator clip in a slideshow
 
@@ -845,6 +845,13 @@ and select **Generate Songs (2 takes)**. The app opens **Takes** to show progres
 downloads and playback controls.
 Download availability and credits depend on your Suno plan, and the application
 asks for permission if Suno requires a download credit.
+
+To bring existing songs into the project, open **File → Suno Library…**. Choose
+MP3 or WAV, filter by **Free to download** or **Requires credit**, and click
+**Created** or **Duration** to sort. Select one or more tracks and choose
+**Download Selected**. The app asks before spending a credit and saves audio
+in `audio/` and available lyrics in `text/`. Imported tracks appear in **Takes**.
+See the [library import workflow](docs/suno-ai-music-project-user-manual.md#import-tracks-from-your-suno-library).
 
 To prepare a song with Venice AI, enter the song idea in **Song prompt**. Select
 **Refresh Models** beside **Venice text model**, choose a text model, and select

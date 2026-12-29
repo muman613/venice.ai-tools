@@ -135,6 +135,7 @@ def _music(folder, file):
     for generation in project.data["generations"]:
         folder.check(generation.get("lyrics_path"), output=True)
         for clip in generation["clips"]:
+            folder.check(clip.get("lyrics_path"), output=True)
             for result in clip.get("outputs", {}).values():
                 folder.check(result.get("path"), output=True)
     folder.add_document("Suno Music Project", file, "suno-ai-music-project")

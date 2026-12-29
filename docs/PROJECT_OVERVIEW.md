@@ -61,6 +61,8 @@ ready to review and share.
    downloads, where available under the connected account, stay organized with
    the project and its corresponding lyric files. **Song Draft** holds the
    writing and generation controls. **Takes** shows downloads and playback.
+   Use **File → Suno Library…** to sort existing tracks by date or duration,
+   filter by download cost and import selected audio and lyrics into the project.
 3. **Enhance the soundtrack.** Import recorded demos or generated music in Audio Post-Processing. Position recordings, separate vocals and instruments, adjust the mix and effects independently, and export the refined soundtrack.
 4. **Establish the visual identity.** In **Cover Art**, generate a Venice image
    for a selected take and embed it in the MP3. For WAV-only takes, the app
@@ -161,10 +163,6 @@ MP4 clips from Video Generator. Each
 slide has its own prompt and duration, and the application adjusts the final
 slide to complete the soundtrack.
 
-**Plan Image Prompts…** uses a Venice text model to write a scene for each
-slide's full display time. The visual brief, style and overlapping lyrics
-guide the composition. The slide durations determine when images change.
-
 An opening title can be a still or a silent MP4. The song and timed lyrics
 start after the title finishes. Adjustable FFmpeg transitions connect the
 title and slides. Choose cuts, fades, crossfades, dissolves, wipes,
@@ -175,6 +173,10 @@ visual storytelling accessible even for projects where generating every second
 as motion video would be expensive. A
 slideshow made entirely from existing images and clips can render locally without Venice
 generation requests.
+
+**Plan Image Prompts…** uses a Venice text model to write a scene for each
+slide's full display time. The visual brief, style and overlapping lyrics
+guide the composition. The slide durations determine when images change.
 
 This makes it especially attractive for lyric videos, illustrated ballads,
 concept albums, acoustic performances, and frequent music releases.

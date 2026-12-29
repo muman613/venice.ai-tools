@@ -2,7 +2,8 @@
 
 The [Suno AI Music Project](../suno-ai-music-project.py) combines Venice AI's text and image
 models with Suno's music-generation service in one standalone desktop
-application. You can develop a song from an idea, edit the resulting lyrics and
+application. You can import existing songs from your Suno library or develop a
+song from an idea, edit the resulting lyrics and
 music style, generate multiple recorded versions, and keep the inputs, artwork and audio
 files together in a reusable project.
 
@@ -23,6 +24,8 @@ download requirements depend on your account.
 7. Download the MP3 or WAV files and listen to the takes.
 8. Select a take and generate cover art for its MP3.
 9. Revise the song, generate more versions or reopen the saved project later.
+
+For an existing recording, skip songwriting and [import tracks from your Suno library](#import-tracks-from-your-suno-library).
 
 To take a downloaded recording into Audio Post-Processing and NLVE, use
 **Import Suno Take…** in the [Production Project manager](venice-ai-production-user-manual.md).
@@ -64,7 +67,7 @@ Venice and Suno have separate authentication and billing systems.
 | Service | Authentication | Used for |
 | --- | --- | --- |
 | Venice AI | Shared API keyring or `VENICE_API_KEY` | Text model discovery, lyrics, music styles and cover art |
-| Suno | OAuth login with your Suno account | Music model discovery, song creation and audio downloads |
+| Suno | OAuth login with your Suno account | Music model discovery, song creation, library browsing and audio downloads |
 
 ### Suno account authorization
 
@@ -165,6 +168,39 @@ project, use **Open Project…** and select its `.suno-music-project.json` file.
 To prepare private character designs in the music project, open that JSON in
 the [Character Editor](venice-ai-character-editor-user-manual.md). Its saved
 definitions and images will reside in the project's `characters/` directory.
+
+### Import tracks from your Suno library
+
+1. Create or open a project, then choose **File → Suno Library…**. Authorize
+   your Suno account if prompted. The dialog loads all pages of the library and
+   checks download eligibility for the selected **Format**.
+2. Choose **MP3** or **WAV**. The **Download** filter offers **All tracks**,
+   **Free to download** and **Requires credit**. Checks use no download credits.
+   Tracks still being checked, preparing or unavailable appear under **All tracks**.
+3. Click **Created** to sort by creation time or **Duration** to sort by running
+   time. Click again to reverse the order. Use **Style**, **Visibility** and
+   **Track ID** to distinguish versions. Hover over a cell to see its full value.
+4. Select a row. Use Ctrl-click (Command-click on macOS) for separate tracks or
+   Shift-click for a range. Only visible selected tracks will be downloaded.
+
+![Suno Library filtered to free MP3s with two tracks selected](../images/suno-music-project/13-suno-library.png)
+
+5. Choose **Download Selected**. The app checks the current offer and asks
+   before spending a credit for each paid track. Choose **No** to skip that track
+   and continue with the rest. You can start a download while other tracks are
+   still being checked.
+6. Check **In project** for saved formats. Use **Stop** to interrupt the batch
+   and keep completed downloads. Choose **Refresh Library** for updated offers.
+   When you close the dialog, **Takes** selects the last imported recording.
+
+![Suno Library showing the two saved MP3s in the In project column](../images/suno-music-project/14-library-download.png)
+
+The project saves each recording under `audio/` and its available lyrics as a
+UTF-8 file under `text/`, including Suno's section labels. The take details show
+the lyrics path. Instrumentals and tracks without lyrics still import their audio.
+Selecting a track again reuses its saved audio for that format. A different
+format joins the same take. The current draft and its `metadata/lyrics.txt` stay
+separate from imported lyrics.
 
 ## 5. Choose the songwriting mode
 
@@ -408,7 +444,8 @@ returns to automatic alignment.
 
 ### Use the lyrics in the Venice AI Video Project
 
-The `metadata/lyrics.txt` file contains the most recent saved vocal lyrics. For
+For a library import, use the matching lyrics file in `text/` shown in **Takes**.
+The `metadata/lyrics.txt` file contains the most recent saved vocal draft. For
 a particular recording, use its request-specific lyrics file to match the
 number in the audio filename. Both lyric exports contain UTF-8 text, retain
 the sung lines and omit bracketed Suno song directions such as `[Verse]` and
@@ -470,6 +507,8 @@ moving the entire directory.
 | Venice returns incomplete lyrics or invalid song text. | Refine the song prompt or choose a different Venice text model and generate again. Existing text is retained when the request fails. |
 | The Suno browser sign-in does not return to the application. | Use a browser on the same computer, or use the manual terminal authorization procedure in section 3. |
 | The Suno model list is empty or outdated. | Select **Connect / Refresh Models** again. The account default is also available. |
+| **Suno Library…** is disabled. | Create or open a project and wait for the current task to finish. |
+| A track is missing from the free or paid filter. | Select **All tracks** to see its status. Choose **Refresh Library** to check the current offer for the selected format. |
 | The request is interrupted or paused. | Select the request and use **Resume / Download**. Check Suno's library first if an unconfirmed submission is more than 24 hours old. |
 | A WAV file shows `requires_credit`. | Use **Resume / Download** and approve the requested credit, or use the available MP3. |
 | **Cover Art** is unavailable. | Download at least one take in **Takes**. |

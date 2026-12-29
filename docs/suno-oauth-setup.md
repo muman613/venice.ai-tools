@@ -85,9 +85,10 @@ as the Music Project GUI. `suno-library --no-browser login` uses
 the same manual redirect workflow below. Changing the browser profile does not
 replace an already authorized account. `suno-library logout` removes
 the local grant for both programs. Revoke the server-side grant separately in
-Suno. The account's download permission supports
-the CLI's `check-download` and `download` commands. When Suno requires a
-download credit, the CLI asks for approval. The local catalog and saved audio
+Suno. The account's download permission supports **File → Suno Library…** in
+an open music project and the CLI's `check-download` and `download` commands.
+Both applications ask for approval before spending a download credit.
+The local catalog and saved audio
 remain available for offline use. See the [library CLI manual](suno-library-user-manual.md).
 
 ## 4. Authorize using a browser on another computer

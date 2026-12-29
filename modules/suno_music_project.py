@@ -24,6 +24,7 @@ from modules.document_queue import project_creation, write_new_file
 from modules.image_edit import EditImage
 from modules.music_video import OperationCancelled, ProjectPaths, run_cancellable, stored_project_path
 from modules.slideshow_project import DEFAULT_TEXT_MODEL, TextImageModel, generate_text_image
+from modules.suno_library import download_state, metadata, row_of, track_duration
 from modules.suno_mcp import connect_suno, describe_error
 from modules.video_project import project_slug, save_project
 
@@ -185,9 +186,17 @@ class MusicProject:
         lyrics = ""
         if draft.get("mode") == "custom" and not draft.get("instrumental"):
             lyrics = subtitle_lyrics(draft.get("lyrics", ""))
-        # Keep each request's sung lyrics alongside its correspondingly numbered audio takes.
+        # Library lyrics retain Suno's section labels and belong to a single track.
+        # They must never replace the current draft's lyrics.
         for record in self.data["generations"]:
             request = record["request"]
+            if record.get("source") == "library":
+                if request.get("lyrics") and record.get("clips"):
+                    changed |= self._export_library_lyrics(record, 1, record["clips"][0], request["lyrics"])
+                continue
+            for index, clip in enumerate(record.get("clips", []), 1):
+                if clip.get("library_lyrics"):
+                    changed |= self._export_library_lyrics(record, index, clip, clip["library_lyrics"])
             text = subtitle_lyrics(request.get("lyrics", "")) if not request.get("instrumental") else ""
             if not text:
                 continue
@@ -204,6 +213,8 @@ class MusicProject:
         previous = self.data.get("lyrics_export") or {}
         if not lyrics and not previous:
             for record in reversed(self.data["generations"]):
+                if record.get("source") == "library":
+                    continue
                 request = record["request"]
                 if not request.get("instrumental"):
                     lyrics = subtitle_lyrics(request.get("lyrics", ""))
@@ -219,6 +230,24 @@ class MusicProject:
                 self.data["lyrics_export"] = export
                 changed = True
         return changed
+
+    def _export_library_lyrics(self, record, index, clip, lyrics):
+        directory = self.paths.root / "text"
+        entry = record if record.get("source") == "library" else clip
+        stem = self.destination(record, index, clip, "mp3").stem
+        saved = entry.get("lyrics_path")
+        destination = _write_lyrics_export(directory, f"{stem}-lyrics.txt", lyrics.rstrip("\n") + "\n",
+                                           self.paths.root / saved if saved else None)
+        entry["lyrics_path"] = stored_project_path(destination, self.paths.root)
+        return entry["lyrics_path"] != saved
+
+    def find_take(self, track_id):
+        """Return the record, one-based take number and clip for a Suno ID, or None."""
+        for record in self.data["generations"]:
+            for index, clip in enumerate(record["clips"], 1):
+                if clip.get("id") == track_id:
+                    return record, index, clip
+        return None
 
     def new_generation(self, draft):
         """Record a new request and billing-safe idempotency key before submission."""
@@ -470,6 +499,68 @@ async def fetch_audio(url, destination, format, cancel):
             temporary.unlink(missing_ok=True)
 
 
+async def import_library_track(project, client, track, audio_format, cancel, approve):
+    """Import one library track and its lyrics. Return the saved record or None on declined credit."""
+    if audio_format not in ("mp3", "wav"):
+        raise ValueError("Choose MP3 or WAV.")
+    _check_cancel(cancel)
+    track_id = track["id"]
+    detail = await client.detail(track_id)
+    song = {**track, **detail, "metadata": {**metadata(track), **metadata(detail)}}
+    info = row_of(song)
+    title = str(info["title"] or "Untitled song")
+    lyrics = info["lyrics"]
+    lyrics = lyrics if isinstance(lyrics, str) and lyrics.strip() else ""
+    existing = project.find_take(track_id)
+    if existing:
+        record, index, clip = existing
+    else:
+        generations = project.data["generations"]
+        number = max((item["number"] for item in generations), default=0) + 1
+        index = 1
+        clip = {"id": track_id, "title": title, "status": "complete", "outputs": {},
+                "duration": track_duration(song), "visibility": info["visibility"]}
+        record = {
+            "source": "library", "number": number, "created_at": info["created_at"] or utc_now(),
+            "status": "complete", "request": {"title": title, "style": info["style"] or ""},
+            "formats": [], "clips": [clip], "last_error": "",
+        }
+    output = clip["outputs"].get(audio_format, {})
+    path = project.resolve_output(output["path"]) if output.get("path") else None
+    if not path or not valid_audio_file(path, audio_format):
+        offer = await client.download_offer(track_id, audio_format, wait=True,
+                                            approve=lambda: approve(title, audio_format))
+        if download_state(offer) == "requires_credit":
+            return None
+        path = project.destination(record, index, clip, audio_format)
+        if path.exists() or path.is_symlink():
+            path = path.with_name(f"{path.stem}-{uuid.uuid4().hex[:8]}{path.suffix}")
+        try:
+            await fetch_audio(offer["url"], path, audio_format, cancel)
+        except OperationCancelled:
+            raise
+        except Exception as exc:
+            # Transport exceptions can contain the private signed URL.
+            raise RuntimeError(f"Audio download failed ({type(exc).__name__}).") from None
+        clip["outputs"][audio_format] = {"status": "complete", "path": stored_project_path(path, project.paths.root)}
+        if audio_format == "mp3" and clip.get("cover"):
+            clip["cover"]["embedded"] = False
+    if not existing:
+        project.data["generations"].append(record)
+    if record.get("source") == "library":
+        if audio_format not in record["formats"]:
+            record["formats"].append(audio_format)
+        if lyrics:
+            record["request"]["lyrics"] = lyrics
+    elif lyrics:
+        # A previously generated take can have different lyrics from its original request.
+        clip["library_lyrics"] = lyrics
+    project.save()
+    if audio_format == "mp3" and clip.get("cover") and not clip["cover"].get("embedded"):
+        embed_cover(project, clip)
+    return record
+
+
 async def request_audio_download(session, clip_id, format, title, cancel, approve):
     """Request Suno's signed download URL, or return None if a credit is declined."""
     arguments = {"id": clip_id, "format": format}
@@ -523,6 +614,8 @@ async def run_generation(project, record, cancel, approve, progress):
         async with connect_suno(cancel=cancel) as session:
             _check_cancel(cancel)
             if not record["clips"]:
+                if record.get("source") == "library":
+                    raise ValueError("The library record is missing its Suno track ID.")
                 submitted = record.get("submission_started_at")
                 if submitted and datetime.now(timezone.utc) - datetime.fromisoformat(submitted) >= timedelta(hours=24):
                     raise RuntimeError("The original Suno request is more than 24 hours old. Check your Suno library before creating again.")

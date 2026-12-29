@@ -262,6 +262,8 @@ venice-ai-image-edit --input harbor-light.png --output dusk.png \
 
 Run `suno-ai-music-project`. Select **Settings → Suno Authorization Browser…** if you need a particular browser profile. Choose **Connect / Refresh Models**, authorize the account in the browser, and wait for **Suno account: connected**. For remote login, see the [OAuth setup guide](suno-oauth-setup.md).
 
+To use an existing recording, create or open a project and choose **File → Suno Library…**. Select a format, filter by download cost and sort by **Created** or **Duration**. Choose your tracks and select **Download Selected**. The app saves audio in `audio/` and lyrics in `text/` when available. See the [library import workflow](suno-ai-music-project-user-manual.md#import-tracks-from-your-suno-library).
+
 1. Choose **New Project…** and name it *Harbor song*. In **Song Draft**, enter a **Song title** and describe the idea in **Song prompt**. Try *A keeper finds a boat at dusk. A quiet verse asks who left it. The chorus answers with a promise to return.*
 2. In **Simple** mode you can submit the description directly. For editable lyrics, choose a **Venice text model** and select **Generate Lyrics and Style**. Review the resulting **Custom** draft. You can also enter your own text and style in **Custom** mode.
 3. Keep performance directions in **Music style** and sung words in **Lyrics**. Check that repeated lines are intentional. For an instrumental, check **Instrumental (no vocals)** and use **Generate Music Style**.

@@ -173,6 +173,65 @@ async def fake_fetch(_url, destination, audio_format, _cancel):
     destination.write_bytes(header + b"test audio")
 
 
+class ProjectLibraryTests(unittest.IsolatedAsyncioTestCase):
+    """Check project imports against the same MCP fixtures as the CLI."""
+
+    async def test_import_versions_and_reuse_saved_audio(self):
+        """Keep equal titles distinct and export the correct lyrics without changing the draft."""
+        from modules.production_project import read_suno_takes
+        from modules.suno_music_project import MusicProject, import_library_track
+        from threading import Event
+
+        first = {"id": "song-one", "title": "Same", "created_at": "2026-12-01", "duration_seconds": 91.5}
+        second = {**first, "id": "song-two"}
+        offer = result({"url": "https://example.test/track?signature=private"})
+        session = FakeSession([
+            result({**first, "metadata": {"lyrics": "[Verse]\nFirst line"}}), offer,
+            result({**second, "lyrics": "Deuxième"}), offer,
+            result(first),
+        ])
+        client = await suno.SunoClient.discover(session)
+        with tempfile.TemporaryDirectory() as directory, patch("modules.suno_music_project.fetch_audio",
+                                                               side_effect=fake_fetch) as fetch:
+            project = MusicProject.create(directory, "Songs")
+            draft = project.data["draft"].copy()
+            for track in (first, second, first):
+                await import_library_track(project, client, track, "mp3", Event(), lambda *_: False)
+            self.assertEqual(fetch.await_count, 2)
+            saved = MusicProject.load(project.file)
+            self.assertEqual(saved.data["draft"], draft)
+            self.assertEqual(len(saved.data["generations"]), 2)
+            self.assertNotIn("signature", project.file.read_text())
+            self.assertFalse((project.paths.metadata / "lyrics.txt").exists())
+            self.assertEqual([take.lyrics for take in read_suno_takes(project.file)], ["First line", "Deuxième"])
+            for record, text in zip(saved.data["generations"], ("[Verse]\nFirst line\n", "Deuxième\n")):
+                path = saved.paths.root / record["lyrics_path"]
+                self.assertEqual(path.parent, saved.paths.root / "text")
+                self.assertEqual(path.read_text(encoding="utf-8"), text)
+                self.assertTrue(saved.resolve_output(record["clips"][0]["outputs"]["mp3"]["path"]).is_file())
+
+    async def test_project_credit_declined_then_approved(self):
+        """Require a fresh approval for a paid WAV and keep a declined track out of the project."""
+        from modules.suno_music_project import MusicProject, import_library_track
+        from threading import Event
+
+        track = {"id": "song-one", "title": "Song"}
+        credit = result({"status": "requires_credit"}, error=True)
+        session = FakeSession([result(track), credit, result(track), credit, result({"url": "https://example.test/wav"})])
+        client = await suno.SunoClient.discover(session)
+        with tempfile.TemporaryDirectory() as directory, patch("modules.suno_music_project.fetch_audio",
+                                                               side_effect=fake_fetch) as fetch:
+            project = MusicProject.create(directory, "Songs")
+            self.assertIsNone(await import_library_track(project, client, track, "wav", Event(), lambda *_: False))
+            self.assertFalse(project.data["generations"])
+            fetch.assert_not_awaited()
+            record = await import_library_track(project, client, track, "wav", Event(), lambda *_: True)
+            self.assertEqual(record["formats"], ["wav"])
+            self.assertNotIn("lyrics_path", record)
+            self.assertEqual([args for _, args in session.calls if args.get("confirm")],
+                             [{"id": "song-one", "format": "wav", "confirm": True}])
+
+
 class DownloadTests(unittest.TestCase):
     """Check credit gating and local playback through the CLI entry point."""
 
@@ -326,7 +385,7 @@ class DownloadTests(unittest.TestCase):
     def test_download_preparation_times_out(self):
         """Stop polling an unfinished download without fetching audio or confirming credit."""
         session = FakeSession([result(self.song), result({"status": "processing"})])
-        with patch.object(suno, "DOWNLOAD_PREPARATION_TIMEOUT", 0), \
+        with patch("modules.suno_library.DOWNLOAD_PREPARATION_TIMEOUT", 0), \
                 patch("modules.suno_music_project.fetch_audio", new_callable=AsyncMock) as fetch:
             code, _, stderr = self.run_command(session, "download", self.track_id)
         self.assertEqual(code, 1)
