@@ -3027,7 +3027,9 @@ attributes. The renderer embeds image data and limits URL fetching to data URLs.
 size pair, a printable width and height in points, and optional Markdown
 dimension strings. It returns a fitted width and height in points. The
 desktop window runs `render_story` in a worker thread and loads the temporary
-PDF into `QPdfView`. Export copies that PDF to the chosen destination.
+PDF into `QPdfView`. The completion handler waits for the preview thread
+to exit before releasing the worker and enabling further edits. Export
+copies that PDF to the chosen destination.
 
 ## 27. Reference to Image projects
 
