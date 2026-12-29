@@ -174,6 +174,77 @@ class SlideshowProjectTests(unittest.TestCase):
         self.assertEqual(list((folder / "video").iterdir()), [])
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_generated_video_as_slide(self):
+        """Use an existing MP4, preserve its motion and hold its last frame until the cut."""
+        project = self.project
+        clip = project.paths.root / "video" / "Song-Test-1.mp4"
+        audio = project.paths.audio / "song.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "color=blue:s=128x128:d=0.2:r=30", "-f", "lavfi", "-i",
+                        "color=green:s=128x128:d=0.2:r=30", "-filter_complex",
+                        "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "libx264", str(clip)], check=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "sine=frequency=440:duration=1.2", str(audio)], check=True)
+        original = clip.read_bytes()
+        path = project.import_asset(clip, clip.parent)
+        self.assertEqual(path, "video/Song-Test-1.mp4")
+        project.slides = [Slide(0.5, image_path=project.import_asset(self.source, project.paths.images)),
+                          Slide(0.7, image_path=path)]
+        project.settings.update(audio_path=project.import_asset(audio, project.paths.audio),
+                                transition="fade", fade_seconds=0.1)
+        project.save()
+        project = SlideshowProject.load(project.file)
+        images = [image_plan(project, slide, [])[0] for slide in project.slides]
+        with patch("modules.slideshow_project.frame_size", return_value=(128, 128)):
+            output = render_slideshow(project, images, None, self.cancel, lambda _: None)
+        self.assertEqual(clip.read_bytes(), original)
+        self.assertEqual(output, project.output_path)
+        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output), "-vf", "scale=8:8",
+                                       "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        self.assertEqual(len(raw), 36 * 8 * 8 * 3)
+        self.assertGreater(raw[16 * 8 * 8 * 3 + 2], 220)
+        self.assertGreater(raw[23 * 8 * 8 * 3 + 1], 100)
+        self.assertGreater(raw[35 * 8 * 8 * 3 + 1], 100)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_video_title_fades_before_soundtrack(self):
+        """Render a silent MP4 title at full length and align the first slide, music and SRT."""
+        project = self.project
+        title = project.paths.root / "video" / "intro.mp4"
+        audio = project.paths.audio / "song.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=blue:s=128x128:d=1.125:r=24",
+                        "-f", "lavfi", "-i", "sine=frequency=880:duration=1.125", "-c:v", "libx264",
+                        "-c:a", "aac", str(title)], check=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "sine=frequency=440:duration=0.6", str(audio)], check=True)
+        project.settings.update(audio_path="audio/song.wav", title_enabled=True, title_image_path="video/intro.mp4",
+                                title_seconds=5, transition="fade_in_out", fade_seconds=0.2,
+                                srt_text="1\n00:00:00,100 --> 00:00:00,500\nFirst line\n")
+        project.save()
+        project = SlideshowProject.load(project.file)
+        self.assertEqual(title_plan(project), (title, "", []))
+        with patch("modules.slideshow_project.frame_size", return_value=(128, 128)):
+            output = render_slideshow(project, [self.source], title, self.cancel, lambda _: None)
+        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output), "-vf", "scale=8:8",
+                                       "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        frame_size_bytes = 8 * 8 * 3
+        # 27 frames at 24 fps need 34 frames at 30 fps, followed by 18 song frames.
+        self.assertEqual(len(raw), 52 * frame_size_bytes)
+        self.assertGreater(raw[15 * frame_size_bytes + 2], 220)
+        self.assertLess(raw[33 * frame_size_bytes + 2], 60)
+        self.assertLess(raw[34 * frame_size_bytes], 20)
+        self.assertGreater(raw[40 * frame_size_bytes], 220)
+        samples = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output), "-vn",
+                                           "-ar", "48000", "-ac", "1", "-f", "s16le", "-"])
+        pcm = memoryview(samples).cast("h")
+        boundary = 34 * 48000 // 30
+        self.assertLess(max(map(abs, pcm[:boundary - 480])), 100)
+        self.assertGreater(max(map(abs, pcm[boundary + 480:boundary + 4800])), 1000)
+        cue = parse_srt((project.paths.metadata / f"{project.slug}-rendered.srt").read_text())[0]
+        self.assertAlmostEqual(cue.start, 1.233)
+        self.assertAlmostEqual(cue.end, 1.633)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_local_render_with_title_and_subtitles(self):
         """A local render uses the original song, fades and title-shifted lyric times."""
         project = self.project

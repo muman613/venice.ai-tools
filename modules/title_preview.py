@@ -1,11 +1,12 @@
-"""Reusable FFmpeg-backed still title caption preview for Qt video project editors."""
+"""Reusable FFmpeg-backed title caption preview for Qt video project editors."""
 
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import av
 from PySide6.QtCore import QProcess, Qt, QTimer, Signal
-from PySide6.QtGui import QImageReader, QPixmap
+from PySide6.QtGui import QImage, QImageReader, QPixmap
 from PySide6.QtWidgets import QLabel, QSizePolicy
 
 from modules.music_video import (
@@ -14,13 +15,25 @@ from modules.music_video import (
 )
 
 
+def video_preview_frame(path):
+    """Decode a local clip's first frame into a pixmap for the title or slide preview."""
+    with av.open(str(path)) as container:
+        frame = next(container.decode(video=0), None)
+        if frame is None:
+            raise ValueError(f"No video frames found: {path}")
+        image = frame.to_image()
+        return QPixmap.fromImage(
+            QImage(image.tobytes(), image.width, image.height, image.width * 3, QImage.Format_RGB888))
+
+
 class StillTitlePreview(QLabel):
-    """Show a still title and its caption using a locally rendered FFmpeg frame."""
+    """Show a title image or a video's first frame with its caption."""
 
     status_changed = Signal(str)
 
-    def __init__(self):
+    def __init__(self, *, placeholder="Select or generate a still title image."):
         super().__init__()
+        self.default_placeholder = placeholder
         self.source = QPixmap()
         self.captioned = QPixmap()
         self.path = None
@@ -35,7 +48,7 @@ class StillTitlePreview(QLabel):
         self.caption_process = QProcess(self)
         self.caption_process.finished.connect(self._caption_finished)
         self.caption_process.errorOccurred.connect(self._caption_process_error)
-        self.placeholder = "Select or generate a still title image."
+        self.placeholder = self.default_placeholder
         self.setAlignment(Qt.AlignCenter)
         self.setWordWrap(True)
         self.setMinimumSize(200, 150)
@@ -44,19 +57,25 @@ class StillTitlePreview(QLabel):
         self.update_preview()
 
     def set_path(self, path):
-        """Read the current still image, or show a placeholder if it is unavailable."""
+        """Load an image or a video frame, resetting the previous caption preview."""
         self.source = QPixmap()
         self.path = None
         self.source_revision += 1
         self.set_caption("", "", 22, DEFAULT_TITLE_ALIGNMENT, (1280, 720))
-        self.placeholder = "Select or generate a still title image."
+        self.placeholder = self.default_placeholder
         if path:
-            reader = QImageReader(str(path))
-            reader.setAutoTransform(True)
-            self.source = QPixmap.fromImage(reader.read())
-            if self.source.isNull():
-                self.placeholder = "The still title image could not be loaded."
+            if Path(path).suffix.lower() == ".mp4":
+                try:
+                    self.source = video_preview_frame(path)
+                except (OSError, ValueError, av.FFmpegError) as exc:
+                    self.placeholder = f"Could not read the title video: {exc}"
             else:
+                reader = QImageReader(str(path))
+                reader.setAutoTransform(True)
+                self.source = QPixmap.fromImage(reader.read())
+                if self.source.isNull():
+                    self.placeholder = "The still title image could not be loaded."
+            if not self.source.isNull():
                 self.path = path
         self.update_preview()
 

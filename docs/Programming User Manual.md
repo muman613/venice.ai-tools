@@ -1146,7 +1146,7 @@ The usual project wizard data includes `version`, `project_name`, `output_direct
 
 | Signature | Behavior |
 | --- | --- |
-| `mux_project_audio(input_video, output_video, audio_path="", remove_generated_audio=True, audio_delay_seconds=0, cancel_event=None, timeout=1800)` | Writes the final MP4. With a soundtrack, replaces or mixes the generated clip audio with stereo AAC and limits the output to the applicable media length. Delays the soundtrack for the title period when requested. Without a soundtrack, either removes generated audio or retains available audio according to the flag. Returns normally after verifying a nonempty output. |
+| `mux_project_audio(input_video, output_video, audio_path="", remove_generated_audio=True, audio_delay_seconds=0, cancel_event=None, timeout=1800, *, match_video_duration=False)` | Writes the final MP4. Slideshow rendering sets `match_video_duration=True` to delay the replacement soundtrack in 48 kHz samples and pad it to the last video frame. With a soundtrack, replaces or mixes the generated clip audio with stereo AAC and limits the output to the applicable media length. Delays the soundtrack for the title period when requested. Without a soundtrack, either removes generated audio or retains available audio according to the flag. Returns normally after verifying a nonempty output. |
 | `media_has_audio(path)` | Returns whether FFprobe reports an audio stream. |
 
 Both input and output must be distinct files for muxing. The output slot is cleared before FFmpeg runs. Use a staging path when preserving a prior render is important.
@@ -1352,11 +1352,12 @@ In a live application, connect `refresh_requested` to an asynchronous discovery 
 
 Source file [modules/title_preview.py](../modules/title_preview.py).
 
-`StillTitlePreview()` is a reusable `QLabel` widget for displaying titles with the same FFmpeg/libass caption appearance as the final render. It maintains a source pixmap and a rendered captioned pixmap. Caption requests are debounced with a Qt timer and executed with `QProcess`.
+`StillTitlePreview(*, placeholder="Select or generate a still title image.")` is a reusable `QLabel` widget for displaying titles with the same FFmpeg/libass caption appearance as the final render. It maintains a source pixmap and a rendered captioned pixmap. Caption requests are debounced with a Qt timer and executed with `QProcess`.
 
 | Method or signal | Behavior |
 | --- | --- |
-| `set_path(path)` | Loads a still image with automatic orientation. Resets the rendered caption and shows an explanatory placeholder if the file is unavailable. |
+| `video_preview_frame(path)` | Decode the first video frame with PyAV and return a `QPixmap`. |
+| `set_path(path)` | Loads a still image with automatic orientation or the first frame of an MP4. Resets the rendered caption and shows an explanatory placeholder if the file is unavailable. |
 | `set_caption(text, font, size, alignment, frame_size)` | Normalizes the caption and queues a new FFmpeg render if the path and caption are available. The frame size is a width/height tuple. |
 | `stop()` | Stops the timer and any running preview process, then removes the temporary preview files. Call during window shutdown. |
 | `update_preview()` | Fits the current rendered or source pixmap to the widget while preserving aspect ratio. |
@@ -1367,7 +1368,7 @@ Internal `_render_caption()` constructs a temporary SRT file and renders a capti
 
 ### Example — show a caption preview
 
-Requires a local title image and an FFmpeg build with libass.
+Caption preview requires a local title image or MP4 and an FFmpeg build with libass. PyAV decodes the first video frame.
 
 ```python
 from PySide6.QtWidgets import QApplication
@@ -1388,7 +1389,7 @@ app.exec()
 
 Source file [modules/slideshow_project.py](../modules/slideshow_project.py).
 
-The slideshow module manages soundtrack-driven presentations in which every slide is a still image. It can use manually supplied stills, generate new images, or generate stills from the global and project-local character libraries. Rendering is done locally with FFmpeg once the stills are available.
+The slideshow module manages soundtrack-driven presentations with local MP4 clips, supplied stills and generated images. It renders with FFmpeg once the media is available. The Slides tab uses PyAV to preview the first video frame and FFprobe to verify that the clip has a video stream.
 
 ### Constants and settings
 
@@ -1411,7 +1412,7 @@ The slideshow module manages soundtrack-driven presentations in which every slid
 
 ### Slide and TextImageModel
 
-`Slide(duration_seconds=10.0, prompt="", character_names=[], mode="auto", image_path="", revision=0, id=<generated UUID>)` is a mutable dataclass. The list and ID are created separately for each instance. A slide can reference a local image or carry instructions for generation.
+`Slide(duration_seconds=10.0, prompt="", character_names=[], mode="auto", image_path="", revision=0, id=<generated UUID>)` is a mutable dataclass. The list and ID are created separately for each instance. The existing `image_path` field accepts a project-relative still or MP4 path. An empty path selects image generation.
 
 - `mode="auto"` uses available character references when selected.
 - `mode="text"` uses the text-to-image model, even when selected characters have visual references.
@@ -1449,8 +1450,8 @@ The slideshow module manages soundtrack-driven presentations in which every slid
 | `fetch_image_models(api_key)` | Discovers text-to-image models and edit models, returning `(text_models, edit_models)` lists. |
 | `text_image_payload(settings, prompt, model)` | Builds a text-to-image request with model-aware sizing. Includes optional `safe_mode` and `quality` when supplied. Used by still generation and video-project title requests. |
 | `slide_inputs(project, slide, characters)` | Returns `(prompt, references)` using overall style, selected character descriptions resolved by selection key, and ordered, deduplicated local paths or deferred MediaMan characters. Validates reference mode and nonempty instructions. |
-| `image_plan(project, slide, characters)` | Returns `(destination, prompt, references)`. For a manual image it returns the existing path, empty prompt and empty reference list. Generated stills use a signature-based filename for cache reuse. |
-| `title_plan(project)` | Returns the equivalent plan for the existing or generated title still, or `None` when the title is disabled. |
+| `image_plan(project, slide, characters)` | Returns `(destination, prompt, references)`. For a local still or MP4 it returns the existing path, empty prompt and empty reference list. Generated stills use a signature-based filename for cache reuse. |
+| `title_plan(project)` | Returns a plan for a local title image, MP4 or generated still, or `None` when the title is disabled. The existing `title_image_path` setting stores the relative path for either local format. |
 | `usable_image(path)` | Returns whether a still can be loaded and decoded. |
 | `validate_still_request(project, plan, text_models, edit_models, *, workspace=None)` | Checks prompt and upload constraints and returns `(model, images)` with decoded references. The optional temporary workspace shares MediaMan downloads across a batch. |
 | `generate_text_image(settings, prompt, model, api_key)` | Sends a single text-to-image request using model-aware `image_sizing`, `image_resolution` and `aspect_ratio` settings, decodes the response and returns an `EditImage`. |
@@ -1463,17 +1464,25 @@ The still cache key changes with the prompt, model, framing, reference-image con
 | Signature | Behavior |
 | --- | --- |
 | `prepare_music(project, mode, cancel, progress)` | Checks the soundtrack, extracts or reuses vocals and saves the vocal path. In `"subtitles"` mode, transcribes and aligns authored lyrics or creates draft cues from the transcription. Saves the lyrics/SRT settings and sidecars. |
-| `render_slideshow(project, images, title, cancel, progress)` | Renders stills with the selected transition effect, optionally inserts the title and caption, installs the original soundtrack with the corresponding delay, optionally burns synchronized lyrics and publishes the final MP4. Returns the output `Path`. |
+| `render_slideshow(project, images, title, cancel, progress)` | Renders stills and MP4 clips with the selected transition effect, optionally inserts the title and caption, installs the original soundtrack with the corresponding delay, optionally burns synchronized lyrics and publishes the final MP4. Returns the output `Path`. |
 
-Both functions receive a cancellation `Event` and a progress callable that accepts one message string. Give `render_slideshow()` one image per planned slide and a title image path or `None`. The renderer probes the actual soundtrack length, stages media in the project's temporary directory and replaces the published video after successful rendering. When subtitles exist, the offset final-video SRT is stored in metadata.
+Both functions receive a cancellation `Event` and a progress callable that accepts one message string. Give `render_slideshow()` one still or MP4 path per planned slide and a title image or MP4 path, or `None`. The renderer probes the actual soundtrack length, stages media in a private temporary folder under the project root and replaces the published video after successful rendering. It trims long clips and holds the last frame of short clips. The selected soundtrack replaces clip audio. When subtitles exist, the offset final-video SRT is stored in metadata.
 
-For projects without a `transition` setting, `"fade_in_out"` is the default, retaining the saved `fade_seconds` value. For other effects, FFmpeg's `xfade` filter blends the next image during the final portion of each outgoing clip, including the optional title clip. Both inputs are normalized to the output dimensions, frame rate, pixel format and sample aspect ratio. The overlap is rounded to frames and capped at half the length of either neighboring still and the filter's 60-second limit. Overlaps shorter than two frames become cuts, and the last still holds its image until the song ends. Every rendered segment retains its planned frame count, so the title duration, soundtrack and SRT timestamps have the same timing for any effect. The original fade setting continues to specify the duration of each fade-in and fade-out separately. FFmpeg 4.4 or newer supports the supplied effects.
+For an MP4 title, the renderer probes the clip duration and rounds up to
+the next 30 fps frame boundary. The duration control shows the clip length
+and is read-only. For a still, the renderer uses `title_seconds`. The title
+is silent, and the soundtrack delay and lyric offset use the same title
+frame count. The `fade_in_out` transition fades the title out before the
+boundary and the first slide in after it without adding time.
+
+For projects without a `transition` setting, `"fade_in_out"` is the default, retaining the saved `fade_seconds` value. For other effects, FFmpeg's `xfade` filter blends the next slide during the final portion of each outgoing clip, including the optional title clip. Both inputs are normalized to the output dimensions, frame rate, pixel format and sample aspect ratio. The overlap is rounded to frames and capped at half the length of either neighboring slide and the filter's 60-second limit. Overlaps shorter than two frames become cuts, and the last slide covers the remaining song duration. An incoming video holds its first frame during the overlap and starts moving at the scheduled boundary. Every rendered segment retains its planned frame count, so the title duration, soundtrack and SRT timestamps have the same timing for any effect. The original fade setting continues to specify the duration of each fade-in and fade-out separately. FFmpeg 4.4 or newer supports the supplied effects.
 
 | Internal signature | Responsibility |
 | --- | --- |
 | `_atomic_text(path, text)` | Publishes sidecar text atomically. |
 | `_image_signature(project, prompt, references, identity, revision)` | Hashes generation inputs for cache identity. |
-| `_render_still(ffmpeg, image, output, frames, size, fade, cancel, caption_filter="", *, transition="fade_in_out", next_image=None, next_frames=0)` | Encodes a still for its exact frame count and, for `xfade` effects, blends into the supplied next image before the scheduled boundary. |
+| `_slide_input(path)` | Build FFmpeg input arguments for a looping still or a single MP4. |
+| `_render_slide(ffmpeg, image, output, frames, size, fade, cancel, caption_filter="", *, transition="fade_in_out", next_image=None, next_frames=0)` | Encode the requested number of frames, blending into the next slide when the selected effect uses `xfade`. |
 
 ### Example — plan a soundtrack-length slideshow
 

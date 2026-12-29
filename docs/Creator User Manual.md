@@ -388,20 +388,20 @@ Run `list-models > wan-models.json` with a configured Venice credential to inspe
 
 ## 8. Build a music video
 
-Choose **Music Slideshow** for still images and transitions. Choose **Video Project Builder** for a sequence of generated moving shots. Both can start from the WAV or MP3 and matching lyrics in chapter 5. For an instrumental, skip the lyric steps.
+Choose **Music Slideshow** for still images, local MP4 clips and transitions. Choose **Video Project Builder** for a sequence of generated moving shots. Both can start from the WAV or MP3 and matching lyrics in chapter 5. For an instrumental, skip the lyric steps.
 
 ### Music Slideshow
 
 Run `venice-ai-slideshow-project` and choose **New Project**. For a 24-second recording, set **Seconds per slide** to eight and use **Choose WAV / MP3…** to select the soundtrack. The final slide adjusts to cover the remaining audio. Use **Build Slide Plan** to start over with a different interval before adding images.
 
-1. On **Slides**, select each row. Use **Choose Image…** for local artwork. For a three-image sequence, use the cover, the boat close-up and the keeper's portrait. Set **Duration** to move each change toward a natural pause.
+1. On **Slides**, select each row. Use **Choose Image or Video…** for local artwork or an MP4. To reuse a Video Generator render, create the slideshow with the same folder name and select the MP4 in `video/`. For a three-image sequence, use the cover, the boat close-up and the keeper's portrait. Set **Duration** to move each change toward a natural pause.
 2. For a generated still, enter an **Image prompt** and select any recurring character. **Automatic** uses available references. Use **Generate / Regenerate Selected** to test a single scene before generating the rest.
 3. On **Lyrics & Subtitles**, use **Import Lyrics…** for the matching text. Choose **Extract Vocals** and **Generate Subtitles**, or use **Import SRT…** for existing timed captions. Check the first and last lines against playback.
-4. On **Title & Render**, optionally add a title still and caption. Set the font, alignment and output size. Choose **Crossfade** and try a half-second **Transition duration**. For a sudden reveal, choose **Cut (no transition)**.
+4. On **Title & Render**, check **Include an opening title card**. Use **Choose Image or Video…** to select a still or a local MP4. For an MP4, the app plays the whole clip silently before the song. Add a caption and set the font, placement and output size. Choose **Fade in / fade out** with a **Transition duration** of **0.25 s** for a short fade through black into the first slide.
 
-![Music Slideshow shows title, transition and render options.](../images/slideshow-project/title-render.png)
+![Music Slideshow with a captioned MP4 title and a quarter-second fade.](../images/slideshow-project/title-render.png)
 
-Check every slide before selecting **Generate Missing Images & Render Video**. A missing still can trigger a paid request. A project with all local images can render offline. Choose **Open Rendered Video** and check the ending against the soundtrack.
+Check every slide before selecting **Generate Missing Images & Render Video**. A missing still can trigger a paid request. A project with all local images and clips can render offline. Choose **Open Rendered Video** and check the ending against the soundtrack.
 
 The MP4 is in `video/output/`. The editable `metadata/slideshow-song.srt` starts at the song. The rendered SRT includes the title offset. For a three-second opening title, a cue at two seconds into the song appears five seconds into the movie. Changing transitions reuses unchanged images.
 

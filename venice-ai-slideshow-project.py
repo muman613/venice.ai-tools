@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Edit and render soundtrack-driven still-image video projects with Venice AI."""
+"""Edit and render soundtrack-driven slideshows with stills and local MP4 clips."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
+import av
 from PySide6.QtCore import QProcess, Qt, QSettings, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QFont, QImageReader, QPixmap
 from PySide6.QtWidgets import (
@@ -33,12 +34,12 @@ from modules.slideshow_project import (
     frame_size, image_plan, plan_slides, prepare_music, render_slideshow, timeline_frames,
     title_plan, usable_image, validate_still_request,
 )
-from modules.title_preview import StillTitlePreview
+from modules.title_preview import StillTitlePreview, video_preview_frame
 from modules.tts import get_venice_api_key
 from modules.venice_credentials import CredentialError, keyring_enabled, store_keyring_api_key
-from modules.video_project import load_project_characters, probe_audio_duration
+from modules.video_project import load_project_characters, probe_audio_duration, probe_video_duration
 
-IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp)"
+MEDIA_FILTER = "Images and videos (*.png *.jpg *.jpeg *.webp *.mp4)"
 PROJECT_FILTER = f"Slideshow projects (*{PROJECT_SUFFIX});;JSON files (*.json)"
 
 
@@ -70,7 +71,7 @@ class MediaWorker(QThread):
 
 
 class ImagePreview(QLabel):
-    """Display a selected or generated still, preserving its aspect ratio."""
+    """Display a still or the first frame of a local video, preserving its aspect ratio."""
 
     def __init__(self):
         super().__init__("No image selected or generated")
@@ -82,9 +83,11 @@ class ImagePreview(QLabel):
         self.setWordWrap(True)
 
     def set_path(self, path):
-        """Load a still or reset the preview if it is missing."""
+        """Load a preview or reset it if the source is missing."""
         self.pixmap_source = QPixmap()
-        if path and Path(path).is_file():
+        if path and Path(path).suffix.lower() == ".mp4":
+            self.pixmap_source = video_preview_frame(path)
+        elif path and Path(path).is_file():
             reader = QImageReader(str(path))
             reader.setAutoTransform(True)
             self.pixmap_source = QPixmap.fromImage(reader.read())
@@ -237,7 +240,7 @@ class SlideshowWindow(QMainWindow):
         settings_menu = self.menuBar().addMenu("Settings")
         self.key_action = settings_menu.addAction("Venice API Key…", self._change_key)
         add_about_menu(self, "Venice AI Music Slideshow",
-                       "Turn soundtracks and still images into music videos with transitions, titles and timed lyrics.")
+                       "Turn soundtracks, still images and MP4 clips into music videos with transitions, titles and timed lyrics.")
 
     def set_theme(self, theme):
         """Apply and remember the selected application theme."""
@@ -301,8 +304,8 @@ class SlideshowWindow(QMainWindow):
         form.addRow("", button("Character Editor…", self._open_character_editor))
         self.slide_image = QLineEdit()
         self.slide_image.setReadOnly(True)
-        form.addRow("Local still (optional)", self.slide_image)
-        form.addRow("", row(button("Choose Image…", self._choose_slide_image),
+        form.addRow("Local image or MP4", self.slide_image)
+        form.addRow("", row(button("Choose Image or Video…", self._choose_slide_image),
                             button("Clear", self._clear_slide_image)))
         splitter.addWidget(scroll_panel(form))
         preview_panel = QWidget()
@@ -346,12 +349,12 @@ class SlideshowWindow(QMainWindow):
 
     def _render_page(self):
         form = QFormLayout()
-        self.title_enabled = QCheckBox("Include an opening still title card")
+        self.title_enabled = QCheckBox("Include an opening title card")
         form.addRow(self.title_enabled)
         self.title_image = QLineEdit()
         self.title_image.setReadOnly(True)
-        form.addRow("Title image", self.title_image)
-        form.addRow("", row(button("Choose Image…", self._choose_title_image),
+        form.addRow("Title image or MP4", self.title_image)
+        form.addRow("", row(button("Choose Image or Video…", self._choose_title_image),
                             button("Clear", self._clear_title_image)))
         form.addRow("", button("Generate / Regenerate Title", self._generate_title))
         self.title_prompt = plain("Describe the title-card background, or use the overall style", 70)
@@ -363,6 +366,7 @@ class SlideshowWindow(QMainWindow):
         self.title_alignment = combo([(label, value) for value, label in TITLE_CAPTION_POSITIONS])
         form.addRow("Title caption placement", self.title_alignment)
         self.title_duration = spin(0.1, 120)
+        self.title_duration.setToolTip("The music starts after the title. An MP4 uses its full duration without clip audio.")
         form.addRow("Title duration (before music)", self.title_duration)
         self.font = QFontComboBox()
         self.font_size = spin(8, 100, 0, "")
@@ -373,7 +377,7 @@ class SlideshowWindow(QMainWindow):
         right = QWidget()
         preview_layout = QVBoxLayout(right)
         preview_layout.addWidget(QLabel("Title card preview"))
-        self.title_preview = StillTitlePreview()
+        self.title_preview = StillTitlePreview(placeholder="Choose a title image or MP4, or generate a still.")
         preview_layout.addWidget(self.title_preview, 1)
         self.title_preview_status = QLabel()
         self.title_preview.status_changed.connect(self.title_preview_status.setText)
@@ -382,9 +386,9 @@ class SlideshowWindow(QMainWindow):
         self.transition = combo([(label, value) for value, label in TRANSITIONS.items()])
         options.addRow("Transition effect", self.transition)
         self.fade = spin(0, 30)
-        self.fade.setToolTip("Fade in / fade out uses this time at each end of a still. Other effects blend into "
-                             "the next still before its scheduled start, including after the title. "
-                             "Short stills automatically reduce the duration.")
+        self.fade.setToolTip("Fade in / fade out uses this time on each side of the cut, including the "
+                             "title and first slide. Other effects blend into the next slide before its "
+                             "scheduled start. Short clips automatically reduce the duration.")
         options.addRow("Transition duration", self.fade)
         self.transition.currentIndexChanged.connect(lambda: self.fade.setEnabled(self.transition.currentData() != "cut"))
         self.video_resolution = combo([(value, value) for value in ("1080p", "720p")])
@@ -464,7 +468,7 @@ class SlideshowWindow(QMainWindow):
         self.title_image.setText(settings["title_image_path"])
         self.title_prompt.setPlainText(settings["title_prompt"])
         self.title_caption.setPlainText(settings["title_caption"])
-        self.title_duration.setValue(settings["title_seconds"])
+        self._set_title_duration(settings["title_seconds"])
         self.fade.setValue(settings["fade_seconds"])
         self.burn_subtitles.setChecked(settings["burn_subtitles"])
         saved_font = settings["font_name"] or "DejaVu Sans"
@@ -665,12 +669,16 @@ class SlideshowWindow(QMainWindow):
         if self.project and self.selected_index >= 0:
             try:
                 plan = image_plan(self.project, self.project.slides[self.selected_index], self.characters)
-                if usable_image(plan[0]):
+                if plan[0].suffix.lower() == ".mp4" or usable_image(plan[0]):
                     path = plan[0]
                 self.slide_status.setText(str(path.name) if path else "Image has not been generated for this prompt.")
             except (ValueError, OSError) as exc:
                 self.slide_status.setText(str(exc))
-        self.slide_preview.set_path(path)
+        try:
+            self.slide_preview.set_path(path)
+        except (ValueError, OSError, av.FFmpegError) as exc:
+            self.slide_preview.set_path(None)
+            self.slide_status.setText(str(exc))
 
     def _add_slide(self):
         self._commit_slide()
@@ -695,16 +703,19 @@ class SlideshowWindow(QMainWindow):
             slides[index], slides[target] = slides[target], slides[index]
             self._refresh_slides(target)
 
-    def _select_image(self, label):
-        path, _ = QFileDialog.getOpenFileName(self, label, self._start_directory(), IMAGE_FILTER)
-        if path:
-            EditImage.from_file(path)
-            return self.project.import_asset(path, self.project.paths.images)
-        return None
+    def _select_media(self, label):
+        filename, _ = QFileDialog.getOpenFileName(self, label, self._start_directory(), MEDIA_FILTER)
+        if not filename:
+            return None, None
+        if Path(filename).suffix.lower() == ".mp4":
+            seconds = probe_video_duration(filename)
+            return self.project.import_asset(filename, self.project.paths.root / "video"), seconds
+        EditImage.from_file(filename)
+        return self.project.import_asset(filename, self.project.paths.images), None
 
     def _choose_slide_image(self):
         def select():
-            path = self._select_image("Choose Slide Image")
+            path, _ = self._select_media("Choose Slide Image or Video")
             if path:
                 self._commit_slide()
                 self.project.slides[self.selected_index].image_path = path
@@ -719,12 +730,19 @@ class SlideshowWindow(QMainWindow):
         self._update_slide_description()
         self._guard(self._save)
 
+    def _set_title_duration(self, seconds):
+        video = Path(self.title_image.text()).suffix.lower() == ".mp4"
+        self.title_duration.setRange(0.01 if video else 0.1, max(120, seconds) if video else 120)
+        self.title_duration.setValue(seconds)
+        self.title_duration.setEnabled(not video)
+
     def _choose_title_image(self):
         def select():
-            path = self._select_image("Choose Title Background")
+            path, seconds = self._select_media("Choose Title Image or Video")
             if path:
                 self.project.settings["title_image_path"] = path
                 self.title_image.setText(path)
+                self._set_title_duration(seconds if seconds is not None else self.title_duration.value())
                 self.title_enabled.setChecked(True)
                 self._save()
         self._guard(select)
@@ -732,13 +750,14 @@ class SlideshowWindow(QMainWindow):
     def _clear_title_image(self):
         self.project.settings["title_image_path"] = ""
         self.title_image.clear()
+        self._set_title_duration(self.title_duration.value())
         self._guard(self._save)
 
     def _update_title_preview(self):
         path = None
         try:
             plan = title_plan(self.project)
-            if plan and usable_image(plan[0]):
+            if plan and (plan[0].suffix.lower() == ".mp4" or usable_image(plan[0])):
                 path = plan[0]
         except (ValueError, OSError):
             pass
@@ -849,7 +868,7 @@ class SlideshowWindow(QMainWindow):
             slide = self.project.slides[self.selected_index]
             plan = image_plan(self.project, slide, self.characters)
             if slide.image_path:
-                raise ValueError("Clear the local still to generate an AI image for this slide.")
+                raise ValueError("Clear the local image or video to generate an AI image for this slide.")
             callback = None
             if usable_image(plan[0]):
                 if not self._ensure_key():
@@ -876,7 +895,7 @@ class SlideshowWindow(QMainWindow):
             self.title_enabled.setChecked(True)
             self._save()
             if self.project.settings["title_image_path"]:
-                raise ValueError("Clear the local title image to generate an AI title background.")
+                raise ValueError("Clear the local title image or video to generate an AI title background.")
             plan = title_plan(self.project)
             callback = None
             if usable_image(plan[0]):
@@ -907,12 +926,15 @@ class SlideshowWindow(QMainWindow):
         all_plans = [*plans, *([title] if title else [])]
         missing = []
         for plan in all_plans:
+            if plan[0].suffix.lower() == ".mp4":
+                probe_video_duration(plan[0])
+                continue
             if not usable_image(plan[0]):
                 if not plan[1]:
                     raise ValueError(f"Could not read local still: {plan[0]}")
                 missing.append(plan)
         if not missing and not render:
-            self.log.appendPlainText("All requested images are ready.")
+            self.log.appendPlainText("All requested slides are ready.")
             if callback:
                 callback(None)
                 self._refresh_previews()
@@ -932,12 +954,11 @@ class SlideshowWindow(QMainWindow):
                     if cancel.is_set():
                         raise OperationCancelled("Image generation cancelled.")
                     validate_still_request(project, plan, text_models, edit_models, workspace=workspace)
-                for index, plan in enumerate(all_plans, 1):
+                for index, plan in enumerate(missing, 1):
                     if cancel.is_set():
                         raise OperationCancelled("Image generation cancelled.")
-                    if not usable_image(plan[0]):
-                        progress(f"Generating image {index} of {len(all_plans)}…")
-                        generate_still(project, plan, key, text_models, edit_models, cancel, workspace=workspace)
+                    progress(f"Generating image {index} of {len(missing)}…")
+                    generate_still(project, plan, key, text_models, edit_models, cancel, workspace=workspace)
             if render:
                 return render_slideshow(project, [plan[0] for plan in plans], title[0] if title else None, cancel, progress)
             return None
