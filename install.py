@@ -34,6 +34,7 @@ APPLICATIONS = {
 }
 # Include the additional editors when their entry points are in the source tree.
 for command, metadata in (
+    ("venice-ai-project-browser", ("Venice AI Project Browser", "Office;")),
     ("venice-ai-nlve", ("Venice AI Non-linear Video Editor", "AudioVideo;Video;")),
     ("venice-ai-production", ("Venice AI Production Project", "AudioVideo;Video;")),
 ):

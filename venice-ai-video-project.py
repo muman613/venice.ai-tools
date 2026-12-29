@@ -863,7 +863,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
                                f"retrying with its {limit:,}-character limit.")
             return super().queue_video_segment(segment, output_path, {**payload, "prompt": prompt})
 
-    def validate_pending_scenes(self, scenes, prompts):
+    def validate_pending_scenes(self, scenes, prompts, workspace=None):
         """Validate pending scenes and prepare their character reference paths before billing."""
         for scene in scenes:
             if not scene.prompt.strip():
@@ -887,7 +887,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
             sum(name in keys for name in set(scene.character_names)) > limit for scene in scenes
         ):
             raise ValueError(f"The selected model supports at most {limit} character images per scene.")
-        return {character.selection_key: character.reference_image(self.project_paths.temporary)
+        return {character.selection_key: character.reference_image(workspace)
                 for character in referenced}
 
     def scan_reusable_scenes(self, prompts, image_clips):
@@ -931,12 +931,13 @@ class ProjectGenerationWorker(ProjectMediaWorker):
     @Slot()
     def run(self):
         """Reuse or generate the scene queue, then render the final project video."""
-        temp_dir = self.project_paths.temporary
+        workspace = None
         try:
             if not self.scenes:
                 raise ValueError("Add at least one scene to the queue.")
-            self.project_paths.clean_temporary()
             self.project_paths.create()
+            workspace = TemporaryDirectory(prefix="render-", dir=self.project_paths.temporary)
+            temp_dir = Path(workspace.name)
             self.verify_dependencies()
             prompts = {
                 scene.number: project_scene_prompt(
@@ -971,7 +972,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
             else:
                 segment_files, scenes_to_generate = self.scan_reusable_scenes(prompts, image_clips)
             self.check_cancelled()
-            character_references = self.validate_pending_scenes(scenes_to_generate, prompts)
+            character_references = self.validate_pending_scenes(scenes_to_generate, prompts, temp_dir)
             if self.project_file is not None:
                 save_project(self.project_file, self.project_data)
                 self.project_saved.emit(str(self.project_file))
@@ -1123,6 +1124,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
                 )
                 final_output = captioned
             self.finished.emit(str(final_output))
+
         except (video.GenerationCancelled, OperationCancelled) as exc:
             self.cancelled.emit(str(exc))
         except Exception as exc:
@@ -1130,7 +1132,8 @@ class ProjectGenerationWorker(ProjectMediaWorker):
         finally:
             self.billing_state.emit(False)
             self.session.close()
-            self.project_paths.clean_temporary()
+            if workspace is not None:
+                workspace.cleanup()
 
 
 class MusicPreparationWorker(QObject):
@@ -1180,17 +1183,14 @@ class MusicPreparationWorker(QObject):
             vocals = self.vocal_path
             if self.mode in {"vocals", "subtitles"} and (not vocals or not vocals.is_file()):
                 self.progress.emit("Separating the vocal stem with Demucs...")
-                temporary_vocals = extract_vocals(
-                    self.audio_path,
-                    self.temporary_directory,
-                    self.cancel_event,
-                    self._set_process,
-                )
-                vocals = copy_project_asset(
-                    temporary_vocals,
-                    self.audio_directory,
-                    f"{self.audio_path.stem}-vocals.wav",
-                )
+                self.temporary_directory.mkdir(parents=True, exist_ok=True)
+                with TemporaryDirectory(prefix="vocals-", dir=self.temporary_directory) as directory:
+                    temporary_vocals = extract_vocals(
+                        self.audio_path, Path(directory), self.cancel_event, self._set_process,
+                    )
+                    vocals = copy_project_asset(
+                        temporary_vocals, self.audio_directory, f"{self.audio_path.stem}-vocals.wav",
+                    )
             if self.mode == "vocals":
                 self.finished.emit(str(vocals), "", "")
                 return
@@ -1224,8 +1224,6 @@ class MusicPreparationWorker(QObject):
                 self.cancelled.emit("Operation cancelled.")
             else:
                 self.failed.emit(f"{type(exc).__name__}: {exc}")
-        finally:
-            shutil.rmtree(self.temporary_directory, ignore_errors=True)
 
 
 class CharacterDialog(QDialog):
@@ -2981,14 +2979,9 @@ class ProjectWindow(QMainWindow):
     def save_project_dialog(self):
         """Save to the active project file or create one in the shared directory."""
         try:
-            slug = project_slug(self.project_name_edit.text())
-        except ValueError as exc:
-            QMessageBox.warning(self, "Invalid project name", str(exc))
-            return
-        try:
             project_file = self.current_project_file
             if project_file is None:
-                paths, project_file = new_project_paths(project_directory(create=True), slug)
+                paths, project_file = new_project_paths(project_directory(create=True), self.project_name_edit.text())
                 self.output_dir_edit.setText(str(paths.root))
             self.prepare_project_assets()
             payload = self.project_payload()
@@ -3006,7 +2999,7 @@ class ProjectWindow(QMainWindow):
         paths = ProjectPaths(project_document_root(project_file, data))
         assets = misplaced_project_assets(paths, project_file)
         missing = [directory for directory in paths.resource_directories if not directory.is_dir()]
-        # The renderer routinely removes tmp; its absence alone is normal on open.
+        # Older renders removed tmp. Its absence alone is normal on open.
         if not paths.temporary.is_dir() and (manual or missing or assets):
             missing.append(paths.temporary)
         if not assets and not missing:

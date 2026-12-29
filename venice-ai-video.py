@@ -65,8 +65,11 @@ from modules.video_project import (
     reference_image_tag, scene_duration_matches, supported_scene_durations,
 )
 from modules.qt_window import fit_window_to_available_screen
+from modules.document_queue import write_new_file
 from modules.suite_storage import new_project_file, project_destination, project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import (
+    add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
+)
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_credentials import (
     VeniceRequestAuth, get_environment_api_key, has_venice_credentials, keyring_enabled, require_venice_api_key,
@@ -345,7 +348,7 @@ class RenderProject:
             if "scene_files" in render:
                 render["scene_files"] = [convert(value) for value in render["scene_files"]]
 
-    def save(self, path):
+    def save(self, path, *, new=False):
         """Atomically replace the project document after writing all settings."""
         self.validate_name()
         self.validate_media()
@@ -353,6 +356,9 @@ class RenderProject:
         snapshot._project_paths(path.parent, loading=False)
         data = json.dumps({"version": 1, **asdict(snapshot)}, indent=2, ensure_ascii=False)
         encoded = (data + "\n").encode("utf-8")
+        if new:
+            write_new_file(path, encoded)
+            return
         file = QSaveFile(str(path))
         if not file.open(QIODevice.WriteOnly) or file.write(encoded) != len(encoded) or not file.commit():
             raise OSError(file.errorString())
@@ -3775,11 +3781,12 @@ class VideoWindow(QMainWindow):
 
     def new_project(self):
         """Start a new render history in its own suite project folder."""
-        name, accepted = QInputDialog.getText(self, "New Video Generator project", "Project name")
+        name, accepted = choose_project_name(self, "New Video Generator project")
         if not accepted or not self.confirm_project_change():
             return False
         try:
-            path = new_project_file(name, PROJECT_SUFFIX)
+            path = new_project_file(name, PROJECT_SUFFIX, matches=lambda data: "renders" in data and
+                                    "model" in data and "output_directory" in data)
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, "Project error", str(exc))
             return False
@@ -3791,11 +3798,14 @@ class VideoWindow(QMainWindow):
         project.character_names = [key for key in self.character_names if not key.startswith("project:")]
         return self.activate_project(path, project)
 
-    def open_project(self):
+    def open_project(self, *, path=None):
         """Open a saved generator project and restore its model and media choices."""
-        filename, _ = QFileDialog.getOpenFileName(
-            self, "Open Video Generator project", str(project_directory()), PROJECT_FILTER
-        )
+        if path is None:
+            filename, _ = QFileDialog.getOpenFileName(
+                self, "Open Video Generator project", str(project_directory()), PROJECT_FILTER
+            )
+        else:
+            filename = str(path)
         if not filename or not self.confirm_project_change():
             return False
         return self.activate_project(Path(filename).resolve())
@@ -3814,7 +3824,7 @@ class VideoWindow(QMainWindow):
                 if path.exists():
                     raise FileExistsError("Choose a new filename or open the existing project.")
                 project = new_project
-                self._save_project_inputs(project, path)
+                self._save_project_inputs(project, path, new=True)
         except (OSError, ValueError) as exc:
             if lock is not self.project_lock:
                 lock.unlock()
@@ -3864,7 +3874,7 @@ class VideoWindow(QMainWindow):
         if project.mode not in self.catalog and has_venice_credentials(self.api_key):
             self.load_video_models()
 
-    def _save_project_inputs(self, project, path):
+    def _save_project_inputs(self, project, path, *, new=False):
         """Save local images beside the manifest, even after the project moves."""
         def install(value):
             if not value or value.startswith(("http://", "https://", "data:image:", "mediaman:")):
@@ -3880,7 +3890,7 @@ class VideoWindow(QMainWindow):
         end = project.model_settings.get("end_image_url")
         if end:
             project.model_settings["end_image_url"] = install(end)
-        project.save(path)
+        project.save(path, new=new)
         self.source_file_edit.setText(project.starting_image)
         self.reference_files = list(project.reference_images)
         self.update_reference_files_text()
@@ -5618,6 +5628,7 @@ def main():
     app = QApplication(sys.argv)
 
     window = VideoWindow()
+    open_startup_project(app, window.open_project)
     window.show()
 
     sys.exit(app.exec())

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import requests
 
-from modules.document_queue import create_project_root
+from modules.document_queue import project_creation, write_new_file
 from modules.image_edit import EditImage, EditModel, edit_image, fetch_edit_models
 from modules.music_video import (
     OperationCancelled, ProjectPaths, SubtitleCue, align_lyrics_to_words, burn_subtitles,
@@ -115,20 +115,27 @@ class SlideshowProject:
         """Return a safe project filename prefix."""
         return project_slug(self.settings["project_name"])
 
+    @property
+    def output_path(self):
+        """Keep new slideshow renders distinct from Video Project Builder outputs."""
+        suffix = "-slideshow" if self.settings.get("separate_output") else ""
+        return self.paths.output / f"{self.slug}{suffix}.mp4"
+
     @classmethod
     def create(cls, parent, name):
         """Create a project document without replacing an existing project."""
-        root = create_project_root(Path(parent).expanduser(), project_slug(name))
-        file = root / f"{root.name}{PROJECT_SUFFIX}"
-        project = cls(file, {**DEFAULTS, "project_name": name.strip()}, [Slide()])
-        project.paths.create()
-        with file.open("x", encoding="utf-8") as output:
-            json.dump(project.payload(), output, indent=2)
-        return project
+        folders = ("video/scenes", "video/output", "metadata", "characters", "characters/images", "tmp")
+        slug = project_slug(name)
+        with project_creation(parent, name, suffix=PROJECT_SUFFIX, folders=folders,
+                              matches=lambda data: data.get("project_type") == "venice-slideshow") as root:
+            file = root / f"{slug}{PROJECT_SUFFIX}"
+            project = cls(file, {**DEFAULTS, "project_name": name.strip(), "separate_output": True}, [Slide()])
+            write_new_file(file, json.dumps(project.payload(), indent=2).encode("utf-8"))
+            return project
 
     @classmethod
-    def load(cls, file):
-        """Open a saved slideshow project and restore the media directories."""
+    def read(cls, file):
+        """Read a saved slideshow without creating folders or changing the project."""
         file = Path(file).expanduser().resolve(strict=True)
         data = json.loads(file.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or data.get("project_type") != "venice-slideshow" or data.get("version") != 1:
@@ -138,7 +145,12 @@ class SlideshowProject:
         slides = [Slide.from_dict(item) for item in data.get("slides", [])]
         if not slides:
             slides = [Slide()]
-        project = cls(file, settings, slides)
+        return cls(file, settings, slides)
+
+    @classmethod
+    def load(cls, file):
+        """Open a saved slideshow project and restore the media directories."""
+        project = cls.read(file)
         project.paths.create()
         return project
 
@@ -168,14 +180,7 @@ class SlideshowProject:
             raise ValueError(f"Choose a file: {source}")
         if source.is_relative_to(directory.resolve()):
             return stored_project_path(source, self.paths.root)
-        target = directory / source.name
-        index = 2
-        while target.exists():
-            if source == target.resolve():
-                return stored_project_path(target, self.paths.root)
-            target = directory / f"{source.stem}-{index}{source.suffix}"
-            index += 1
-        return stored_project_path(copy_project_asset(source, directory, target.name), self.paths.root)
+        return stored_project_path(copy_project_asset(source, directory), self.paths.root)
 
 
 def _atomic_text(path, text):
@@ -607,7 +612,7 @@ def render_slideshow(project, images, title, cancel, progress):
                 burn_subtitles(mixed, final_srt, final, settings["font_name"], settings["font_size"], cancel)
         if cancel.is_set():
             raise OperationCancelled("Slideshow rendering cancelled.")
-        destination = project.paths.output / f"{project.slug}.mp4"
+        destination = project.output_path
         if not final.is_file() or final.stat().st_size == 0:
             raise RuntimeError("FFmpeg did not create the slideshow video.")
         os.replace(final, destination)

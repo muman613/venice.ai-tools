@@ -6,7 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QLockFile, QSettings, QThread, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
-    QCheckBox, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMainWindow,
+    QCheckBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMainWindow,
     QMessageBox, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QToolButton,
     QVBoxLayout, QWidget,
 )
@@ -15,7 +15,7 @@ from modules.colorizer_project import ColorizerProject
 from modules.dictionary_menu import DictionaryMenu
 from modules.document_queue import scan_directories, stored_path
 from modules.suite_storage import project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 
@@ -134,7 +134,7 @@ class ColorizerWindow(QMainWindow):
 
     def new_project(self):
         """Create a project in a named folder and select the shared default dictionary."""
-        name, accepted = QInputDialog.getText(self, "New Project", "Project name")
+        name, accepted = choose_project_name(self, "New Project")
         if not accepted or (self._dirty and not self.save_project()):
             return
         try:
@@ -143,11 +143,14 @@ class ColorizerWindow(QMainWindow):
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, "New Project", str(exc))
 
-    def open_project(self):
+    def open_project(self, *, path=None):
         """Open a saved queue without running it."""
-        filename, _ = QFileDialog.getOpenFileName(
-            self, "Open Text Colorizer Project", str(project_directory()),
-            "Text Colorizer projects (*.venice-colorizer-project.json);;JSON files (*.json)")
+        if path is None:
+            filename, _ = QFileDialog.getOpenFileName(
+                self, "Open Text Colorizer Project", str(project_directory()),
+                "Text Colorizer projects (*.venice-colorizer-project.json);;JSON files (*.json)")
+        else:
+            filename = str(path)
         if not filename or (self._dirty and not self.save_project()):
             return
         try:

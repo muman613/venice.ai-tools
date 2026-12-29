@@ -106,11 +106,18 @@ at a time. The application must remain open until the project finishes.
 
 ### Project name and output directory
 
-Change the shared parent in **File → Storage Settings…** before starting the wizard. The project name determines the new folder and filename prefix. The wizard
-converts spaces and unsafe filename characters to hyphens. If the folder
+Change the shared parent in **File → Storage Settings…** before starting the wizard. Type the folder name or select an existing folder. The folder keeps spaces,
+while the filename prefix uses hyphens for spaces and punctuation. If the folder
 already exists, the wizard asks before organizing recognizable loose images,
 audio, video, subtitle, and JSON metadata files. Files with the same name get a
-numeric suffix. Use **Open Project…** if the folder already has a project file.
+numeric suffix. Use **Open Project…** if the folder already has a Video Project Builder
+manifest. A Video Generator or Music Slideshow manifest can share that folder.
+Leave media used by other apps in its current location to preserve their paths.
+
+When importing a soundtrack, title image, starting image or extracted vocal
+stem, the builder reuses an identical copy. If a different file already
+occupies the destination, the builder assigns a numbered filename such as
+`images/title-2.png` and records that path in the project.
 
 For a project whose resulting prefix is `tides-of-hate`, the project directory
 contains:
@@ -133,7 +140,7 @@ video/output/tides-of-hate.mp4
 video/output/tides-of-hate-captioned.mp4
 metadata/lyrics.txt
 metadata/tides-of-hate.srt
-tmp/                                  # removed after each run
+tmp/                                  # separate working directory per job
 ```
 
 Scene MP4s are retained after a successful build. New projects keep generated
@@ -390,7 +397,7 @@ song SRT remain available when a version with song subtitles is produced.
 
 ## 8. Save and load editable projects
 
-The wizard writes `<project>.venice-video-project.json` in the new project folder.
+The wizard writes `<project>.venice-video-project.json` in the named project folder.
 **File → Save Project** and **Start Generation** save to the active project file.
 
 The project file records the project name, project directory, soundtrack path
@@ -415,7 +422,7 @@ suffixes when necessary, and updates the active project document's asset paths.
 It skips temporary files, hidden files, symbolic links, nested projects, and the
 project-local character library.
 Choose **Skip** to open without organizing, or use **File → Organize Project Files…**
-at any time while editing. The `tmp/` folder is reserved for disposable render files.
+at any time while editing. Each render or vocal extraction creates a private working folder under `tmp/` and removes that subfolder on completion or cancellation. Other jobs can continue using their own folders.
 
 Immediately after loading a project, the application checks the expected scene
 MP4s in its saved output directory. Valid, correctly timed clips receive check

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 from modules.colorizer import story_html
 from modules.dictionary_menu import DictionaryMenu
 from modules.image_edit import IMAGE_FORMATS
-from modules.image_edit_gui import IMAGE_FILTER, ImagePreview, RequestWorker
+from modules.image_edit_gui import IMAGE_FILTER, ImagePreview
 from modules.image_catalog import catalog_image_file
 from modules.image_catalog_gui import ImageCatalogWidget
 from modules.image_to_text import (
@@ -25,9 +25,12 @@ from modules.image_to_text import (
 from modules.image_to_text_project import ImageToTextProject, ProjectSettings
 from modules.qt_credentials import api_key_field
 from modules.venice_credentials import has_venice_credentials
+from modules.qt_worker import RequestWorker
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import project_directory, output_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import (
+    add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
+)
 from modules.qt_theme import add_theme_menu
 from modules.tts import get_venice_api_key
 
@@ -380,7 +383,7 @@ class ImageToTextWindow(QMainWindow):
     def _new_project(self):
         if not self._confirm_pending():
             return
-        name, accepted = QInputDialog.getText(self, "New Project", "Project name")
+        name, accepted = choose_project_name(self, "New Project")
         if accepted:
             try:
                 project = ImageToTextProject.create(
@@ -390,10 +393,13 @@ class ImageToTextWindow(QMainWindow):
             except (OSError, ValueError) as exc:
                 self.status.setText(f"Could not create project: {exc}")
 
-    def _open_project(self):
+    def _open_project(self, *, path=None):
         if not self._confirm_pending():
             return
-        directory = self._choose_project_directory("Open Image to Text Project Directory")
+        if path is None:
+            directory = self._choose_project_directory("Open Image to Text Project Directory")
+        else:
+            directory = str(path.parent)
         if directory:
             try:
                 project = ImageToTextProject.load(directory)
@@ -1040,5 +1046,6 @@ def main():
     """Start the Image to Text desktop application."""
     app = QApplication(sys.argv)
     window = ImageToTextWindow()
+    open_startup_project(app, window._open_project)
     window.show()
     return app.exec()

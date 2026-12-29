@@ -1,5 +1,7 @@
 """Share document discovery, project paths and output allocation across batch tools."""
 
+from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 
@@ -86,47 +88,102 @@ def read_path(value, root):
     return root / path
 
 
-def create_project_root(parent, name):
-    """Create a new named project with its standard resource directories."""
+def project_root(parent, name):
+    """Resolve a named project folder without creating it or following a child symlink."""
     name = name.strip()
     if not name or not name.isprintable() or name in (".", "..") or "/" in name or "\\" in name:
         raise ValueError("Enter a project name without directory separators.")
-    root = Path(parent).resolve(strict=True) / name
-    root.mkdir()
-    try:
-        for folder in RESOURCE_FOLDERS:
-            (root / folder).mkdir()
-    except OSError:
-        remove_empty_project(root)
-        raise
+    root = Path(parent).expanduser().resolve(strict=True) / name
+    if root.is_symlink() or (root.exists() and not root.is_dir()):
+        raise ValueError(f"The project folder cannot be used: {root}")
     return root
 
 
-def remove_empty_project(root):
-    """Roll back an unfinished project without deleting any populated folders."""
-    for folder in RESOURCE_FOLDERS:
-        path = root / folder
-        if path.is_dir() and not path.is_symlink() and not any(path.iterdir()):
-            path.rmdir()
-    if not any(root.iterdir()):
-        root.rmdir()
+def check_project_file(path, *, suffix=None, matches=None):
+    """Reject an existing manifest, including one whose folder has since been renamed."""
+    if path.exists() or path.is_symlink():
+        raise FileExistsError(f"Project already exists: {path}. Open it instead.")
+    if not path.parent.is_dir():
+        return
+    if suffix and suffix != ".json":
+        for candidate in path.parent.iterdir():
+            if candidate.name.endswith(suffix):
+                raise FileExistsError(f"Project already exists: {candidate}. Open it instead.")
+    if matches:
+        existing = find_project_document(path.parent, matches)
+        if existing:
+            raise FileExistsError(f"Project already exists: {existing}. Open it instead.")
+
+
+def find_project_document(root, matches):
+    """Find a legacy or renamed manifest by its JSON fields, ignoring unrelated files."""
+    for candidate in sorted(root.glob("*.json")):
+        if candidate.is_symlink() or not candidate.is_file():
+            continue
+        try:
+            payload = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(payload, dict) and matches(payload):
+            return candidate
+    return None
+
+
+@contextmanager
+def project_creation(parent, name, *, filename=None, suffix=None, folders=(), matches=None):
+    """Prepare a shared folder and roll back only directories created by this attempt.
+
+    Use a fixed filename or an app-specific suffix to check for a duplicate.
+    A JSON predicate can also identify legacy filenames. Callers publish
+    their first manifest exclusively.
+    """
+    root = project_root(parent, name)
+    if filename or suffix:
+        manifest = filename or (root.name + suffix)
+        if Path(manifest).name != manifest:
+            raise ValueError("Choose a manifest filename inside the project folder.")
+        check_project_file(root / manifest, suffix=suffix, matches=matches)
+    created = []
+    try:
+        for directory in ("", *RESOURCE_FOLDERS, *folders):
+            relative = Path(directory)
+            if relative.is_absolute() or ".." in relative.parts:
+                raise ValueError("Project directories must stay inside the project folder.")
+            path = root / relative
+            if path.is_symlink() or not path.resolve().is_relative_to(root):
+                raise ValueError(f"Project directories cannot be symbolic links: {path}")
+            try:
+                path.mkdir()
+            except FileExistsError:
+                if not path.is_dir():
+                    raise
+            else:
+                created.append(path)
+        yield root
+    except BaseException:
+        for path in reversed(created):
+            # Another app may already be using this directory.
+            try:
+                path.rmdir()
+            except OSError:
+                pass
+        raise
+
+
+def create_project_root(parent, name):
+    """Create or reuse a named folder and ensure its standard resource directories exist."""
+    with project_creation(parent, name) as root:
+        return root
 
 
 def create_project(project_class, parent, name, directory, filename, *, copy_sources=False):
-    """Create the project folder, output directory and initial manifest together."""
-    root = create_project_root(parent, name)
-    project = project_class(root / directory)
-    if copy_sources:
-        project.source_root = root
-    try:
-        project.output_dir.mkdir(exist_ok=True)
-        project.save(root / filename)
-    except (OSError, ValueError):
-        if project.output_dir.is_dir():
-            project.output_dir.rmdir()
-        remove_empty_project(root)
-        raise
-    return project, root / filename
+    """Create the app's initial manifest inside a new or shared project folder."""
+    with project_creation(parent, name, filename=filename, folders=(directory,)) as root:
+        project = project_class(root / directory)
+        if copy_sources:
+            project.source_root = root
+        project.save(root / filename, new=True)
+        return project, root / filename
 
 
 def _sources(project):

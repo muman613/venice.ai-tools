@@ -9,7 +9,7 @@ from urllib.parse import quote, unquote, urlsplit
 from bs4 import BeautifulSoup
 from PySide6.QtCore import QIODevice, QLockFile, QSaveFile
 
-from modules.document_queue import RESOURCE_FOLDERS, create_project_root, remove_empty_project
+from modules.document_queue import RESOURCE_FOLDERS, find_project_document, project_creation, write_new_file
 from modules.illustrated_story import image_markdown
 from modules.markdown_converter import markdown_body
 from modules.video_project import project_asset
@@ -48,6 +48,7 @@ class IllustratedStoryProject:
         self.root = root
         self.name = name
         self.version = version
+        self._manifest = PROJECT_FILE if version == 1 else f"{name}.json"
         self.inputs = []
         self.images = []
         self._snapshot = None
@@ -56,7 +57,7 @@ class IllustratedStoryProject:
     @property
     def file(self):
         """Return the project JSON path."""
-        return self.root / (PROJECT_FILE if self.version == 1 else f"{self.name}.json")
+        return self.root / self._manifest
 
     @property
     def _text_folder(self):
@@ -75,30 +76,30 @@ class IllustratedStoryProject:
     @classmethod
     def create(cls, parent, name):
         """Create a project folder, empty working Markdown and manifest."""
-        root = create_project_root(parent, name)
-        project = cls(root, root.name)
-        try:
-            _write_file(project.draft, b"")
-            project._save_manifest()
-        except (OSError, ValueError):
-            project.draft.unlink(missing_ok=True)
-            remove_empty_project(root)
-            raise
-        return project
+        with project_creation(parent, name, filename=PROJECT_FILE,
+                              matches=lambda data: data.get("project_type") == PROJECT_TYPE) as root:
+            project = cls(root, root.name)
+            # Older Image Generator projects can already own the plain name.json.
+            if project.file.exists() or project.file.is_symlink():
+                project._manifest = PROJECT_FILE
+            write_new_file(project.draft, b"")
+            try:
+                project._save_manifest(new=True)
+            except BaseException:
+                project.draft.unlink(missing_ok=True)
+                raise
+            return project
 
     @classmethod
     def load(cls, directory):
         """Reopen a project using only paths inside the selected directory."""
         root = Path(directory).resolve(strict=True)
-        for manifest in (root / PROJECT_FILE, root / f"{root.name}.json"):
-            if manifest.exists() or manifest.is_symlink():
-                break
-        else:
-            # A renamed project folder still contains its original manifest name.
-            candidates = list(root.glob("*.json"))
-            if len(candidates) != 1:
+        manifest = root / PROJECT_FILE
+        if not manifest.exists() and not manifest.is_symlink():
+            # A moved story can share its folder with other apps' manifests.
+            manifest = find_project_document(root, lambda data: data.get("project_type") == PROJECT_TYPE)
+            if manifest is None:
                 raise ValueError("Choose an Illustrated Story project directory.")
-            manifest = candidates[0]
         if manifest.is_symlink():
             raise ValueError("The project manifest must be a local file.")
         snapshot = manifest.read_bytes()
@@ -111,6 +112,8 @@ class IllustratedStoryProject:
                 or name in (".", "..") or "/" in name or "\\" in name):
             raise ValueError("Invalid project name.")
         project = cls(root, name, version=data["version"])
+        if manifest.name == PROJECT_FILE:
+            project._manifest = PROJECT_FILE
         if manifest != project.file:
             raise ValueError("Invalid Illustrated Story manifest name.")
         if data.get("draft") != project.draft.relative_to(root).as_posix():
@@ -146,14 +149,17 @@ class IllustratedStoryProject:
             if path.is_symlink() or not path.is_file() or path == self.draft:
                 raise ValueError(f"Invalid or missing project resource: {relative}")
 
-    def _save_manifest(self):
+    def _save_manifest(self, *, new=False):
         payload = {
             "project_type": PROJECT_TYPE, "version": self.version, "name": self.name,
             "draft": self.draft.relative_to(self.root).as_posix(),
             "inputs": self.inputs, "images": self.images,
         }
         data = json.dumps(payload, indent=2).encode("utf-8")
-        _write_file(self.file, data)
+        if new:
+            write_new_file(self.file, data)
+        else:
+            _write_file(self.file, data)
         self._snapshot = data
 
     @contextmanager

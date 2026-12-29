@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QLockFile
 
 from modules.colorizer import story_html
-from modules.document_queue import RESOURCE_FOLDERS, create_project_root, remove_empty_project
+from modules.document_queue import project_creation
 from modules.document_queue import write_new_file as _write_new_file
 from modules.image_to_text import ImageDescription, load_image
 from modules.video_project import save_project
@@ -107,40 +107,18 @@ class ImageToTextProject:
             raise ValueError(f"Project assets cannot be symbolic links: {target}")
         return target
 
-    @staticmethod
-    def _create_root(directory, name):
-        parent = Path(directory).expanduser().resolve(strict=True)
-        if not parent.is_dir():
-            raise ValueError("Choose an existing project directory.")
-        create_folder = name is not None
-        name = name.strip() if create_folder else parent.name
-        if not name or not name.isprintable() or name in (".", "..") or "/" in name or "\\" in name:
-            raise ValueError("Enter a project name without directory separators.")
-        root = parent / name if create_folder else parent
-        if create_folder:
-            try:
-                root = create_project_root(parent, name)
-            except FileExistsError as exc:
-                raise FileExistsError(f"Project folder already exists: {root}. Choose another name or open the existing project.") from exc
-        return root, name
-
     @classmethod
     def create(cls, directory, name=None, *, settings=None):
-        """Create a named project beneath a parent directory, or initialize an existing directory."""
-        root, project_name = cls._create_root(directory, name)
-        project = cls(root, project_name, settings=settings)
-        try:
-            if project.file.exists() or project.file.is_symlink():
-                raise FileExistsError("This directory already contains an Image to Text project. Open it instead.")
-            for asset_directory in RESOURCE_FOLDERS:
-                project._directory(asset_directory).mkdir(exist_ok=True)
+        """Create a named project or initialize the supplied existing directory."""
+        if name is None:
+            root = Path(directory).expanduser().resolve(strict=True)
+            if not root.is_dir():
+                raise ValueError("Choose an existing project directory.")
+            directory, name = root.parent, root.name
+        with project_creation(directory, name, filename=PROJECT_FILE) as root:
+            project = cls(root, root.name, settings=settings)
             _write_new_file(project.file, json.dumps(project._payload(), indent=2).encode("utf-8"))
-        except BaseException:
-            if name is not None:
-                # Only remove empty directories created for this attempt.
-                remove_empty_project(root)
-            raise
-        return project
+            return project
 
     @classmethod
     def load(cls, directory):
@@ -226,8 +204,8 @@ class ImageToTextProject:
         """Create an independently named project copy, retaining all recorded images and stories."""
         if name is None:
             raise ValueError("Enter a name for the project copy.")
-        with self._locked() as current:
-            root, project_name = self._create_root(directory, name)
+        with self._locked() as current, project_creation(directory, name, filename=PROJECT_FILE) as root:
+            project_name = root.name
             duplicate = ImageToTextProject(root, project_name, settings=settings or current.settings)
             created_files = []
             try:
@@ -261,9 +239,8 @@ class ImageToTextProject:
             except BaseException:
                 for path in reversed(created_files):
                     path.unlink(missing_ok=True)
-                remove_empty_project(root)
                 raise
-        return duplicate
+            return duplicate
 
     def image_path(self, image):
         """Resolve an archived image without allowing paths outside the project."""

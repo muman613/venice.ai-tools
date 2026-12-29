@@ -21,7 +21,7 @@ from PIL import Image, ImageOps
 from PySide6.QtCore import QLockFile
 
 from modules import mediaman
-from modules.document_queue import RESOURCE_FOLDERS
+from modules.document_queue import RESOURCE_FOLDERS, check_project_file, project_root
 from modules.music_video import ProjectPaths, resolve_project_path, run_cancellable, stored_project_path
 
 
@@ -502,7 +502,11 @@ def scene_clip_path(paths, slug, number, framing=None):
 
 def project_slug(value):
     """Return a filesystem-safe project prefix."""
-    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", str(value).strip())
+    # Retain existing cache and download names for projects with an ASCII prefix.
+    name = str(value).strip()
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-._")
+    if not slug:
+        slug = re.sub(r"[^\w.-]+", "-", name)
     slug = re.sub(r"-+", "-", slug).strip("-._")
     if not slug:
         raise ValueError("Enter a project name containing letters or numbers.")
@@ -517,12 +521,10 @@ def new_project_paths(parent, name):
     parent = Path(parent).expanduser().resolve(strict=True)
     if not parent.is_dir():
         raise NotADirectoryError(f"Choose an existing parent directory:\n{parent}")
-    root = parent / slug
-    if root.is_symlink() or (root.exists() and not root.is_dir()):
-        raise ValueError(f"The project folder cannot be used:\n{root}")
+    root = project_root(parent, name)
     project_file = root / f"{slug}.venice-video-project.json"
-    if any(_is_project_document(candidate) for candidate in root.glob("*.json")):
-        raise FileExistsError(f"A project already exists in {root}. Use Open Project to work on it.")
+    check_project_file(project_file, suffix=".venice-video-project.json",
+                       matches=lambda data: "scenes" in data and ("project_name" in data or "video_model" in data))
     return ProjectPaths(root), project_file
 
 
@@ -715,12 +717,15 @@ def project_asset(root, source, folder, *, reuse=True):
     return _install_project_asset(source, directory, reuse=reuse)
 
 
-def _install_project_asset(source, directory, *, link=False, reuse=False):
+def _install_project_asset(source, directory, *, link=False, reuse=False, preferred_name=""):
     """Install an asset without overwriting files, optionally reusing identical copies."""
     if source.parent == directory:
         return source
     count = 1
-    destination = directory / source.name
+    filename = Path(preferred_name or source.name)
+    if filename.name != str(filename) or filename.name in ("", ".", ".."):
+        raise ValueError("Choose a single asset filename.")
+    destination = directory / filename
     while True:
         try:
             if link:
@@ -733,7 +738,7 @@ def _install_project_asset(source, directory, *, link=False, reuse=False):
                 if filecmp.cmp(source, destination, shallow=False):
                     return destination
             count += 1
-            destination = directory / f"{source.stem}-{count}{source.suffix}"
+            destination = directory / f"{filename.stem}-{count}{filename.suffix}"
 
 
 def _copy_new_file(source, destination):

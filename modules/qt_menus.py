@@ -1,14 +1,50 @@
 """Provide consistent File and Help menu actions for the desktop suite."""
 
 from html import escape
+from pathlib import Path
+import sys
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QProcess, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QMessageBox, QPushButton,
+    QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLineEdit, QMessageBox, QPushButton,
 )
 
 from modules import suite_storage
+
+
+def launch_app(command, *arguments):
+    """Start a suite editor with separate arguments in the current Python environment."""
+    app = Path(__file__).resolve().parents[1]
+    script = app / f"{command}.py"
+    if not script.is_file():
+        raise FileNotFoundError(f"Application is unavailable: {script}")
+    # Installed launchers keep the release locked across upgrades.
+    launcher = app.parent / "bin" / command
+    if app.name == "app" and launcher.is_file():
+        started, _ = QProcess.startDetached(str(launcher), list(map(str, arguments)))
+    else:
+        started, _ = QProcess.startDetached(sys.executable, [str(script), *map(str, arguments)])
+    if not started:
+        raise RuntimeError(f"Could not launch {command}.")
+
+
+def open_startup_project(app, handler):
+    """Open the browser's explicit --project argument through the app's usual handler."""
+    arguments = app.arguments()[1:]
+    if len(arguments) == 2 and arguments[0] == "--project":
+        handler(path=Path(arguments[1]))
+
+
+def choose_project_name(parent, title):
+    """Let the user enter a new folder name or select an exact existing one."""
+    try:
+        names = [path.name for path in suite_storage.project_folders()]
+    except OSError as exc:
+        QMessageBox.warning(parent, title, str(exc))
+        return "", False
+    return QInputDialog.getItem(parent, title, "Project name (type a name or select a folder)",
+                                ["", *names], 0, True)
 
 
 class StorageDialog(QDialog):
@@ -59,6 +95,16 @@ def add_quit_action(window, file_menu=None):
     if actions and not actions[-1].isSeparator():
         file_menu.addSeparator()
     window.file_menu = file_menu
+    if not getattr(window, "is_project_browser", False):
+        window.browser_action = file_menu.addAction("Project Browser…")
+
+        def browse_projects():
+            try:
+                launch_app("venice-ai-project-browser")
+            except (OSError, RuntimeError) as exc:
+                QMessageBox.warning(window, "Project Browser", str(exc))
+
+        window.browser_action.triggered.connect(browse_projects)
     window.storage_action = file_menu.addAction("Storage Settings…")
 
     def edit_storage():

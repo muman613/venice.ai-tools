@@ -225,9 +225,9 @@ title and subtitle text, clip audio gain, fades and reverb, track volume
 and balance, and frame dimensions. Older projects load with neutral mixer
 settings and clip effects disabled.
 
-New timelines and **Save as…** create a named project folder under
+New timelines and **Save as…** create or reuse a named project folder under
 the suite's **Projects** directory. The editor copies external media into
-`media/`. The project references source files by relative path when they are in the
+`video/`, `audio/` and `images/`. The project references source files by relative path when they are in the
 project document's folder or a subfolder, and by absolute path otherwise.
 Keep any external files referenced by older timelines available. To move a self-contained project, keep the
 project file and its source files in the same relative folder structure.

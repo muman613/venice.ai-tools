@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, QStandardPaths
 
-from modules.document_queue import create_project_root
+from modules.document_queue import project_creation
 
 
 def settings_path():
@@ -64,6 +64,16 @@ def output_directory(kind):
     return root if root.is_dir() else Path.home()
 
 
+def project_folders(parent=None):
+    """List selectable project folders without creating the configured directory."""
+    root = project_directory() if parent is None else Path(parent).expanduser()
+    if not root.is_dir():
+        return []
+    return sorted((path for path in root.iterdir()
+                   if not path.is_symlink() and path.is_dir() and path.name == path.name.strip()),
+                  key=lambda path: (path.name.casefold(), path.name))
+
+
 def project_destination(root, directory):
     """Check that a local generation destination stays in its project folder."""
     directory = Path(directory).expanduser().resolve()
@@ -72,7 +82,7 @@ def project_destination(root, directory):
     return directory
 
 
-def new_project_file(name, suffix):
-    """Reserve a fresh named project directory and return its manifest path."""
-    root = create_project_root(project_directory(create=True), name)
-    return root / (root.name + suffix)
+def new_project_file(name, suffix, *, matches=None):
+    """Prepare the shared project directory and return an unused manifest path."""
+    with project_creation(project_directory(create=True), name, suffix=suffix, matches=matches) as root:
+        return root / (root.name + suffix)

@@ -14,9 +14,10 @@ Follow the [suite installation guide](../README.md#installation), then open
 venice-ai-production
 ```
 
-Choose **File → New Production…**, and enter a name. The app creates a new folder under the suite project directory. To return to it,
+Choose **File → New Production…** and enter a name or select an existing folder. The app creates or reuses the named folder under the suite project directory. A folder can contain one production manifest alongside other apps’ projects. To return to it,
 choose **File → Open Production…** and select `project.venice-suite.json` in
 that folder. You can also pass the manifest as a command-line argument.
+The [Project Browser](venice-ai-project-browser-user-manual.md) also opens saved cuts with their production context and lyrics.
 Use **File → Quit** to close the production manager and **Help → About Venice
 AI Production Project…** for its program description and author credit.
 Use **View → Toggle Full Screen** (`F11`) to enter or leave full-screen mode.

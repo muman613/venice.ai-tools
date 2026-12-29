@@ -26,7 +26,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QHeaderView,
-    QInputDialog,
     QTreeWidget,
     QTreeWidgetItem,
     QMainWindow,
@@ -44,7 +43,7 @@ from modules.document_queue import document_folder, scan_directories
 from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules import qt_window
 from modules.suite_storage import project_directory, output_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.tts_project import TtsProject
 from modules.video_project import project_asset
@@ -493,7 +492,7 @@ class TextToSpeechWindow(QMainWindow):
 
     def new_project(self):
         """Create a project folder in the suite project directory."""
-        name, accepted = QInputDialog.getText(self, "New Project", "Project name")
+        name, accepted = choose_project_name(self, "New Project")
         if not accepted or not self.confirm_project_change():
             return False
         try:
@@ -504,12 +503,15 @@ class TextToSpeechWindow(QMainWindow):
         self.activate_project(project, path)
         return True
 
-    def open_project(self):
+    def open_project(self, *, path=None):
         """Browse from the projects folder and open the selected JSON manifest."""
-        filename, _ = QFileDialog.getOpenFileName(
-            self, "Open Text to Speech Project", str(project_directory()),
-            "Text to Speech projects (*.venice-tts-project.json);;JSON files (*.json)",
-        )
+        if path is None:
+            filename, _ = QFileDialog.getOpenFileName(
+                self, "Open Text to Speech Project", str(project_directory()),
+                "Text to Speech projects (*.venice-tts-project.json);;JSON files (*.json)",
+            )
+        else:
+            filename = str(path)
         if not filename:
             return False
         path = Path(filename)
@@ -556,7 +558,7 @@ class TextToSpeechWindow(QMainWindow):
 
     def save_project_as(self):
         """Copy the queue, source documents and completed audio to a new project."""
-        name, accepted = QInputDialog.getText(self, "Save Text to Speech Project", "Project name")
+        name, accepted = choose_project_name(self, "Save Text to Speech Project")
         if not accepted:
             return False
         try:
@@ -1180,6 +1182,7 @@ def main():
     configure_logging()
     app = QApplication(sys.argv)
     window = TextToSpeechWindow()
+    open_startup_project(app, window.open_project)
     window.show()
     return app.exec()
 

@@ -90,7 +90,7 @@ class ColorizerProject:
             for job in self.jobs:
                 job.requeue()
 
-    def save(self, filename):
+    def save(self, filename, *, new=False):
         """Atomically save the queue and options with their assigned source paths."""
         path = Path(filename).absolute()
         data = {
@@ -108,7 +108,11 @@ class ColorizerProject:
                 for job in self.jobs
             ],
         }
-        _write(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+        if new:
+            document_queue.write_new_file(path, text.encode("utf-8"))
+        else:
+            _write(path, text)
 
     @classmethod
     def load(cls, filename):

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication
 from modules.audio_post_processing import AudioProject
 from modules.production_project import ProductionProject, import_editor_media, owned_path, read_suno_takes
 from modules.production_project_gui import ProductionWindow
+from modules.project_browser import inspect_project
 from modules.suno_music_project import MusicProject
 from modules.video_editor import Clip, VideoEditorProject, render_project
 from modules.video_editor_gui import VideoEditorWindow
@@ -93,7 +94,7 @@ class ProductionProjectTests(unittest.TestCase):
             mix = production.publish_mix(take.id)
             manager = ProductionWindow(production)
             app.processEvents()
-            with patch("modules.production_project_gui.QProcess.startDetached",
+            with patch("modules.qt_menus.QProcess.startDetached",
                        return_value=(True, 0)) as start:
                 manager.audio_button.click()
                 audio_args = start.call_args.args[1]
@@ -106,6 +107,9 @@ class ProductionProjectTests(unittest.TestCase):
             self.assertEqual(Path(args[0]).name, "venice-ai-nlve.py")
             self.assertEqual(args[1:], [str(document), "--production-root", str(production.root),
                                         "--lyrics", str(lyrics)])
+            entries = inspect_project(production.root).documents
+            cut, = [entry for entry in entries if entry.command == "venice-ai-nlve"]
+            self.assertEqual(list(map(str, cut.arguments)), args[1:])
             editor = VideoEditorWindow(document, production_root=production.root, lyrics_path=lyrics)
             self.assertEqual(editor.project_file, document)
             self.assertEqual(editor.lyrics_path, lyrics)

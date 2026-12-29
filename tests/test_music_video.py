@@ -96,7 +96,11 @@ class MusicVideoTests(unittest.TestCase):
             self.assertTrue(paths.images.is_dir())
             self.assertTrue(paths.scenes.is_dir())
             self.assertTrue(paths.output.is_dir())
-            (paths.temporary / "partial.dat").write_text("partial", encoding="utf-8")
+            partial = paths.temporary / "partial.dat"
+            partial.write_text("partial", encoding="utf-8")
+            paths.clean_temporary()
+            self.assertEqual(partial.read_text(), "partial")
+            partial.unlink()
             paths.clean_temporary()
             self.assertFalse(paths.temporary.exists())
 

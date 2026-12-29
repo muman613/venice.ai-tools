@@ -44,14 +44,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from modules.document_queue import remove_empty_project
+from modules.document_queue import write_new_file
 from modules.music_video import stored_project_path
 from modules.tts import get_venice_api_key
 from modules.qt_credentials import api_key_field
 from modules.venice_credentials import has_venice_credentials, require_venice_api_key
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import new_project_file, output_directory, project_destination, project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import (
+    add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
+)
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_pricing import image_unit_price, model_pricing
 from modules.video_project import Character, load_characters, project_asset
@@ -1257,11 +1259,14 @@ class ImageGenerationWindow(QMainWindow):
         )
         return answer == QMessageBox.Discard or (answer == QMessageBox.Save and self.save_project())
 
-    def open_project(self):
+    def open_project(self, *, path=None):
         """Load the output directory and filename prefix from a project file."""
-        filename, _ = QFileDialog.getOpenFileName(
-            self, "Open image project", str(project_directory()), "Image projects (*.json)"
-        )
+        if path is None:
+            filename, _ = QFileDialog.getOpenFileName(
+                self, "Open image project", str(project_directory()), "Image projects (*.json)"
+            )
+        else:
+            filename = str(path)
         if not filename:
             return
         if not self.confirm_project_change():
@@ -1298,7 +1303,7 @@ class ImageGenerationWindow(QMainWindow):
         directory, prefix = output
         self.output_dir_edit.setText(directory)
         self.filename_prefix_edit.setText(prefix)
-        self.setWindowTitle(f"Venice AI Image Generator — {path.stem}")
+        self.setWindowTitle(f"Venice AI Image Generator — {path.stem.removesuffix('.venice-image-project')}")
 
     def save_project(self):
         """Save the active project or prompt for its filename."""
@@ -1308,21 +1313,19 @@ class ImageGenerationWindow(QMainWindow):
 
     def save_project_as(self):
         """Create a new project folder and retain the current filename prefix."""
-        name, accepted = QInputDialog.getText(self, "Image Project", "Project name")
+        name, accepted = choose_project_name(self, "Image Project")
         if not accepted:
             return False
         try:
-            path = new_project_file(name, ".json")
+            path = new_project_file(name, ".venice-image-project.json",
+                                    matches=lambda data: "output_dir" in data and "filename_prefix" in data)
             destination = path.parent / "images"
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, "Save project failed", str(exc))
             return False
-        if self.write_project(path, output=(str(destination), self.project_output()[1])):
-            return True
-        remove_empty_project(path.parent)
-        return False
+        return self.write_project(path, output=(str(destination), self.project_output()[1]), new=True)
 
-    def write_project(self, path, *, output=None):
+    def write_project(self, path, *, output=None, new=False):
         """Atomically write project settings and activate the saved file."""
         directory, prefix = self.project_output() if output is None else output
         if not directory or "/" in prefix or chr(92) in prefix:
@@ -1330,15 +1333,22 @@ class ImageGenerationWindow(QMainWindow):
             return False
         stored = stored_project_path(directory, path.parent)
         data = json.dumps({"version": 1, "output_dir": stored, "filename_prefix": prefix}, indent=2)
-        project_file = QSaveFile(str(path))
         encoded = (data + "\n").encode("utf-8")
-        if (
-            not project_file.open(QIODevice.WriteOnly)
-            or project_file.write(encoded) != len(encoded)
-            or not project_file.commit()
-        ):
-            QMessageBox.critical(self, "Save project failed", project_file.errorString())
-            return False
+        if new:
+            try:
+                write_new_file(path, encoded)
+            except OSError as exc:
+                QMessageBox.critical(self, "Save project failed", str(exc))
+                return False
+        else:
+            project_file = QSaveFile(str(path))
+            if (
+                not project_file.open(QIODevice.WriteOnly)
+                or project_file.write(encoded) != len(encoded)
+                or not project_file.commit()
+            ):
+                QMessageBox.critical(self, "Save project failed", project_file.errorString())
+                return False
         self.activate_project(path, (directory, prefix))
         self.status_label.setText(f"Saved project: {path}")
         return True
@@ -1991,6 +2001,7 @@ def main():
     """Run the Venice AI image-generation GUI."""
     app = QApplication(sys.argv)
     window = ImageGenerationWindow()
+    open_startup_project(app, window.open_project)
     if window.settings.value(WINDOW_MAXIMIZED_SETTING, True, bool):
         window.showMaximized()
     else:

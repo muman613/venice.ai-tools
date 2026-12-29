@@ -127,7 +127,7 @@ class StoryProject:
             if not any(path.exists() or path.is_symlink() for path in paths):
                 return number
 
-    def save(self, filename=None, *, render_html=None):
+    def save(self, filename=None, *, render_html=None, new=False):
         """Save the manifest and, with a renderer, publish missing response files.
 
         A completed entry receives its number and format selection once. The
@@ -161,7 +161,10 @@ class StoryProject:
                 if self.file.read_bytes() != self._snapshot:
                     raise OSError("This project changed in another window. Reopen it before saving.")
             if changed:
-                save_project(self.file, payload)
+                if new:
+                    write_new_file(self.file, json.dumps(payload, indent=2).encode("utf-8"))
+                else:
+                    save_project(self.file, payload)
                 self._snapshot = self.file.read_bytes()
             if render_html is not None:
                 self._export_responses(render_html)

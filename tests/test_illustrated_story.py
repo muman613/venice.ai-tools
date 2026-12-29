@@ -133,6 +133,24 @@ class IllustratedStoryTests(unittest.TestCase):
 class IllustratedStoryProjectTests(unittest.TestCase):
     """Exercise project movement, name collisions and recovery with local assets."""
 
+    def test_shared_folder_with_legacy_image_project(self):
+        """Keep the existing image manifest and find the story after a folder rename."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "Story"
+            root.mkdir()
+            image = root / "Story.json"
+            image.write_text(json.dumps({"version": 1, "output_dir": "images", "filename_prefix": "boat"}))
+            original = image.read_bytes()
+            story = IllustratedStoryProject.create(directory, root.name)
+            self.assertNotEqual(story.file, image)
+            story.save("A small boat")
+            self.assertEqual(image.read_bytes(), original)
+            with self.assertRaises(FileExistsError):
+                IllustratedStoryProject.create(directory, root.name)
+            moved = root.rename(root.with_name("Moved"))
+            self.assertEqual(IllustratedStoryProject.load(moved).draft.read_text(), "A small boat")
+            self.assertEqual((moved / image.name).read_bytes(), original)
+
     def test_legacy_project_keeps_original_layout(self):
         """Open and edit a version 1 project without moving any files."""
         with tempfile.TemporaryDirectory() as directory:

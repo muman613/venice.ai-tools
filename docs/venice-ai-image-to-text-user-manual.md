@@ -128,9 +128,10 @@ importing it again.
 
 ### Work with a project
 
-1. Click **New Project…** or choose it from **File**. Enter the **Project name**
-   and click **OK**. The app creates a folder under the shared **Projects** directory,
-   the project manifest, and the `images/` and `html/` directories.
+1. Click **New Project…** or choose it from **File**. Type the **Project name**
+   or select a folder and click **OK**. The app creates or reuses a folder under **Projects**.
+   It adds its own manifest and any missing resource directories. If an
+   Image to Text project already exists there, use **Open Project…**.
    For example, setting **Projects** to `Documents/Projects` and naming the project
    `Cedar Lake` creates `Documents/Projects/Cedar Lake/`.
 
@@ -168,8 +169,8 @@ token limit, and instructions in the project manifest. Successful descriptions
 also update these settings automatically. **Save HTML** (`Ctrl+Alt+S` while
 a project is open) exports the selected description as a numbered HTML file.
 
-Choose **File → Save Project As…** (`Ctrl+Shift+S`), enter a name for the copy. The app creates an independent
-project directory containing the recorded history, images, and exported stories,
+Choose **File → Save Project As…** (`Ctrl+Shift+S`), enter a name for the copy. The app creates a separate
+manifest in the named folder, copies the recorded history, images and exported stories,
 renames copied files using the new project name, and switches to the copy.
 
 ![File menu showing Save Project, Save Project As and Save HTML](../images/image-to-text-project-menu.png)

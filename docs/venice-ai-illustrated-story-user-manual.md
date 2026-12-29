@@ -13,7 +13,7 @@ Ubuntu, install `libpango-1.0-0` and `libpangoft2-1.0-0` for text layout.
 ## Create a project
 
 1. Choose **New Project…**, enter a project
-   name such as `Harbor Light`. The app creates a folder with that name under
+   name such as `Harbor Light`. The app creates or reuses that folder under
    **Projects**. Set the parent in **File → Storage Settings…**.
 2. Type in the editor or choose **Import Markdown…** to select a UTF-8
    `.md` or `.markdown` file. Import copies the original file into `markdown/`
@@ -43,6 +43,10 @@ Harbor Light/
 ```
 
 ![Harbor Light with Colorize checked, a centered title, wrapped illustration and the word missing highlighted in the preview.](../images/illustrated-story.png)
+
+If another app already uses `Harbor Light.json`, Illustrated Story saves
+`project.venice-illustrated-story-project.json` instead. **Open Project…**
+finds the story in the folder even when other JSON files are present.
 
 The JSON records the working draft, imported files and illustrations as
 paths relative to the project folder. The editor saves to

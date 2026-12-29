@@ -37,7 +37,7 @@ A lighthouse keeper spots an empty boat at dusk. Who brought it ashore? In *Harb
 
 Make a folder called `Harbor Light` with subfolders `sources`, `projects` and `exports`. Save a copy of the [cover artwork](../images/manuals/harbor-light.png) as `sources/harbor-light.png`. It was created for this manual with OpenAI image generation. The screenshots show separate sample projects, so expect different names, files and model choices.
 
-Open **File → Storage Settings…** in any desktop app. Set **Projects** to `Harbor Light/projects` and click **Save**. Saving the setting records the parent path. The app creates resource folders when you name a project. All apps now create named project folders under `projects`. Give each project a distinct name, such as *Harbor story*, *Harbor song* or *Harbor video*. Use **sources** for originals and choose **exports** when saving deliverables. Keep a working copy of any image you plan to archive or rename. When an app creates its own project folder, keep its files together.
+Open **File → Storage Settings…** in any desktop app. Set **Projects** to `Harbor Light/projects` and click **Save**. Saving the setting records the parent path. The app creates resource folders when you name a project. Select the existing folder from the project name list to share media across apps. Spaces are preserved in folder names. Each app creates its own JSON file. To continue an existing project in that app, choose **Open Project**. Use **sources** for originals and choose **exports** when saving deliverables. Keep a working copy of any image you plan to archive or rename. When an app creates its own project folder, keep its files together.
 
 ### Install and launch
 
@@ -470,6 +470,12 @@ Save the timeline and use **Render MP4…** to write the film in `exports/`. Eac
 Save and close all three windows. Copy the whole production folder, including `work/`, `media/mixes/`, `media/imports/` and the timeline files. Choose **File → Open Production…** and select `project.venice-suite.json` in the copy. Open the published mix and build a preview there. The copied production can render offline.
 
 ## 11. Recover and deliver
+
+Choose **File → Project Browser…** and select a folder. Check **References**
+for missing and external files before moving the project. Open a document
+from **Editors** to repair a reference, then save and press **F5** in the
+browser. Use **Outputs** to find recent exports. See the
+[Project Browser user manual](venice-ai-project-browser-user-manual.md).
 
 | Symptom | What to check |
 | --- | --- |

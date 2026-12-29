@@ -160,6 +160,19 @@ class SlideshowProjectTests(unittest.TestCase):
         self.assertEqual(parse_srt(loaded.settings["srt_text"])[0].text, "Hello world")
         self.assertTrue((project.paths.metadata / "slideshow-song.srt").is_file())
 
+    def test_shared_folder_rollback_preserves_preexisting_resources(self):
+        """A failed creation only removes the directories it added."""
+        folder = self.root / "Existing"
+        (folder / "video").mkdir(parents=True)
+        (folder / "images").mkdir()
+        manifest = folder / "Existing.venice-render.json"
+        manifest.write_text("{}")
+        with patch("modules.slideshow_project.write_new_file", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                SlideshowProject.create(self.root, folder.name)
+        self.assertEqual(set(folder.iterdir()), {manifest, folder / "video", folder / "images"})
+        self.assertEqual(list((folder / "video").iterdir()), [])
+
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_local_render_with_title_and_subtitles(self):
         """A local render uses the original song, fades and title-shifted lyric times."""
@@ -177,6 +190,7 @@ class SlideshowProjectTests(unittest.TestCase):
         project.save()
         images = [image_plan(project, slide, [])[0] for slide in project.slides]
         output = render_slideshow(project, images, title_plan(project)[0], self.cancel, lambda message: None)
+        self.assertEqual(output, project.paths.output / "Song-Test-slideshow.mp4")
         result = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height",
                                  "-of", "json", str(output)], check=True, capture_output=True, text=True)
         media = json.loads(result.stdout)

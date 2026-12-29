@@ -4,7 +4,7 @@ import sys
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSettings, QSignalBlocker, Qt, QThread, QTimer, Signal, Slot
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSettings, QSignalBlocker, Qt, QTimer, Slot
 from PySide6.QtGui import QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox,
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from modules.image_edit import DEFAULT_MODEL, EditImage, EditModel, EditSession, edit_image, fetch_edit_models
 from modules.qt_credentials import api_key_field
 from modules.venice_credentials import has_venice_credentials
+from modules.qt_worker import RequestWorker
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import output_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
@@ -51,24 +52,6 @@ def populate_image_models(combo, models, selected_id, default_id=""):
             if model.model_id == default_id:
                 default_index = index
         combo.setCurrentIndex(selected_index if selected_index >= 0 else max(0, default_index))
-
-
-class RequestWorker(QThread):
-    """Run a synchronous operation in a background thread."""
-
-    result_ready = Signal(object)
-    failed = Signal(str)
-
-    def __init__(self, operation, parent=None):
-        super().__init__(parent)
-        self.operation = operation
-
-    def run(self):
-        """Execute the operation and signal the result or error to the GUI."""
-        try:
-            self.result_ready.emit(self.operation())
-        except Exception as exc:
-            self.failed.emit(str(exc))
 
 
 class ImagePreview(QLabel):

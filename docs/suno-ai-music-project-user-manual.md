@@ -132,19 +132,19 @@ of source control and project files.
 ## 4. Create a project
 
 1. Select **New Project…** in the toolbar or the **File** menu.
-2. Enter a project name. For this walkthrough, use `Northern Lights`.
+2. Type a project name or select an existing folder. For this walkthrough, use `Northern Lights`.
 
 ![New Project dialog with Northern Lights entered as the project name](../images/suno-music-project/02-new-project.png)
 
-3. The application creates a subdirectory under **Projects**, a JSON project file, and the
-   audio, metadata and character folders. The project file and audio directory appear at
+3. The application creates or reuses a subdirectory under **Projects** and adds a Suno
+   JSON project file and any missing audio, metadata and character folders. The project file and audio directory appear at
    the top of the window.
 
 For this example, the directory structure is as follows.
 
 ```text
 Projects/
-└── Northern-Lights/
+└── Northern Lights/
     ├── Northern-Lights.suno-music-project.json
     ├── audio/
     ├── characters/
@@ -157,8 +157,8 @@ Projects/
     └── video/
 ```
 
-Spaces in the project name become hyphens in the directory and file names. The
-project name in the editor retains its original spelling. To continue an existing
+The folder and editor keep the original spelling. The filename prefix uses
+hyphens for spaces. To continue an existing
 project, use **Open Project…** and select its `.suno-music-project.json` file.
 To prepare private character designs in the music project, open that JSON in
 the [Character Editor](venice-ai-character-editor-user-manual.md). Its saved
@@ -328,7 +328,7 @@ Files use the project name, request number, take number and a shortened clip ID
 as their filename. The completed example contains four audio files.
 
 ```text
-Northern-Lights/
+Northern Lights/
 ├── Northern-Lights.suno-music-project.json
 ├── audio/
 │   ├── Northern-Lights-001-take-01-demo-take-01.mp3
@@ -428,7 +428,7 @@ when starting the application.
 
 ```bash
 suno-ai-music-project \
-  "$HOME/Music/Projects/Northern-Lights/Northern-Lights.suno-music-project.json"
+  "$HOME/Music/Projects/Northern Lights/Northern-Lights.suno-music-project.json"
 ```
 
 The current draft, model selection and generation history are restored. The
