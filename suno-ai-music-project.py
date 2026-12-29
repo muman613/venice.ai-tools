@@ -10,10 +10,11 @@ import shutil
 import sys
 import tempfile
 import threading
+from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QSignalBlocker, Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QItemSelectionModel, QSettings, QSignalBlocker, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
@@ -30,13 +31,15 @@ from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_acti
 from modules.suno_guitar_drums import (
     DEFAULT_DRUM_STYLE, guitar_drum_paths, import_guitar, parse_alignment, run_guitar_drums,
 )
+from modules.music_video import OperationCancelled
+from modules.suno_library import SunoClient, download_state, format_track_duration, row_of, track_duration
 from modules.suno_mcp import (
-    authorization_chrome_profile, chrome_profiles, credentials_path, describe_error,
+    authorization_chrome_profile, chrome_profiles, connect_suno, credentials_path, describe_error,
     set_authorization_chrome_profile,
 )
 from modules.suno_music_project import (
     DEFAULT_DRAFT, PROJECT_SUFFIX, MusicProject, account_models, cover_audio, cover_prompt, embed_cover,
-    generate_cover, run_generation, valid_audio_file,
+    generate_cover, import_library_track, run_generation, valid_audio_file,
 )
 from modules.tts import get_venice_api_key
 from modules.venice_credentials import keyring_enabled
@@ -175,6 +178,321 @@ class GenerationWorker(QThread):
                                        self.approve_credit, self.progress.emit))
         except Exception as exc:
             self.failed.emit(describe_error(exc))
+
+
+class LibraryWorker(GenerationWorker):
+    """Check one format across a library or download a selection using one MCP session."""
+
+    listed = Signal(list)
+    checked = Signal(str, str)
+    imported = Signal(str)
+
+    def __init__(self, project, audio_format, parent, *, tracks=None, download=False):
+        super().__init__(project, None, parent)
+        self.audio_format = audio_format
+        self.tracks = tracks
+        self.download = download
+        self.errors = []
+        self.saved = 0
+        self.skipped = 0
+
+    def run(self):
+        """Run the library operation away from the Qt event loop."""
+        try:
+            asyncio.run(self._process())
+        except OperationCancelled:
+            pass
+        except Exception as exc:
+            if not self.cancel.is_set():
+                self.errors.append(describe_error(exc))
+
+    async def _process(self):
+        async with connect_suno(cancel=self.cancel) as session:
+            client = await SunoClient.discover(session, cancel=self.cancel)
+            if self.tracks is None:
+                self.tracks = await client.songs()
+                self.listed.emit(self.tracks)
+            for number, track in enumerate(self.tracks, 1):
+                if self.cancel.is_set():
+                    break
+                action = "Downloading" if self.download else "Checking"
+                self.progress.emit(f"{action} {number} of {len(self.tracks)} · {track.get('title') or track['id']}")
+                try:
+                    if self.download:
+                        record = await import_library_track(self.project, client, track, self.audio_format,
+                                                            self.cancel, self.approve_credit)
+                        if record is None:
+                            self.skipped += 1
+                            self.checked.emit(track["id"], "requires_credit")
+                        else:
+                            self.saved += 1
+                            self.imported.emit(track["id"])
+                    else:
+                        # A quote never sends confirmation and its signed URL stays in memory.
+                        offer = await client.download_offer(track["id"], self.audio_format)
+                        self.checked.emit(track["id"], download_state(offer))
+                except OperationCancelled:
+                    break
+                except Exception as exc:
+                    if self.download:
+                        self.errors.append(f"{track.get('title') or track['id']} · {describe_error(exc)}")
+                    else:
+                        self.checked.emit(track["id"], "unavailable")
+
+
+class LibrarySortItem(QTableWidgetItem):
+    """Sort displayed timestamps and running times by their underlying numeric values."""
+
+    def __lt__(self, other):
+        return self.data(Qt.UserRole) < other.data(Qt.UserRole)
+
+
+class SunoLibraryDialog(QDialog):
+    """Browse the authenticated library and import selected tracks into the open project."""
+
+    LABELS = {"checking": "Checking…", "unchecked": "Not checked", "available": "Free",
+              "requires_credit": "Requires credit", "processing": "Preparing", "unavailable": "Unavailable"}
+    TITLE, CREATED, DURATION, DOWNLOAD, LOCAL, STYLE, VISIBILITY, ID = range(8)
+
+    def __init__(self, project, parent=None):
+        super().__init__(parent)
+        self.project = project
+        self.worker = None
+        self.closing = False
+        self.pending_download = None
+        self.last_track_id = None
+        self.tracks = {}
+        self.offers = {}
+        self.setWindowTitle("Suno Library")
+        self.resize(1100, 620)
+        layout = QVBoxLayout(self)
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Format"))
+        self.format = QComboBox()
+        self.format.addItems(["MP3", "WAV"])
+        self.format.currentIndexChanged.connect(self._check_format)
+        controls.addWidget(self.format)
+        controls.addWidget(QLabel("Download"))
+        self.filter = QComboBox()
+        self.filter.addItem("All tracks", "")
+        self.filter.addItem("Free to download", "available")
+        self.filter.addItem("Requires credit", "requires_credit")
+        self.filter.currentIndexChanged.connect(self._filter_rows)
+        controls.addWidget(self.filter)
+        controls.addStretch()
+        self.refresh_button = QPushButton("Refresh Library")
+        self.refresh_button.clicked.connect(self.refresh)
+        controls.addWidget(self.refresh_button)
+        layout.addLayout(controls)
+        self.table = QTableWidget(0, self.ID + 1)
+        self.table.setHorizontalHeaderLabels(["Title", "Created", "Duration", "Download", "In project",
+                                              "Style", "Visibility", "Track ID"])
+        self.table.verticalHeader().hide()
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setSelectionMode(QTableWidget.ExtendedSelection)
+        self.table.setWordWrap(False)
+        self.table.setAlternatingRowColors(True)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.Interactive)
+        header.setSectionResizeMode(self.TITLE, QHeaderView.Stretch)
+        header.setSectionResizeMode(self.STYLE, QHeaderView.Stretch)
+        for column, width in ((self.CREATED, 146), (self.DURATION, 80), (self.DOWNLOAD, 120),
+                              (self.LOCAL, 95), (self.VISIBILITY, 85), (self.ID, 115)):
+            self.table.setColumnWidth(column, width)
+        header.setSortIndicator(self.CREATED, Qt.DescendingOrder)
+        self.table.setSortingEnabled(True)
+        self.table.itemSelectionChanged.connect(self._update_controls)
+        layout.addWidget(self.table)
+        self.progress = QLabel()
+        self.progress.setTextFormat(Qt.PlainText)
+        self.progress.setWordWrap(True)
+        layout.addWidget(self.progress)
+        buttons = QHBoxLayout()
+        self.count = QLabel()
+        buttons.addWidget(self.count)
+        buttons.addStretch()
+        self.download_button = QPushButton("Download Selected")
+        self.download_button.clicked.connect(self.download_selected)
+        self.stop_button = QPushButton("Stop")
+        self.stop_button.clicked.connect(self._stop)
+        self.close_button = QPushButton("Close")
+        self.close_button.clicked.connect(self.reject)
+        for button in (self.download_button, self.stop_button, self.close_button):
+            buttons.addWidget(button)
+        layout.addLayout(buttons)
+        fit_window_to_available_screen(self, center=True)
+        self.refresh()
+
+    def refresh(self):
+        """Reload the library and check current eligibility without spending credits."""
+        self._start()
+
+    def _check_format(self):
+        self._start(tracks=list(self.tracks.values()))
+
+    def _start(self, *, tracks=None, download=False):
+        if self.worker:
+            return
+        if not download:
+            self.progress.setText("Loading Suno library…" if tracks is None else "Checking download eligibility…")
+            self._populate(tracks or [])
+        self.worker = LibraryWorker(self.project, self.format.currentText().lower(), self,
+                                    tracks=tracks, download=download)
+        self.worker.listed.connect(self._populate)
+        self.worker.checked.connect(self._checked)
+        self.worker.imported.connect(self._imported)
+        self.worker.progress.connect(self.progress.setText)
+        self.worker.credit_requested.connect(self._ask_credit)
+        self.worker.finished.connect(self._finished)
+        self._update_controls()
+        self.worker.start()
+
+    def _populate(self, tracks):
+        self.tracks = {track["id"]: track for track in tracks}
+        self.offers.clear()
+        self.table.setSortingEnabled(False)
+        self.table.setRowCount(0)
+        self.table.setRowCount(len(tracks))
+        for row, track in enumerate(tracks):
+            info = row_of(track)
+            created = str(info["created_at"] or "")
+            try:
+                date = datetime.fromisoformat(created.replace("Z", "+00:00"))
+                if date.tzinfo is None:
+                    date = date.replace(tzinfo=timezone.utc)
+                date_key = date.timestamp()
+                created = date.astimezone().strftime("%Y-%m-%d %H:%M")
+            except (ValueError, OverflowError, OSError):
+                date_key = -float("inf")
+            duration = track_duration(track)
+            values = (info["title"] or "Untitled song", created or "—", format_track_duration(track),
+                      self.LABELS["checking"], self._local_formats(track["id"]), info["style"] or "",
+                      info["visibility"] or "", track["id"])
+            for column, value in enumerate(values):
+                if column in (self.CREATED, self.DURATION):
+                    item = LibrarySortItem(str(value))
+                    item.setData(Qt.UserRole, date_key if column == self.CREATED else
+                                 (duration if duration is not None else -1))
+                    item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                else:
+                    item = QTableWidgetItem(str(value))
+                item.setToolTip(str(value))
+                self.table.setItem(row, column, item)
+            self.offers[track["id"]] = self.table.item(row, self.DOWNLOAD)
+        self.table.setSortingEnabled(True)
+        self._filter_rows()
+
+    def _local_formats(self, track_id):
+        existing = self.project.find_take(track_id)
+        if existing is None:
+            return ""
+        outputs = existing[2]["outputs"]
+        return ", ".join(fmt.upper() for fmt, output in outputs.items() if output.get("path")
+                         and valid_audio_file(self.project.resolve_output(output["path"]), fmt))
+
+    def _checked(self, track_id, state):
+        item = self.offers[track_id]
+        item.setData(Qt.UserRole, state)
+        item.setText(self.LABELS[state])
+        item.setToolTip(item.text())
+        self._filter_row(item)
+
+    def _filter_row(self, item):
+        state = self.filter.currentData()
+        hidden = bool(state and state != item.data(Qt.UserRole))
+        row = item.row()
+        if hidden and item.isSelected():
+            self.table.selectionModel().select(self.table.model().index(row, 0),
+                                               QItemSelectionModel.Deselect | QItemSelectionModel.Rows)
+        self.table.setRowHidden(row, hidden)
+
+    def _filter_rows(self):
+        for item in self.offers.values():
+            self._filter_row(item)
+        self._update_controls()
+
+    def _selected(self):
+        return [self.tracks[index.data()] for index in self.table.selectionModel().selectedRows(self.ID)
+                if not self.table.isRowHidden(index.row())]
+
+    def _update_controls(self):
+        busy = self.worker is not None
+        selected = len(self._selected())
+        self.count.setText(f"{selected} selected · {len(self.tracks)} tracks")
+        self.refresh_button.setEnabled(not busy)
+        self.format.setEnabled(not busy)
+        self.stop_button.setEnabled(busy and not self.worker.cancel.is_set())
+        self.table.setEnabled(not busy or (not self.worker.download and not self.worker.cancel.is_set()))
+        self.download_button.setEnabled(self.table.isEnabled() and selected > 0)
+        self.filter.setEnabled(self.table.isEnabled())
+
+    def download_selected(self):
+        """Download the visible selection, requesting consent for each credit-required track."""
+        tracks = self._selected()
+        if not tracks:
+            return
+        if self.worker and not self.worker.download:
+            # A large library may still be checking unrelated tracks. Finish the
+            # current request before opening the download session.
+            self.pending_download = tracks
+            self._stop()
+        else:
+            self._start(tracks=tracks, download=True)
+
+    def _ask_credit(self, title, audio_format):
+        if self.worker and not self.worker.cancel.is_set():
+            answer = QMessageBox.question(self, "Suno download credit",
+                f"Download “{title}” as {audio_format.upper()} using one Suno download credit?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            self.worker.credit_answer(answer == QMessageBox.Yes)
+
+    def _imported(self, track_id):
+        self.last_track_id = track_id
+        self.table.item(self.offers[track_id].row(), self.LOCAL).setText(self._local_formats(track_id))
+
+    def _stop(self):
+        if self.worker:
+            self.worker.request_pause()
+            self.progress.setText("Stopping after the current Suno request…")
+            self._update_controls()
+
+    def _finished(self):
+        worker = self.worker
+        self.worker = None
+        if worker.download:
+            summary = f"{worker.saved} saved · {worker.skipped} skipped · {len(worker.errors)} failed"
+        else:
+            for item in self.offers.values():
+                if not item.data(Qt.UserRole):
+                    item.setText(self.LABELS["unchecked"])
+                    item.setToolTip(item.text())
+            free = sum(item.data(Qt.UserRole) == "available" for item in self.offers.values())
+            paid = sum(item.data(Qt.UserRole) == "requires_credit" for item in self.offers.values())
+            summary = f"{self.format.currentText()} · {free} free · {paid} require credit"
+            if other := len(self.tracks) - free - paid:
+                summary += f" · {other} pending or unavailable"
+        if worker.cancel.is_set():
+            summary += " · Stopped"
+        self.progress.setText(summary)
+        self._update_controls()
+        if worker.errors:
+            QMessageBox.warning(self, "Suno Library", "\n".join(worker.errors))
+        worker.deleteLater()
+        if self.closing:
+            super().reject()
+        elif self.pending_download:
+            tracks = self.pending_download
+            self.pending_download = None
+            self._start(tracks=tracks, download=True)
+
+    def reject(self):
+        """Allow the worker to finish saving completed tracks before closing the dialog."""
+        if self.worker:
+            self.closing = True
+            self._stop()
+            return
+        super().reject()
 
 
 class GuitarDrumsDialog(QDialog):
@@ -428,6 +746,7 @@ class MusicProjectWindow(QMainWindow):
         self.open_action = self._action("Open Project…", self.choose_project, QKeySequence.Open)
         self.save_action = self._action("Save Project", self.save_project, QKeySequence.Save)
         self.file_menu.addSeparator()
+        self.library_action = self._action("Suno Library…", self.open_library)
         self.drums_action = self._action("Guitar to Drums…", self.open_guitar_drums)
         self.folder_action = self._action("Open Project Folder", self.open_folder)
         add_quit_action(self, self.file_menu)
@@ -704,6 +1023,7 @@ class MusicProjectWindow(QMainWindow):
         self.save_action.setEnabled(active and not busy)
         self.save_button.setEnabled(active and not busy)
         self.folder_action.setEnabled(active)
+        self.library_action.setEnabled(active and not busy)
         self.drums_action.setEnabled(active and not busy)
         self.folder_button.setEnabled(active)
         self.editor.setEnabled(active and not busy)
@@ -777,6 +1097,11 @@ class MusicProjectWindow(QMainWindow):
         if record.get("last_error"):
             lines.append(record["last_error"])
         if clip:
+            if clip.get("lyrics_path"):
+                lines.append(f"Library lyrics: {clip['lyrics_path']}")
+                lines.append(clip["library_lyrics"])
+            if clip.get("duration") is not None:
+                lines.append(f"Running time: {format_track_duration(clip)}")
             if clip.get("error"):
                 lines.append(str(clip["error"]))
             if clip.get("moderation_warning"):
@@ -886,6 +1211,18 @@ class MusicProjectWindow(QMainWindow):
             self._show_project(MusicProject.load(path))
         except Exception as exc:
             QMessageBox.warning(self, "Cannot open project", str(exc))
+
+    def open_library(self):
+        """Import library tracks and select the last saved take in the project history."""
+        if self.project is None or self.worker or not self.save_project():
+            return
+        dialog = SunoLibraryDialog(self.project, self)
+        dialog.exec()
+        if dialog.last_track_id is not None:
+            record, _, clip = self.project.find_take(dialog.last_track_id)
+            self._refresh_history(record["number"], clip)
+            self.tabs.setCurrentWidget(self.takes)
+        dialog.deleteLater()
 
     def open_guitar_drums(self):
         """Open the project's independent guitar-to-drums workflow."""
