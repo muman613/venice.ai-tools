@@ -37,7 +37,7 @@ A lighthouse keeper spots an empty boat at dusk. Who brought it ashore? In *Harb
 
 Make a folder called `Harbor Light` with subfolders `sources`, `projects` and `exports`. Save a copy of the [cover artwork](../images/manuals/harbor-light.png) as `sources/harbor-light.png`. It was created for this manual with OpenAI image generation. The screenshots show separate sample projects, so expect different names, files and model choices.
 
-Open **File → Storage Settings…** in any desktop app. Set **Projects** to `Harbor Light/projects` and choose the standalone output directories under `exports`. Click **Save**. All apps now create named project folders under `projects`. Give each project a distinct name, such as *Harbor story*, *Harbor song* or *Harbor video*. Use **sources** for originals and **exports** for deliverables. Keep a working copy of any image you plan to archive or rename. When an app creates its own project folder, keep its files together.
+Open **File → Storage Settings…** in any desktop app. Set **Projects** to `Harbor Light/projects` and click **Save**. Standalone defaults follow the root under `projects/Standalone/`. All apps now create named project folders under `projects`. Give each project a distinct name, such as *Harbor story*, *Harbor song* or *Harbor video*. Use **sources** for originals and choose **exports** when saving deliverables. Keep a working copy of any image you plan to archive or rename. When an app creates its own project folder, keep its files together.
 
 ### Install and launch
 
@@ -98,7 +98,7 @@ Enter `40%` for **Width** and leave
 ![harbor-light](../images/harbor-light.png){width="40%" align="right" wrap="true"}
 ```
 
-Choose **Save Markdown** to save `input/Harbor Illustrated.md`. To resume
+Choose **Save Markdown** to save `text/Harbor Illustrated.md`. To resume
 later, choose **Open Project…** and select `projects/Harbor Illustrated`.
 Select **Letter** or **A4** under **Page size**. Check the
 text beside the picture and use **Next** to inspect subsequent pages.

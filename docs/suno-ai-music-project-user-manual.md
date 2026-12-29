@@ -149,7 +149,11 @@ Projects/
     ├── audio/
     ├── characters/
     │   └── images/
-    └── metadata/
+    ├── images/
+    ├── metadata/
+    ├── output/
+    ├── text/
+    └── videos/
 ```
 
 Spaces in the project name become hyphens in the directory and file names. The

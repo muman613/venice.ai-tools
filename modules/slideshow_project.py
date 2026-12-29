@@ -15,6 +15,7 @@ from pathlib import Path
 
 import requests
 
+from modules.document_queue import create_project_root
 from modules.image_edit import EditImage, EditModel, edit_image, fetch_edit_models
 from modules.music_video import (
     OperationCancelled, ProjectPaths, SubtitleCue, align_lyrics_to_words, burn_subtitles,
@@ -117,8 +118,7 @@ class SlideshowProject:
     @classmethod
     def create(cls, parent, name):
         """Create a project document without replacing an existing project."""
-        root = Path(parent).expanduser().resolve(strict=True) / project_slug(name)
-        root.mkdir()
+        root = create_project_root(Path(parent).expanduser(), project_slug(name))
         file = root / f"{root.name}{PROJECT_SUFFIX}"
         project = cls(file, {**DEFAULTS, "project_name": name.strip()}, [Slide()])
         project.paths.create()

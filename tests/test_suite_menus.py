@@ -75,9 +75,7 @@ def isolated_window(command, module, window_class, root, handlers=None):
         stack.enter_context(patch.dict(os.environ, {"VENICE_API_KEY": ""}))
         stack.enter_context(patch("modules.suite_storage.settings_path", return_value=root / "suite.ini"))
         if not suite_storage.settings_path().exists():
-            locations = {key: root / "exports" / key for key in suite_storage.DIRECTORIES}
-            locations["projects"] = root
-            suite_storage.save_directories(locations)
+            suite_storage.save_directories({"projects": root})
         stack.enter_context(patch("requests.sessions.Session.request", side_effect=AssertionError("Unexpected network request")))
         if hasattr(module, "get_venice_api_key"):
             stack.enter_context(patch.object(module, "get_venice_api_key", return_value=""))
@@ -125,23 +123,36 @@ class SuiteMenuTests(unittest.TestCase):
         cls.specs = list(desktop_window_specs())
 
     def test_storage_settings_persist_and_are_shared_across_apps(self):
-        """Save a different parent and output defaults, then use them from another window."""
+        """Rebase all output defaults when the shared Projects directory changes."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             image = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-image")
             speech = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-tts")
             with isolated_window(*image, root) as (window, _):
+                old_settings = QSettings(str(root / "suite.ini"), QSettings.IniFormat)
+                old_settings.setValue("directories/images", str(root / "Old images"))
+                old_settings.sync()
+                self.assertEqual(suite_storage.output_directory("images"), root / "Standalone/images")
                 settings = StorageDialog(window)
                 settings.saved.connect(window.refresh_storage_defaults)
-                locations = {key: root / "New workspace" / key for key in suite_storage.DIRECTORIES}
+                projects = root / "New workspace"
+                standalone = projects / "Standalone"
+                locations = {
+                    "projects": projects, "video": standalone / "videos", "audio": standalone / "audio",
+                    "images": standalone / "images", "markdown": standalone / "text", "html": standalone / "output",
+                }
+                settings.fields["projects"].setText(str(projects))
                 for key, path in locations.items():
-                    settings.fields[key].setText(str(path))
+                    self.assertEqual(settings.fields[key].text(), str(path))
+                    self.assertEqual(settings.fields[key].isReadOnly(), key != "projects")
+                self.assertFalse(projects.exists())
                 settings.accept()
                 self.assertEqual(window.output_dir_edit.text(), str(locations["images"]))
                 self.assertEqual(suite_storage.directories(), locations)
                 self.assertTrue(all(path.is_dir() for path in locations.values()))
+                self.assertFalse(old_settings.contains("directories/images"))
                 with self.assertRaises(ValueError):
-                    suite_storage.save_directories({**locations, "html": "relative"})
+                    suite_storage.save_directories({"projects": "relative"})
                 self.assertEqual(suite_storage.directories(), locations)
                 with isolated_window(*speech, root) as (narrator, _):
                     self.assertEqual(narrator.project.output_dir, locations["audio"])
@@ -149,6 +160,8 @@ class SuiteMenuTests(unittest.TestCase):
                         self.assertTrue(narrator.new_project())
                     self.assertEqual(narrator.project_path.parent, locations["projects"] / "Chapter")
                     self.assertEqual(narrator.project.output_dir, narrator.project_path.parent / "audio")
+                    for folder in ("images", "videos", "audio", "text", "output"):
+                        self.assertTrue((narrator.project_path.parent / folder).is_dir())
                     with self.assertRaises(FileExistsError):
                         suite_storage.new_project_file("Chapter", ".json")
                     with self.assertRaises(ValueError):

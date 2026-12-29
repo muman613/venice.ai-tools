@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 import httpx2
 
+from modules.document_queue import create_project_root
 from modules.music_video import OperationCancelled, ProjectPaths, stored_project_path
 from modules.suno_mcp import connect_suno, describe_error
 from modules.video_project import project_slug, save_project
@@ -135,12 +136,10 @@ class MusicProject:
         if not parent.is_dir():
             raise NotADirectoryError(parent)
         slug = project_slug(name)
-        root = parent / slug
-        root.mkdir()
+        root = create_project_root(parent, slug)
         file = root / f"{slug}{PROJECT_SUFFIX}"
         project = cls(file, {"version": 2, "project_type": "suno-music", "project_name": name.strip(),
                              "output_directory": ".", "draft": deepcopy(DEFAULT_DRAFT), "generations": []})
-        project.paths.audio.mkdir(parents=True, exist_ok=True)
         project.paths.metadata.mkdir(parents=True, exist_ok=True)
         project.paths.character_images.mkdir(parents=True, exist_ok=True)
         with file.open("x", encoding="utf-8") as output:

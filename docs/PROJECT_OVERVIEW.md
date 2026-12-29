@@ -26,8 +26,8 @@ View menu toggles full-screen mode with `F11`. The
 File menu also provides Light and Dark themes, with the selected appearance
 remembered for each application. The project editors use the File menu to
 create and open their native projects. **File → Storage Settings…** configures
-one shared project directory and standalone defaults for video, audio, images,
-Markdown and HTML. New projects have their own subfolders, with assets stored
+one shared project directory. Standalone defaults follow it under `Standalone/`.
+New projects include `images/`, `videos/`, `audio/`, `text/` and `output/`, with assets stored
 beside their manifests. See the [storage guide](../README.md#project-storage).
 
 The tools can share one Venice API credential through a dedicated,
@@ -211,10 +211,12 @@ for creators who want to work in both written and spoken formats.
 
 **Illustrated Story** opens a Markdown draft beside its page preview.
 A project stores a JSON manifest, original Markdown inputs and the editable
-`input/<projectname>.md` file. **Import Markdown…** copies sources into
-`input/` and their illustrations into `images/`. **Add Image** inserts
+`text/<projectname>.md` file. **Import Markdown…** copies sources into
+`text/` and their illustrations into `images/`. **Add Image** inserts
 an illustration at the cursor with the selected size, alignment and wrapping.
 **Open Project…** restores the draft from the project folder.
+Use `# Title {align="center"}` to center a heading. Each heading can align
+left, center or right.
 WeasyPrint lays out Letter or A4 pages offline. Review the pages, refresh
 after editing the source and export the preview as a PDF. See the
 [Illustrated Story manual](venice-ai-illustrated-story-user-manual.md).
@@ -289,7 +291,7 @@ caption, alt text, or transcription. Choose from available Venice vision
 models, edit the instructions, and compare estimated costs before sending the
 image. The tool starts with Venice Uncensored 1.2 and supports both desktop
 and command-line use. The desktop app remembers the image source folder,
-uses the suite HTML directory for standalone exports, preselects the current image in the file picker,
+uses `Standalone/output/` for standalone exports, preselects the current image in the file picker,
 and lets you save and reuse named custom prompts. An optional project copies
 successfully described images under numbered project filenames starting at
 revision `r01` and records every generated description. New projects create a

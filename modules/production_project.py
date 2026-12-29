@@ -13,6 +13,7 @@ from uuid import uuid4
 from PySide6.QtCore import QLockFile
 
 from modules.audio_post_processing import AudioProject, create_project, render_mix
+from modules.document_queue import create_project_root
 from modules.suno_music_project import MusicProject, subtitle_lyrics, valid_audio_file
 from modules.video_editor import Clip, VideoEditorProject, probe_asset
 from modules.video_project import project_slug, save_project
@@ -142,8 +143,7 @@ class ProductionProject:
     @classmethod
     def create(cls, parent, name):
         """Create a production in a new directory under an existing parent."""
-        root = Path(parent).expanduser().resolve(strict=True) / project_slug(name)
-        root.mkdir()
+        root = create_project_root(Path(parent).expanduser(), project_slug(name))
         project = cls(root / PROJECT_FILE, name.strip())
         try:
             for directory in ("work", "media/mixes", "exports"):

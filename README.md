@@ -89,13 +89,13 @@ explains how to create, store and select global and project-local characters.
 
 Open **File → Storage Settings…** in any desktop app. Set **Projects** to the
 suite's shared project directory. The default is `~/Venice AI/Projects`.
-Choose separate defaults for standalone video, audio, images, Markdown and
-HTML. Each starts in a matching folder under `~/Venice AI/`. **Save** creates
+The dialog previews the standalone destinations under `Projects/Standalone/`.
+Changing **Projects** updates all five paths. **Save** creates
 missing directories and writes one `venice-ai-tools/settings.ini` in the
 platform configuration directory. On Linux this is normally
 `~/.config/venice-ai-tools/settings.ini` or `$XDG_CONFIG_HOME/venice-ai-tools/settings.ini`.
 
-![Storage Settings with the shared project directory and five standalone output folders](images/storage-settings.png)
+![Storage Settings with the shared Projects directory and five derived standalone paths](images/storage-settings.png)
 
 **Open Project** starts in **Projects**. Choose the project's folder or its
 JSON file, depending on the app. When you create a project or save a copy,
@@ -105,18 +105,24 @@ resource from outside the project creates a separate copy inside it.
 
 ```text
 ~/Venice AI/Projects/
-├── Harbor voices/
-│   ├── project.venice-tts-project.json
-│   ├── documents/
-│   └── audio/
-└── Harbor Light/
-    ├── Harbor Light.venice-render.json
+├── Standalone/
+│   ├── images/
+│   ├── videos/
+│   ├── audio/
+│   ├── text/
+│   └── output/
+└── illustrated-story/
+    ├── illustrated-story.json
     ├── images/
-    └── Harbor Light-1.mp4
+    ├── videos/
+    ├── audio/
+    ├── text/
+    │   └── illustrated-story.md
+    └── output/
 ```
 
-**Storage Settings** shows full paths because each app needs to find these
-folders independently. Within a project, the JSON uses paths relative to its
+New projects start with the five resource folders shown above. Apps can
+also create their own working folders. Within a project, the JSON uses paths relative to its
 folder, such as `documents/keeper.md`. The app can show the full location on
 screen. A queue can also remember the original source and scan folders by
 their full paths so it can identify files on the next scan.
@@ -371,15 +377,18 @@ Story audio uses the same chunked Venice text-to-speech implementation as the st
 ## Illustrated Story
 
 Run `venice-ai-illustrated-story` or `python venice-ai-illustrated-story.py`
-from a source checkout. Choose **New Project…** and name the project. **Import Markdown…** copies source files into `input/` and
+from a source checkout. Choose **New Project…** and name the project. **Import Markdown…** copies source files into `text/` and
 linked images into `images/`. **Add Image** copies an illustration into the
 project and inserts its reference at the cursor. **Save Markdown** writes
-`input/<projectname>.md`. Use **Open Project…** to reopen the folder or
+`text/<projectname>.md`. Use **Open Project…** to reopen the folder or
 **Open Markdown…** to work with a standalone file. Use **Refresh Preview**
 after typing or replacing an image, then review the **Letter** or **A4** pages
-before choosing **Export PDF…**. Layout runs locally with WeasyPrint.
+before choosing **Export PDF…**. The suggested PDF destination is `output/`.
+Layout runs locally with WeasyPrint.
 
 ```markdown
+# The river {align="center"}
+
 ![A fox by the river](images/fox.png){width="40%" align="right" wrap="true"}
 
 The fox stopped at the water’s edge. Across the river, a lantern
@@ -387,7 +396,7 @@ flickered between the trees.
 ```
 
 See the [Illustrated Story user manual](docs/venice-ai-illustrated-story-user-manual.md)
-for project folders, image sizing, wrapping, page breaks and a sample story.
+for project folders, heading alignment, image sizing, wrapping, page breaks and a sample story.
 
 ## Image Generator
 

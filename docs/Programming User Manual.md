@@ -122,25 +122,28 @@ returns the About action in a Help menu, displays the application's name and
 purpose, and credits Michael Uman. Project actions use their native create,
 open and save handlers, including their existing validation and unsaved-work
 checks. The File menu includes **Storage Settings…**. The action opens
-`modules.qt_menus.StorageDialog(parent)`, which saves the shared locations
+`modules.qt_menus.StorageDialog(parent)`, which saves the shared Projects root
 and emits `saved` on success. A window with `refresh_storage_defaults()`
 can update its standalone form at that point.
 
 #### Shared project and output directories
 
 [modules.suite_storage](../modules/suite_storage.py) uses a single
-`QSettings.IniFormat` file under Qt's `GenericConfigLocation`. The keys
-under `[directories]` are `projects`, `video`, `audio`, `images`,
-`markdown` and `html`. Defaults live in matching folders under
-`~/Venice AI/`. The desktop apps resolve the parent at project creation
-and keep each project's own layout. Low-level project APIs still accept
+`QSettings.IniFormat` file under Qt's `GenericConfigLocation`. The
+`[directories]` group stores `projects`, which defaults to `~/Venice AI/Projects`.
+The keys `video`, `audio`, `images`, `markdown` and `html` map to folders
+`videos`, `audio`, `images`, `text` and `output` under `Projects/Standalone/`.
+Earlier independent output settings are ignored. New projects include the
+same five resource folders alongside any app-specific folders. Low-level project APIs still accept
 explicit parents for embedding, tests and nested production projects.
 
 | API | Behavior |
 | --- | --- |
 | `settings_path()` | Return the shared `venice-ai-tools/settings.ini` path. |
-| `directories()` | Return a fresh mapping of directory keys to `Path` objects, filling missing keys with defaults. |
-| `save_directories(values)` | Validate all six absolute paths, create missing directories and sync the INI file. Raises `ValueError` or `OSError` on failure. |
+| `directories(projects=None)` | Return a mapping of directory keys to `Path` objects for the saved root or a proposed absolute root. |
+| `save_directories(values)` | Validate `values["projects"]`, create the root and its standalone directories, then sync the INI file. Raises `ValueError` or `OSError` on failure. |
+| `document_queue.create_project_root(parent, name)` | Create a new named folder and the five directories in `document_queue.RESOURCE_FOLDERS`. |
+| `document_queue.remove_empty_project(root)` | Remove empty standard folders and an empty root after a failed creation. |
 | `project_directory(*, create=False)` | Return the resolved parent. With `create=True`, initialize the settings file on first use and ensure the parent exists. |
 | `output_directory(kind)` | Return the standalone directory for an asset type. |
 | `new_project_file(name, suffix)` | Reserve a new named directory and return the manifest path. The caller writes the file. |
@@ -2953,16 +2956,21 @@ project. Invalid records or format selections raise `ValueError`.
 ## 26. Illustrated Story
 
 [IllustratedStoryProject](../modules/illustrated_story_project.py) manages
-a named folder with `project.venice-illustrated-story-project.json`. The
-version 1 manifest stores `name`, `draft`, `inputs` and `images`. File
+a named folder with `<name>.json`. The
+version 2 manifest stores `name`, `draft`, `inputs` and `images`. File
 references are relative to the project root.
 
 - `IllustratedStoryProject.create(parent, name)` creates a new project
-  with `input/`, `images/` and an empty `input/<name>.md`.
-  `IllustratedStoryProject.load(directory)` reopens a project directory.
+  with the five standard folders and an empty `text/<name>.md`.
+  `IllustratedStoryProject.load(directory)` also opens version 1 projects
+  with `project.venice-illustrated-story-project.json` and `input/`.
+  The constructor accepts `version=2` by default. Version 1 projects retain
+  their layout on save.
 - `project.root`, `project.file` and `project.draft` give the folder,
   manifest and editable Markdown paths.
-- `project.import_markdown(source, text)` copies the source into `input/`
+- `project.output_dir` gives the suggested PDF folder, `output/` for new
+  projects and the draft folder for version 1.
+- `project.import_markdown(source, text)` copies the source into `text/`
   and linked images into `images/`. It appends the imported text to the
   supplied editor text, saves the result and returns that string.
 - `project.add_image(source, **layout)` copies a local file into `images/`,
@@ -2999,6 +3007,11 @@ single undoable edit.
 accepts strings or paths and resolves local images relative to the source
 file. Pass a draft string as `markdown_text` to preview unsaved edits.
 With the default `None`, the function reads UTF-8 Markdown from the source.
+For heading levels 1 through 6, the renderer honors the Markdown Extra
+attribute `align` with values `left`, `center` or `right`. For example,
+`## The letter {align="right"}` aligns the heading to the right.
+Missing and unrecognized values retain the default left alignment.
+The renderer strips other heading attributes, including user-supplied styles.
 `PAGE_SIZES` maps `Letter` and `A4` to page dimensions in points. The function
 returns `None` and replaces the output only after successful rendering.
 Invalid layout attributes, unsupported page sizes and unreadable images raise

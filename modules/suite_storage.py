@@ -15,6 +15,14 @@ DIRECTORIES = {
     "html": "HTML",
 }
 
+_OUTPUT_FOLDERS = {
+    "video": "videos",
+    "audio": "audio",
+    "images": "images",
+    "markdown": "text",
+    "html": "output",
+}
+
 
 def settings_path():
     """Locate the same INI file regardless of the calling application's name."""
@@ -26,35 +34,38 @@ def _settings():
     return QSettings(str(settings_path()), QSettings.IniFormat)
 
 
-def directories():
-    """Read the current suite directories, supplying defaults for missing keys."""
-    settings = _settings()
-    base = Path.home() / "Venice AI"
-    paths = {}
-    for key, label in DIRECTORIES.items():
-        fallback = base / label
-        path = Path(settings.value(f"directories/{key}", str(fallback), str)).expanduser()
-        paths[key] = path if path.is_absolute() else fallback
+def directories(projects=None):
+    """Derive the suite paths from the saved Projects root or a proposed root."""
+    if projects is None:
+        fallback = Path.home() / "Venice AI" / "Projects"
+        projects = _settings().value("directories/projects", str(fallback), str)
+        if not Path(projects).expanduser().is_absolute():
+            projects = fallback
+    root = Path(projects).expanduser()
+    if not root.is_absolute():
+        raise ValueError("Choose an absolute directory for Projects.")
+    root = root.resolve()
+    paths = {"projects": root}
+    for kind, folder in _OUTPUT_FOLDERS.items():
+        paths[kind] = root / "Standalone" / folder
     return paths
 
 
 def save_directories(values):
-    """Validate and persist the complete set of locations in one atomic INI update."""
-    paths = {}
-    for key, label in DIRECTORIES.items():
-        value = str(values[key]).strip()
-        path = Path(value).expanduser()
-        if not value or not path.is_absolute():
-            raise ValueError(f"Choose an absolute directory for {label}.")
-        path = path.resolve()
+    """Create the derived locations and persist only the Projects root."""
+    paths = directories(str(values["projects"]).strip())
+    for path in paths.values():
         if path.exists() and not path.is_dir():
             raise NotADirectoryError(path)
-        paths[key] = path
+        if not path.resolve().is_relative_to(paths["projects"]):
+            raise ValueError(f"Choose a directory inside Projects: {path}")
     for path in paths.values():
         path.mkdir(parents=True, exist_ok=True)
     settings = _settings()
-    for key, path in paths.items():
-        settings.setValue(f"directories/{key}", str(path))
+    # Older settings stored independent output paths. Preserve unrelated preferences.
+    for key in _OUTPUT_FOLDERS:
+        settings.remove(f"directories/{key}")
+    settings.setValue("directories/projects", str(paths["projects"]))
     settings.sync()
     if settings.status() != QSettings.NoError:
         raise OSError(f"Could not save {settings_path()}")

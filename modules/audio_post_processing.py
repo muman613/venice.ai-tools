@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
+from modules.document_queue import RESOURCE_FOLDERS
 from modules.music_video import OperationCancelled, run_cancellable, stored_project_path
 from modules.audio_timeline import (
     PRIMARY_RECORDING, SAMPLE_RATE, AudioTimeline, TimelineEdit, materialize_audio, source_frame_count,
@@ -336,8 +337,9 @@ def create_project(source, parent, cancel_event=None, *, additional_sources=()):
     parent = Path(parent).expanduser().resolve()
     root = Path(tempfile.mkdtemp(prefix=f"{source.stem}-audio-", dir=parent))
     try:
+        for folder in RESOURCE_FOLDERS:
+            (root / folder).mkdir()
         audio_dir = root / "audio"
-        audio_dir.mkdir()
         copied = audio_dir / "original.wav"
         original = _copy_input(source, copied, cancel_event)
         record = AudioRecording(PRIMARY_RECORDING, source.stem, copied, original_path=original)

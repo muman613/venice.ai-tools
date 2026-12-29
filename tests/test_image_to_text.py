@@ -170,9 +170,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
 
     def _window(self):
         from modules import suite_storage
-        locations = {key: self.destination.parent / key for key in suite_storage.DIRECTORIES}
-        locations.update(projects=self.destination, html=self.destination)
-        suite_storage.save_directories(locations)
+        suite_storage.save_directories({"projects": self.destination})
         window = image_to_text_gui.ImageToTextWindow()
         self.addCleanup(window.close)
         return window
@@ -435,13 +433,13 @@ class ImageToTextDesktopTests(unittest.TestCase):
         output = self.destination / "custom-name.html"
         with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")) as dialog:
             window.save_action.trigger()
-            self.assertEqual(dialog.call_args.args[2], str(self.destination / "first.html"))
+            self.assertEqual(dialog.call_args.args[2], str(self.destination / "Standalone/output/first.html"))
         self.assertIn("First description.", output.read_text())
 
         window.open_image(self.second)
         window.response.setPlainText("Second description.")
         window._update_controls()
-        suggested = self.destination / "second.html"
+        suggested = self.destination / "Standalone/output/second.html"
         failed = self.first.parent / "missing-folder" / "failed.html"
         for selection in ("", str(self.first.with_suffix(".csv")), str(failed)):
             with patch.object(QFileDialog, "getSaveFileName", return_value=(selection, "")) as dialog:
@@ -662,7 +660,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         window = self._window()
         with patch.object(QInputDialog, "getText", return_value=("Canceled", False)):
             window.new_project_action.trigger()
-        self.assertEqual(list(self.destination.iterdir()), [])
+        self.assertEqual(list(self.destination.iterdir()), [self.destination / "Standalone"])
         self.assertIsNone(window.project)
         with patch.object(QInputDialog, "getText", return_value=("Named Project", True)):
             window.new_project_button.click()

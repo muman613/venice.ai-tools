@@ -459,7 +459,9 @@ class IllustratedStoryWindow(QMainWindow):
         """Save the reviewed PDF without reading the source again."""
         if not self.export_action.isEnabled():
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export PDF", str(self.source.with_suffix(".pdf")), "PDF (*.pdf)")
+        directory = self.project.output_dir if self.project else self.source.parent
+        suggested = directory / self.source.with_suffix(".pdf").name
+        path, _ = QFileDialog.getSaveFileName(self, "Export PDF", str(suggested), "PDF (*.pdf)")
         if not path:
             return
         target = Path(path)

@@ -5,6 +5,7 @@ from pathlib import Path
 
 
 SOURCE_SUFFIXES = {".txt", ".md", ".html", ".htm"}
+RESOURCE_FOLDERS = ("images", "videos", "audio", "text", "output")
 
 
 def write_new_file(path, data):
@@ -86,13 +87,29 @@ def read_path(value, root):
 
 
 def create_project_root(parent, name):
-    """Create a new, named project folder under an existing parent."""
+    """Create a new named project with its standard resource directories."""
     name = name.strip()
     if not name or not name.isprintable() or name in (".", "..") or "/" in name or "\\" in name:
         raise ValueError("Enter a project name without directory separators.")
     root = Path(parent).resolve(strict=True) / name
     root.mkdir()
+    try:
+        for folder in RESOURCE_FOLDERS:
+            (root / folder).mkdir()
+    except OSError:
+        remove_empty_project(root)
+        raise
     return root
+
+
+def remove_empty_project(root):
+    """Roll back an unfinished project without deleting any populated folders."""
+    for folder in RESOURCE_FOLDERS:
+        path = root / folder
+        if path.is_dir() and not path.is_symlink() and not any(path.iterdir()):
+            path.rmdir()
+    if not any(root.iterdir()):
+        root.rmdir()
 
 
 def create_project(project_class, parent, name, directory, filename, *, copy_sources=False):
@@ -102,12 +119,12 @@ def create_project(project_class, parent, name, directory, filename, *, copy_sou
     if copy_sources:
         project.source_root = root
     try:
-        project.output_dir.mkdir()
+        project.output_dir.mkdir(exist_ok=True)
         project.save(root / filename)
     except (OSError, ValueError):
         if project.output_dir.is_dir():
             project.output_dir.rmdir()
-        root.rmdir()
+        remove_empty_project(root)
         raise
     return project, root / filename
 

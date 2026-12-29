@@ -217,7 +217,7 @@ restarting the app, the picker opens in the remembered source directory.
 ![Open Image dialog with the loaded cedar-lake-poster.png selected](../images/image-to-text-open-dialog.png)
 
 Outside a project, **Save HTML…** suggests the current image's name with an
-`.html` extension in the suite HTML folder. Set it in **File → Storage Settings…**.
+`.html` extension in `Standalone/output/` under **Projects**. Change the root in **File → Storage Settings…**.
 You can choose a different location for a single export.
 
 ![Save Description dialog using the HTML directory and suggesting forest-trail.html](../images/image-to-text-save-dialog.png)

@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from modules.document_queue import remove_empty_project
 from modules.music_video import stored_project_path
 from modules.tts import get_venice_api_key
 from modules.qt_credentials import api_key_field
@@ -1313,14 +1314,12 @@ class ImageGenerationWindow(QMainWindow):
         try:
             path = new_project_file(name, ".json")
             destination = path.parent / "images"
-            destination.mkdir()
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, "Save project failed", str(exc))
             return False
         if self.write_project(path, output=(str(destination), self.project_output()[1])):
             return True
-        destination.rmdir()
-        path.parent.rmdir()
+        remove_empty_project(path.parent)
         return False
 
     def write_project(self, path, *, output=None):
