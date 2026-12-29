@@ -15,7 +15,7 @@ import av
 from PySide6.QtCore import QProcess, Qt, QSettings, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QFont, QImageReader, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout,
+    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
     QSplitter, QTabWidget, QVBoxLayout, QWidget,
@@ -28,6 +28,7 @@ from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
 from modules.qt_theme import add_theme_menu
+from modules.slideshow_planning import plan_image_prompts
 from modules.slideshow_project import (
     ASPECT_RATIOS, DEFAULT_REFERENCE_MODEL, DEFAULT_TEXT_MODEL, FPS, PROJECT_SUFFIX, TRANSITIONS,
     Slide, SlideshowProject, TextImageModel, fetch_image_models, generate_still,
@@ -279,7 +280,7 @@ class SlideshowWindow(QMainWindow):
     def _slides_page(self):
         layout = QVBoxLayout()
         self.slide_summary = QLabel()
-        layout.addWidget(self.slide_summary)
+        layout.addLayout(row(self.slide_summary, button("Plan Image Prompts…", self._plan_prompts)))
         splitter = QSplitter()
         side = QWidget()
         side_layout = QVBoxLayout(side)
@@ -598,6 +599,74 @@ class SlideshowWindow(QMainWindow):
         if message.clickedButton() is subtitles:
             self.tabs.setCurrentWidget(self.music_page)
         return message.clickedButton() is timing
+
+    def _plan_prompts(self):
+        self._sync_settings()
+        self._commit_slide()
+        settings = self.project.settings
+        if not settings["audio_seconds"]:
+            self._message("Choose a soundtrack first.")
+            return
+        if settings["lyrics_text"].strip() and not settings["srt_text"].strip():
+            self.tabs.setCurrentIndex(2)
+            self._message("Generate or import a song-relative SRT to match the lyrics to each slide.")
+            return
+        editable = [slide for slide in self.project.slides if not slide.image_path]
+        if not editable:
+            self._message("Every slide already has local media. Clear a slide’s media to plan an image prompt.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Plan Image Prompts")
+        dialog.resize(520, 280)
+        layout = QVBoxLayout(dialog)
+        note = QLabel("Venice’s default text model writes one scene per slide using the visual style, "
+                      "existing directions and any timed lyrics. Planning uses Venice credits. "
+                      "Slide durations and local media stay in place.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        layout.addWidget(QLabel("Planning brief"))
+        brief = plain("Describe the story, recurring subjects and visual progression…")
+        brief.setPlainText(settings["planning_brief"])
+        layout.addWidget(brief)
+        overwrite = QCheckBox("Replace existing prompts")
+        overwrite.setVisible(any(slide.prompt.strip() for slide in editable))
+        layout.addWidget(overwrite)
+        buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        generate = buttons.addButton("Plan Prompts", QDialogButtonBox.AcceptRole)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+
+        def update_count():
+            count = sum(overwrite.isChecked() or not slide.prompt.strip() for slide in editable)
+            generate.setText(f"Plan Prompts ({count})")
+            generate.setEnabled(count > 0)
+
+        overwrite.toggled.connect(update_count)
+        update_count()
+        accepted = dialog.exec()
+        direction = brief.toPlainText().strip()
+        replace_existing = overwrite.isChecked()
+        dialog.deleteLater()
+        if not accepted or not self._ensure_key():
+            return
+        snapshot = replace(self.project, settings={**settings, "planning_brief": direction})
+        self._start_worker(
+            lambda cancel, progress: plan_image_prompts(
+                snapshot, self.characters, self.api_key, cancel, progress, replace_existing=replace_existing),
+            lambda prompts: self._apply_prompts(prompts, direction),
+        )
+
+    def _apply_prompts(self, prompts, direction):
+        if self.worker.cancel_event.is_set():
+            return
+        slides = [replace(slide, prompt=prompts.get(index, slide.prompt))
+                  for index, slide in enumerate(self.project.slides, 1)]
+        updated = replace(self.project, settings={**self.project.settings, "planning_brief": direction}, slides=slides)
+        updated.save()
+        self.project = updated
+        self._refresh_slides(self.selected_index)
+        self.log.appendPlainText(f"Planned {len(prompts)} image prompts. Review them on Slides.")
 
     def _slide_description(self, index):
         slide = self.project.slides[index]

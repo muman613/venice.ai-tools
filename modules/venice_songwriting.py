@@ -1,4 +1,4 @@
-"""Turn a song idea into Suno-ready lyrics and a style prompt using Venice AI."""
+"""Use Venice text models for songwriting and structured creative prompts."""
 
 from __future__ import annotations
 
@@ -67,10 +67,10 @@ def fetch_songwriting_models(api_key):
     return [option for _, option in sorted(options, key=lambda item: (item[0], item[1].label.casefold()))]
 
 
-def parse_songwriting(content, instrumental=False):
-    """Validate both generated text fields before they replace any project content."""
+def parse_text_json(content):
+    """Decode a Venice JSON object, accepting a leading thinking block or Markdown fence."""
     if not isinstance(content, str):
-        raise ValueError("Venice returned no song text. Try generating again.")
+        raise ValueError("Venice returned no text. Try generating again.")
     content = re.sub(r"^\s*<think>.*?</think>\s*", "", content, flags=re.DOTALL).strip()
     fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", content, flags=re.DOTALL | re.IGNORECASE)
     if fenced:
@@ -78,9 +78,15 @@ def parse_songwriting(content, instrumental=False):
     try:
         result = json.loads(content)
     except ValueError as exc:
-        raise ValueError("Venice returned invalid song JSON. Try again or choose another text model.") from exc
+        raise ValueError("Venice returned invalid JSON. Try again or choose another text model.") from exc
     if not isinstance(result, dict):
-        raise ValueError("Venice returned an invalid song draft.")
+        raise ValueError("Venice must return a JSON object.")
+    return result
+
+
+def parse_songwriting(content, instrumental=False):
+    """Validate both generated text fields before they replace any project content."""
+    result = parse_text_json(content)
     fields = {}
     for key, label, limit in (("lyrics", "Lyrics", LYRICS_LIMIT), ("style", "Music style", STYLE_LIMIT)):
         value = result.get(key)
@@ -115,6 +121,13 @@ def generate_songwriting(api_key, model, draft):
         prompt += f"\n\nSong title: {draft['title']}"
     if draft.get("duration"):
         prompt += f"\nTarget duration: {draft['duration']} seconds"
+    content = request_text_completion(api_key, model, instructions, prompt, "song_draft",
+                                      {"lyrics": {"type": "string"}, "style": {"type": "string"}})
+    return parse_songwriting(content, instrumental)
+
+
+def request_text_completion(api_key, model, instructions, prompt, schema_name, properties):
+    """Request a structured Venice completion, falling back to plain text for older models."""
     payload = {
         "model": model.id,
         "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": prompt}],
@@ -125,12 +138,12 @@ def generate_songwriting(api_key, model, draft):
         payload["response_format"] = {
             "type": "json_schema",
             "json_schema": {
-                "name": "song_draft",
+                "name": schema_name,
                 "strict": True,
                 "schema": {
                     "type": "object",
-                    "properties": {"lyrics": {"type": "string"}, "style": {"type": "string"}},
-                    "required": ["lyrics", "style"],
+                    "properties": properties,
+                    "required": list(properties),
                     "additionalProperties": False,
                 },
             },
@@ -140,5 +153,5 @@ def generate_songwriting(api_key, model, draft):
     _check_response(response)
     choice = response.json()["choices"][0]
     if choice.get("finish_reason") == "length":
-        raise ValueError("Venice ran out of response tokens. Try a shorter song prompt or another model.")
-    return parse_songwriting(choice["message"].get("content"), instrumental)
+        raise ValueError("Venice ran out of response tokens. Try a shorter prompt or another model.")
+    return choice["message"].get("content")

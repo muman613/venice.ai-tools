@@ -59,7 +59,7 @@ TRANSITIONS = {
     "hblur": "Horizontal blur",
 }
 DEFAULTS = {
-    "audio_path": "", "audio_seconds": 0.0, "overall_style": "", "seconds_per_slide": 10.0,
+    "audio_path": "", "audio_seconds": 0.0, "overall_style": "", "planning_brief": "", "seconds_per_slide": 10.0,
     "text_model": DEFAULT_TEXT_MODEL, "reference_model": DEFAULT_REFERENCE_MODEL,
     "image_sizing": "auto", "image_resolution": "1K", "aspect_ratio": "16:9",
     "video_resolution": "1080p", "transition": "fade_in_out", "fade_seconds": 0.5,

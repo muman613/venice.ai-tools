@@ -178,6 +178,10 @@ as motion video would be expensive. A
 slideshow made entirely from existing images and clips can render locally without Venice
 generation requests.
 
+**Plan Image Prompts…** uses a Venice text model to write a scene for each
+slide's full display time. The visual brief, style and overlapping lyrics
+guide the composition. The slide durations determine when images change.
+
 This makes it especially attractive for lyric videos, illustrated ballads,
 concept albums, acoustic performances, and frequent music releases.
 

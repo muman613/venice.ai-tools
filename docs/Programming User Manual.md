@@ -244,7 +244,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Character Editor | [venice-ai-character-editor.py](../venice-ai-character-editor.py) | `character_editor`, `character_editor_gui`, `video_project`, `slideshow_project`, `image_edit`, `image_edit_gui`, `qt_theme`. |
 | Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution, `video_project` for duration choices and exclusive file publication, `mediaman` for remote selection and transfers. The Project Builder reuses the video generation worker. |
 | Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `music_video`, `project_wizard`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
-| Music Slideshow | [venice-ai-slideshow-project.py](../venice-ai-slideshow-project.py) | `slideshow_project`, `image_edit`, `music_video`, `video_project`, `project_wizard`, `title_preview`, `tts`, `qt_theme`. |
+| Music Slideshow | [venice-ai-slideshow-project.py](../venice-ai-slideshow-project.py) | `slideshow_project`, `slideshow_planning`, `image_edit`, `music_video`, `video_project`, `project_wizard`, `title_preview`, `tts`, `qt_theme`. |
 | Suno Library CLI | [suno-library.py](../suno-library.py) | `suno_library`, `suno_mcp`, SQLite, CSV, JSON. |
 | Production Project | [venice-ai-production.py](../venice-ai-production.py) | `production_project`, `production_project_gui`, `suno_music_project`, `audio_post_processing`, `video_editor`. |
 | Non-linear Video Editor | [venice-ai-nlve.py](../venice-ai-nlve.py) | `video_editor`, `video_editor_preview`, `video_editor_gui`, `music_video`, `qt_theme`, `qt_window`. |
@@ -1406,7 +1406,7 @@ The slideshow module manages soundtrack-driven presentations with local MP4 clip
 | Group | Settings |
 | --- | --- |
 | Soundtrack and timing | `audio_path`, `audio_seconds`, `seconds_per_slide` |
-| Generation and appearance | `overall_style`, `text_model`, `reference_model`, `image_sizing`, `image_resolution`, `aspect_ratio`, `video_resolution` |
+| Generation and appearance | `planning_brief`, `overall_style`, `text_model`, `reference_model`, `image_sizing`, `image_resolution`, `aspect_ratio`, `video_resolution` |
 | Slide transitions | `transition`, `fade_seconds` (the transition duration in seconds, including for `xfade` effects) |
 | Title card | `title_enabled`, `title_image_path`, `title_prompt`, `title_seconds`, `title_caption`, `title_alignment`, `title_revision` |
 | Lyrics and subtitles | `lyrics_text`, `srt_text`, `vocal_path`, `whisper_model`, `burn_subtitles`, `font_name`, `font_size` |
@@ -1465,6 +1465,27 @@ against the song duration. `plan_slides()` remains independent of subtitles
 and returns slides with empty scene prompts.
 
 The still cache key changes with the prompt, model, framing, reference-image contents, slide identity and revision. Increment the slide revision when requesting a new generation from the same inputs. The same mechanism supports title regeneration through `title_revision`. Cancellation during a service call can still leave a completed, validated still in the cache for reuse.
+
+### Plan still-image prompts
+
+[modules/slideshow_planning.py](../modules/slideshow_planning.py) provides two
+functions for an existing slide sequence. The optional `planning_brief` setting
+defaults to an empty string when opening older projects.
+
+| Signature | Behavior |
+| --- | --- |
+| `slide_windows(project, characters)` | Returns one dictionary per slide with the one-based slide number, song-relative start and end seconds, and overlapping lyric excerpts. Includes existing directions, selected character descriptions and a local media flag where applicable. |
+| `plan_image_prompts(project, characters, api_key, cancel, progress, *, replace_existing=False)` | Uses the preferred Venice text model to return a dictionary of one-based slide numbers to nonempty prompts. Skips local media and, by default, existing prompts. Raises on cancellation or incomplete results. |
+
+The planner uses `timeline_frames()` so the last scene matches the actual
+remaining soundtrack, excluding the opening title. A cue overlaps a slide
+when `cue.start < slide_end` and `cue.end > slide_start`. The lyric text guides
+the scene for the entire interval. A song with supplied lyrics requires a valid
+song-relative SRT. Instrumental projects can use a visual brief alone.
+
+The worker sends up to 32 requested slides per completion, validates every
+returned slide number and collects all prompts before returning. The GUI applies
+the complete mapping and saves the project. Image generation is a separate action.
 
 ### Soundtrack analysis and rendering
 
@@ -1837,6 +1858,8 @@ The songwriting module uses Venice text completion to generate structured Suno-r
 | Signature | Behavior |
 | --- | --- |
 | `fetch_songwriting_models(api_key)` | Retrieves the current Venice text model catalog using `GET /models?type=text`, filters unavailable entries and returns a list of `SongwritingModel` values. Models with the default trait are preferred. |
+| `request_text_completion(api_key, model, instructions, prompt, schema_name, properties)` | Sends a text request with a JSON object schema when the model supports it. Returns the message content and raises on truncation. |
+| `parse_text_json(content)` | Decodes an object from a plain or fenced JSON response, stripping a leading thinking block. |
 | `parse_songwriting(content, instrumental=False)` | Removes a leading thinking block and optional JSON fence, decodes the response object and validates the lyric/style strings and their limits. Returns `{"lyrics": ..., "style": ...}`. Instrumental drafts receive an empty lyric string. Invalid responses raise `ValueError`. |
 | `generate_songwriting(api_key, model, draft)` | Builds a Venice chat request containing the description, optional title and duration, instrumental preference and songwriting instructions. Uses a JSON response schema when supported and returns the validated lyrics/style dictionary. Calls `POST /chat/completions`. |
 

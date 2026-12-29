@@ -13,7 +13,9 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 from modules.image_edit import EditModel
-from modules.music_video import TimedWord, parse_srt
+from modules.music_video import OperationCancelled, SubtitleCue, TimedWord, format_srt, parse_srt
+from modules.slideshow_planning import plan_image_prompts, slide_windows
+from modules.venice_songwriting import SongwritingModel
 from modules.slideshow_project import (
     Slide, SlideshowProject, TextImageModel, frame_size, generate_still,
     image_plan, plan_slides, prepare_music, render_slideshow, timeline_frames, title_plan,
@@ -61,6 +63,60 @@ class SlideshowProjectTests(unittest.TestCase):
         self.assertEqual(loaded.settings["fade_seconds"], 0.8)
         with self.assertRaises(FileExistsError):
             SlideshowProject.create(self.root, "Song Test")
+
+    def test_planning_uses_full_slide_windows_not_subtitle_boundaries(self):
+        """Keep one scene per slide and include only the lyrics that overlap its display time."""
+        project = self.project
+        project.slides = [Slide(4), Slide(6), Slide(9), Slide(20)]
+        project.settings.update(audio_seconds=21.5, title_enabled=True, title_seconds=8,
+                                srt_text=format_srt([
+                                    SubtitleCue(1, 4, "First line"),
+                                    SubtitleCue(4, 6, "Second line"),
+                                    SubtitleCue(9, 11, "Across the cut"),
+                                ]))
+        windows = slide_windows(project, [])
+        self.assertEqual([(w["start_seconds"], w["end_seconds"]) for w in windows],
+                         [(0, 4), (4, 10), (10, 19), (19, 21.5)])
+        self.assertEqual([w["lyrics"] for w in windows],
+                         [["First line"], ["Second line", "Across the cut"], ["Across the cut"], []])
+        self.assertEqual([slide.duration_seconds for slide in project.slides], [4, 6, 9, 20])
+
+    def test_planner_preserves_anchors_and_local_media(self):
+        """Use saved directions as context and match returned prompts by number, not order."""
+        project = self.project
+        project.slides = [Slide(5, "Lighthouse"), Slide(5), Slide(5, image_path="video/intro.mp4"), Slide(5)]
+        project.settings.update(audio_seconds=20, planning_brief="A keeper returns home", overall_style="Woodcut")
+        before = project.payload()
+        reply = {"prompts": [{"slide": 4, "prompt": "A boat at dawn"}, {"slide": 2, "prompt": "A lantern"}]}
+        with patch("modules.slideshow_planning.fetch_songwriting_models",
+                   return_value=[SongwritingModel("test-model", "Test", True)]), \
+                patch("modules.slideshow_planning.request_text_completion", return_value=json.dumps(reply)) as request:
+            prompts = plan_image_prompts(project, [], "key", self.cancel, lambda _: None)
+        self.assertEqual(prompts, {2: "A lantern", 4: "A boat at dawn"})
+        context = json.loads(request.call_args.args[3])
+        self.assertEqual(context["requested_slides"], [2, 4])
+        self.assertEqual(context["timeline"][0]["direction"], "Lighthouse")
+        self.assertEqual(context["brief"], "A keeper returns home")
+        self.assertEqual(context["overall_style"], "Woodcut")
+        self.assertEqual(project.payload(), before)
+
+    def test_planning_rejects_incomplete_results_and_cancellation(self):
+        """A missing, duplicate or canceled response cannot leave a partial plan."""
+        project = self.project
+        project.slides = plan_slides(12, 6)
+        project.settings.update(audio_seconds=12, overall_style="Monochrome")
+        with patch("modules.slideshow_planning.fetch_songwriting_models",
+                   return_value=[SongwritingModel("test-model", "Test")]), \
+                patch("modules.slideshow_planning.request_text_completion") as request:
+            entry = {"slide": 1, "prompt": "The shore"}
+            for entries in ([entry], [entry, entry], [entry, {"slide": 2, "prompt": " "}]):
+                request.return_value = json.dumps({"prompts": entries})
+                with self.assertRaises(ValueError):
+                    plan_image_prompts(project, [], "key", self.cancel, lambda _: None)
+            self.cancel.set()
+            with self.assertRaises(OperationCancelled):
+                plan_image_prompts(project, [], "key", self.cancel, lambda _: None)
+        self.assertTrue(all(not slide.prompt for slide in project.slides))
 
     def test_text_image_payload_and_reusable_cache(self):
         """A generated still is reused until its prompt or generation revision changes."""
