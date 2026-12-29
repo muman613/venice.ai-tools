@@ -21,6 +21,7 @@ from unittest.mock import Mock, patch
 from PIL import Image
 from PySide6.QtCore import QRect, QSettings, Qt
 from PySide6.QtGui import QKeySequence, QPalette
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QFileDialog, QListWidget, QMessageBox
 
 import install
@@ -1191,6 +1192,49 @@ class SuiteMenuTests(unittest.TestCase):
                 window.remove_selected()
                 self.assertEqual(len(module.TtsProject.load(path).jobs), 1)
                 self.assertTrue(source.exists())
+
+    def test_text_to_speech_removes_multiple_selected_rows(self):
+        """Remove disjoint rows and a range, preserving recordings and the remaining assignments."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-tts")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with isolated_window(command, module, window_class, root) as (window, _):
+                project, path = module.TtsProject.create(root, "Narration")
+                window.activate_project(project, path)
+                sources = [root / f"chapter-{n}.txt" for n in range(5)]
+                for source in sources:
+                    source.write_text("Text", encoding="utf-8")
+                window.add_files(sources)
+                recordings = [job.output for job in project.jobs]
+                for output in recordings:
+                    output.write_bytes(b"audio")
+                window.show()
+                self.app.processEvents()
+                queue = window.queue_list
+
+                def click(row, modifier=Qt.NoModifier):
+                    point = queue.visualItemRect(queue.topLevelItem(row)).center()
+                    QTest.mouseClick(queue.viewport(), Qt.LeftButton, modifier, point)
+
+                click(1)
+                click(3, Qt.ControlModifier)
+                self.assertEqual(window.selected_job().source, sources[3])
+                with patch.object(project, "save", wraps=project.save) as save:
+                    window.remove_button.click()
+                    save.assert_called_once_with(path)
+                self.assertEqual([job.source for job in module.TtsProject.load(path).jobs], sources[::2])
+                self.assertEqual(window.selected_job().source, sources[2])
+                self.assertEqual(window.output_file_edit.text(), str(recordings[2]))
+                click(1, Qt.ControlModifier)
+                self.assertFalse(window.remove_button.isEnabled())
+                click(0)
+                click(2, Qt.ShiftModifier)
+                window.remove_button.click()
+                self.assertEqual(module.TtsProject.load(path).jobs, [])
+                self.assertEqual(queue.topLevelItemCount(), 0)
+                self.assertFalse(window.remove_button.isEnabled())
+                self.assertEqual(window.output_file_edit.text(), "")
+                self.assertTrue(all(file.exists() for file in sources + recordings))
 
     def test_text_to_speech_applies_model_and_optional_voice_to_queue(self):
         """Save bulk edits once and requeue only documents with changed settings."""

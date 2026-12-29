@@ -654,6 +654,8 @@ text_file_to_mp3(
 
 `TextToSpeechWindow.stop_queue()` signals the active worker and prevents the next job from starting. `conversion_cancelled(queue_index)` restores the interrupted job to `queued`. The next run starts that document from its first chunk.
 
+`TextToSpeechWindow.remove_selected()` removes all selected rows from the idle queue, keeps the source files and recordings, and saves an open project once. The next selection is the first surviving row at or after the first removed position, or the last row if the selection reached the end. An empty queue clears the playback target.
+
 `TextToSpeechWindow.apply_to_queue(*, use_one_voice)` applies the displayed model to every job. With `use_one_voice=True`, all jobs use the displayed voice. With `False`, each job keeps its supported voice or falls back to the displayed one. The window updates the response format, clears errors and sets the status to `queued` for changed jobs. It saves the open project once per bulk edit.
 
 The window saves queue changes automatically for open projects. `TtsWorker(queue_index, job, *, stop_requested=None)` stages each conversion in a temporary folder under the output directory and publishes the MP3 after success. The optional `threading.Event` signals cancellation. The worker checks it before speech requests and publication, discards staged audio on cancellation and emits `cancelled(queue_index)`. A blocking request or external editor must return before the worker can stop. A keyring failure raises `CredentialError` during conversion. The worker reports the failure for that job and the queue retains it for retry. Loading a project never starts the worker.

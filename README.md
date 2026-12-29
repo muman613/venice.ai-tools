@@ -890,7 +890,7 @@ for dictionary management, report options and retries.
 ## Text to Speech
 
 <p align="center">
-  <img src="images/text-to-speech.png" alt="Text to Speech queue with two documents and the MP3 destination inside the project" width="75%">
+  <img src="images/text-to-speech.png" alt="Text to Speech queue with two nonadjacent documents selected and the MP3 destination inside the project" width="75%">
 </p>
 
 Start the application:
@@ -916,7 +916,9 @@ To start with an empty set of recordings, wait for the queue to stop and click *
 
 Both apps save the folders you scan, including empty folders. For older projects, use **Add Directory** (Text to Speech) or **Add Directory…** (Text Colorizer) once per folder to enable rescanning. A file removed from the queue can return on the next scan if it remains in a saved folder.
 
-Projects save automatically as you edit the queue and as conversions finish. **File → Save Project** also saves a standalone queue. **Save Project As…** copies the queue, documents and available recordings to a new project folder. **Remove** deletes the selected queue entry and leaves its files on disk.
+To remove several entries, Ctrl-click each row (Command-click on macOS) or Shift-click to select a range. Click **Remove** while the queue is idle. The source files and MP3s stay on disk.
+
+Projects save automatically as you edit the queue and as conversions finish. **File → Save Project** also saves a standalone queue. **Save Project As…** copies the queue, documents and available recordings to a new project folder.
 
 To resume, select **File → Open Project…**. The picker starts in the shared project directory. Open the project's subfolder and select its JSON file. The app restores the queue without sending speech requests. Files inside the project use relative paths. New projects copy external documents into `documents/` and keep the originals. Older queues can still reference external documents. A missing input stays visible as **Missing file**.
 

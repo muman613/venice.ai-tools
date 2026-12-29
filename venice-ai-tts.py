@@ -16,6 +16,7 @@ from PySide6.QtCore import QObject, QSettings, QThread, QTimer, QUrl, Signal
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QCheckBox,
     QComboBox,
@@ -328,6 +329,7 @@ class TextToSpeechWindow(QMainWindow):
 
         self.queue_list = QTreeWidget()
         self.queue_list.setRootIsDecorated(False)
+        self.queue_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.queue_list.setHeaderLabels(["Document", "Model", "Voice", "Status"])
         self.queue_list.setUniformRowHeights(True)
         self.queue_list.setAlternatingRowColors(True)
@@ -338,6 +340,7 @@ class TextToSpeechWindow(QMainWindow):
         self.queue_list.setColumnWidth(2, 145)
         self.queue_list.setColumnWidth(3, 125)
         self.queue_list.currentItemChanged.connect(self.queue_selection_changed)
+        self.queue_list.itemSelectionChanged.connect(self._update_remove_button)
 
         self.player = QMediaPlayer(self)
         self.audio_output = QAudioOutput(self)
@@ -668,16 +671,23 @@ class TextToSpeechWindow(QMainWindow):
             self.queue_list.addTopLevelItem(QTreeWidgetItem())
             self.update_row(index)
 
+    def _update_remove_button(self):
+        self.remove_button.setEnabled(self.thread is None and self.queue_list.selectionModel().hasSelection())
+
     def remove_selected(self):
-        """Remove a queue entry while retaining its source and any generated audio."""
-        index = self.queue_list.indexOfTopLevelItem(self.queue_list.currentItem())
-        if index >= 0:
-            self.queue_list.blockSignals(True)
-            self.project.jobs.pop(index)
-            self.queue_list.takeTopLevelItem(index)
-            self.queue_list.blockSignals(False)
-            self.queue_selection_changed()
-            self.project_changed()
+        """Remove all selected queue entries while retaining their sources and audio."""
+        rows = sorted(index.row() for index in self.queue_list.selectionModel().selectedRows())
+        if self.thread is not None or not rows:
+            return
+        self.queue_list.blockSignals(True)
+        for row in reversed(rows):
+            self.project.jobs.pop(row)
+            self.queue_list.takeTopLevelItem(row)
+        next_row = min(rows[0], len(self.project.jobs) - 1)
+        self.queue_list.setCurrentItem(self.queue_list.topLevelItem(next_row))
+        self.queue_list.blockSignals(False)
+        self.queue_selection_changed()
+        self.project_changed()
 
     def refresh_storage_defaults(self):
         """Use the new audio default when there is no active queue or project."""
@@ -1123,7 +1133,7 @@ class TextToSpeechWindow(QMainWindow):
         self.review_html_check.setEnabled(
             not processing and (job is None or job.source.suffix.lower() in {".html", ".htm"})
         )
-        self.remove_button.setEnabled(not processing and job is not None)
+        self.remove_button.setEnabled(not processing and self.queue_list.selectionModel().hasSelection())
         self.stop_queue_button.setEnabled(processing and not self._stop_requested.is_set())
         self.clear_output_button.setEnabled(not processing and bool(self.project.jobs))
         self._update_bulk_controls()
