@@ -33,10 +33,10 @@ The screenshot uses a local WAV and a sample Suno project.
 2. In Production Project, choose **Import Suno Take…** and open the
    `*.suno-music-project.json` file. Select the generation and take by number.
    If both formats are downloaded, the importer uses WAV.
-3. Review the lyrics in the production window. The importer uses the saved
-   lyrics for that generation, or the lyrics from its original request if the
-   export is missing. Instrumentals and takes without saved lyrics leave the
-   pane empty.
+3. Review the lyrics in the production window. The importer uses the take's
+   library lyrics in `text/` or the generation's lyrics in `metadata/`. If the
+   export is missing, it uses the saved lyrics in the project JSON. Instrumentals
+   and takes without saved lyrics leave the pane empty.
 
 Importing copies the recording and lyrics into the production. You can do it
 offline after downloading the take, and the original Suno project stays usable
