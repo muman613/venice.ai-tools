@@ -442,8 +442,12 @@ class IllustratedStoryWindow(QMainWindow):
         self._worker.start()
 
     def _preview_finished(self):
-        error = self._worker.error
-        self._worker.deleteLater()
+        worker = self._worker
+        # QThread.finished can arrive before thread-local cleanup completes.
+        # Keep the Python worker alive until Qt has finished using it.
+        worker.wait()
+        error = worker.error
+        worker.deleteLater()
         self._worker = None
         if not error and self.document.load(str(self._preview)) != QPdfDocument.Error.None_:
             error = "The generated PDF could not be opened."
