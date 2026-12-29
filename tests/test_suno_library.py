@@ -326,7 +326,7 @@ class DownloadTests(unittest.TestCase):
     def test_download_preparation_times_out(self):
         """Stop polling an unfinished download without fetching audio or confirming credit."""
         session = FakeSession([result(self.song), result({"status": "processing"})])
-        with patch.object(suno, "DOWNLOAD_PREPARATION_TIMEOUT", 0), \
+        with patch("modules.suno_library.DOWNLOAD_PREPARATION_TIMEOUT", 0), \
                 patch("modules.suno_music_project.fetch_audio", new_callable=AsyncMock) as fetch:
             code, _, stderr = self.run_command(session, "download", self.track_id)
         self.assertEqual(code, 1)
