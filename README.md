@@ -573,6 +573,11 @@ With a project open, select a **Saved** row and choose **Edit → Copy to Projec
 The app copies the approved image and description, saves the project, and opens
 the new entry in **Describe**.
 
+Use **Interface language** to choose English, Spanish, German, Simplified
+Chinese, Traditional Chinese, Hebrew, or the system default. This is a
+suite-wide preference, currently used by the Image to Text desktop app.
+Reopen the app to apply a change.
+
 ```bash
 venice-ai-image-to-text
 ```

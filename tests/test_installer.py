@@ -50,6 +50,8 @@ class InstallerEntryPointTests(unittest.TestCase):
             for filename in ("install.py", "configure_runtime.py", "launch", "LICENSE", "COPYING.GPL", "NOTICE"):
                 self.assertTrue((app / filename).is_file(), filename)
             self.assertFalse((app / "install_gui.py").exists())
+            for catalog in (install.SOURCE / "translations").glob("*.qm"):
+                self.assertEqual((app / "translations" / catalog.name).read_bytes(), catalog.read_bytes())
             for command in install.COMMANDS:
                 self.assertTrue((app / f"{command}.py").is_file(), command)
                 launcher = extracted / "usr/bin" / command
@@ -144,6 +146,7 @@ class InstallerTests(unittest.TestCase):
         for filename in ("LICENSE", "COPYING.GPL", "NOTICE"):
             shutil.copyfile(install.SOURCE / filename, self.source / filename)
         shutil.copytree(install.SOURCE / "images/logos", self.source / "images/logos")
+        shutil.copytree(install.SOURCE / "translations", self.source / "translations")
         (self.source / "modules/demo.py").write_text('MESSAGE = "shared fixture"\n')
         shutil.copyfile(install.SOURCE / "modules/sample-patterns.json", self.source / "modules/sample-patterns.json")
         self.requirements = self.source / "requirements.txt"
@@ -180,6 +183,12 @@ class InstallerTests(unittest.TestCase):
         for filename in ("LICENSE", "COPYING.GPL", "NOTICE"):
             self.assertEqual((current / "app" / filename).read_bytes(),
                              (self.source / filename).read_bytes())
+        catalogs = self.source / "translations"
+        installed_catalogs = current / "app/translations"
+        self.assertEqual(set(path.name for path in installed_catalogs.iterdir()),
+                         set(path.name for path in catalogs.glob("*.qm")))
+        for catalog in catalogs.glob("*.qm"):
+            self.assertEqual((installed_catalogs / catalog.name).read_bytes(), catalog.read_bytes())
 
         entries = self.data / "applications"
         self.assertEqual(len(list(entries.glob("*.desktop"))), len(install.APPLICATIONS))
