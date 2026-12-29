@@ -248,7 +248,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Suno Library CLI | [suno-library.py](../suno-library.py) | `suno_library`, `suno_mcp`, SQLite, CSV, JSON. |
 | Production Project | [venice-ai-production.py](../venice-ai-production.py) | `production_project`, `production_project_gui`, `suno_music_project`, `audio_post_processing`, `video_editor`. |
 | Non-linear Video Editor | [venice-ai-nlve.py](../venice-ai-nlve.py) | `video_editor`, `video_editor_preview`, `video_editor_gui`, `music_video`, `qt_theme`, `qt_window`. |
-| Suno Music Project | [suno-ai-music-project.py](../suno-ai-music-project.py) | `suno_mcp`, `suno_music_project`, `venice_songwriting`, `slideshow_project`, `tts`, `qt_theme`. |
+| Suno Music Project | [suno-ai-music-project.py](../suno-ai-music-project.py) | `suno_library`, `suno_mcp`, `suno_music_project`, `venice_songwriting`, `slideshow_project`, `tts`, `qt_theme`. |
 | Audio Post-Processing | [venice-ai-audio-post-processing.py](../venice-ai-audio-post-processing.py) | `audio_post_processing`, `audio_timeline`, `audio_timeline_gui`, `audio_post_processing_gui`, `music_video`, `qt_theme`. |
 | Classic Video Generator | [venice-ai-video-classic.py](../venice-ai-video-classic.py) | Contains its fixed-length video workflow and worker in the script. |
 | Text Colorizer | [venice-ai-colorizer.py](../venice-ai-colorizer.py) | `colorizer_gui`, `colorizer_project`, `document_queue`, `dictionary_menu`, `colorizer` and `html_text_extractor`. |
@@ -1653,7 +1653,8 @@ Each generation record contains a sequential number, creation/update times, stat
 | `slug` (property) | Produces the safe output filename prefix. |
 | `create(parent, name)` (class method) | Creates an exclusive new music project file and its audio, metadata and character directories. Requires an existing parent directory. |
 | `load(file)` (class method) | Validates and restores a version-2 Suno music project, supplies missing draft defaults, creates media directories and repairs lyric exports when needed. |
-| `save()` | Exports current and generation-specific sung lyrics, then atomically updates the project JSON. |
+| `save()` | Exports draft and numbered lyrics under `metadata/` and library lyrics under `text/`, then atomically updates the project JSON. |
+| `find_take(track_id)` | Returns `(record, one_based_take_number, clip)` for a known Suno track ID or `None`. |
 | `new_generation(draft)` | Validates the draft, assigns a unique idempotency key and sequential generation number, stores the pending record and returns that record. This is a local operation. |
 | `destination(record, index, clip, format)` | Returns a stable audio destination `Path` for a generation, take index, clip ID and file format. |
 | `resolve_output(relative_path)` | Resolves a recorded output and raises `ValueError` when it points outside the project's audio directory. |
@@ -1705,6 +1706,23 @@ A resumed request with stored clip IDs continues retrieving those clips. A submi
 | `_check_cancel(cancel)`, `await _wait(cancel, seconds)` | Coordinate cancellation checks and pauses between service requests. |
 | `await _download(session, project, record, index, clip, format, cancel, approve, progress)` | Handles per-take format requests, optional credit approval, download reuse and persisted output state. |
 | `_write_lyrics_export(directory, filename, text, saved_path=None, previous_digest=None)` | Publishes lyric exports while preserving unrelated files and uses the prior content digest to identify an owned previous export. |
+
+### Import tracks from a Suno library
+
+Retrieve details and check the download offer through
+`await import_library_track(project, client, track, audio_format, cancel, approve)`
+in `modules.suno_music_project`. Pass a track dictionary from `songs()`, `"mp3"`
+or `"wav"`, a threading event and a synchronous `approve(title, format)`
+callback. The function returns the saved record or `None` if a credit is
+declined. Check the track ID before using `find_take()` to locate its output.
+
+An imported record has `source="library"`, one existing clip ID and no
+generation request key. The project stores returned lyrics with section labels
+in `request["lyrics"]` and exports them to `text/` at `record["lyrics_path"]`.
+For a clip already in a generated pair, the clip stores `library_lyrics` and
+`lyrics_path` independently of the original request. The importer reuses a
+valid audio file for the same ID and format. The Production Project reads the
+matching library text and strips section labels for alignment.
 
 ### Cover art
 
@@ -1948,7 +1966,7 @@ A music-based project can reuse the shared modules throughout the production pip
 6. Build the scene or slideshow plan. Generate missing stills or supply local images.
 7. Render video and apply the soundtrack and subtitle offset using the appropriate project workflow.
 
-The exported Suno lyrics are suitable for alignment because section tags and instruction text are removed. The audio records and images should be carried into the new project's resource folders using the project's import helpers. See the [music-video workflow](MUSIC_VIDEO_WORKFLOW.md) for the broader production sequence.
+The numbered generation exports in `metadata/` omit section tags and instructions. Apply `subtitle_lyrics()` to library exports in `text/` before aligning them. Use the project's import helpers to carry audio and images into its resource folders. See the [music-video workflow](MUSIC_VIDEO_WORKFLOW.md) for the broader production sequence.
 
 ### Tests and development commands
 

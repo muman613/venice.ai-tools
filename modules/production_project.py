@@ -58,7 +58,14 @@ class ProductionMix:
     audio: str
 
 
-def _generation_lyrics(project, generation):
+def _generation_lyrics(project, generation, clip):
+    if generation.get("source") == "library" or clip.get("library_lyrics"):
+        entry = clip if clip.get("library_lyrics") else generation
+        if saved := entry.get("lyrics_path"):
+            lyrics_file = (project.paths.root / saved).resolve()
+            if lyrics_file.is_relative_to((project.paths.root / "text").resolve()) and lyrics_file.is_file():
+                return subtitle_lyrics(lyrics_file.read_text(encoding="utf-8-sig")).strip()
+        return subtitle_lyrics(clip.get("library_lyrics") or generation["request"].get("lyrics", "")).strip()
     request = generation["request"]
     if request.get("instrumental"):
         return ""
@@ -74,7 +81,6 @@ def read_suno_takes(file):
     project = MusicProject.read(file)
     takes = []
     for generation in project.data["generations"]:
-        lyrics = _generation_lyrics(project, generation)
         for number, clip in enumerate(generation["clips"], start=1):
             outputs = clip.get("outputs", {})
             for audio_format in ("wav", "mp3"):
@@ -86,6 +92,7 @@ def read_suno_takes(file):
                 except ValueError:
                     continue
                 if valid_audio_file(path, audio_format):
+                    lyrics = _generation_lyrics(project, generation, clip)
                     takes.append(SunoTake(clip["id"], generation["number"], number,
                                           clip.get("title") or project.data["project_name"],
                                           path, lyrics))
