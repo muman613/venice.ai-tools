@@ -1,172 +1,285 @@
-# Suno Library CLI
+# List and download tracks with Suno Library CLI
 
-The `suno-library` command-line utility reads completed songs in your own
-Suno account, exports metadata and lyrics, keeps a local SQLite catalog, and
-downloads MP3 or WAV audio for local playback. It uses the same official MCP
-connection as the Suno Music Project GUI. Credit-required downloads need your
-explicit approval.
+Use `suno-library` to find completed tracks in your Suno account and save
+individual recordings as MP3 or WAV files. You can check whether a track
+requires a download credit before you save it.
 
-## Setup and browser profiles
+[Sign in](#1-sign-in) · [List tracks](#2-list-your-tracks) ·
+[Choose a recording](#3-choose-the-right-recording) ·
+[Check credits](#4-check-download-credits) · [Download](#5-download-the-track) ·
+[Play a file](#play-saved-audio) · [Work offline](#offline-catalog)
 
-Follow the [suite installation guide](../README.md#installation) to add
-`suno-library` to your terminal.
+## 1. Sign in
 
-In the Suno Music Project GUI, select **Settings → Suno Authorization Browser…**
-and choose your preferred Chrome profile (or the system browser).
+You need a Suno account, an internet connection and the
+[installed suite](../README.md#installation). Open a terminal and run
 
 ```bash
+suno-library --help
 suno-library login
 ```
 
-When needed, this opens the selected profile; the existing saved OAuth grant
-is reused when valid. Both programs use the same OAuth client registration,
-token file, and callback port 8767. Only one sign-in should be attempted at
-a time; avoid concurrently refreshing the shared credentials. A browser
-profile change selects the browser for the *next* authorization, not the
-account associated with an already cached token.
+If a browser opens, sign in to the Suno account that contains your tracks
+and approve access. The CLI reuses a valid sign-in from Suno Music Project.
+You can continue when the terminal prints
 
-If changing Suno accounts, close the GUI and run `logout` first (this removes
-the shared local authorization for both applications). Select your desired
-Chrome profile in the GUI and then log in again. Use a different local
-catalog database for the new account to avoid mixing tracks. The GUI and
-CLI intentionally share a single active Suno authorization; separate
-simultaneous account sessions are not supported.
-
-For remote authorization, use the shared manual callback flow:
-```bash
-suno-library --no-browser login
+```text
+Suno authorization and library access verified.
 ```
-Open the printed URL in any browser, authorize and paste the final redirect
-URL into the terminal when requested. See [Suno OAuth setup](suno-oauth-setup.md).
-No API key or Venice account is required. For local playback, install FFmpeg
-with `ffplay` on your `PATH` (on Ubuntu or Debian, `sudo apt install ffmpeg`).
 
-## Commands
+If you cannot open a browser on this computer, run `suno-library --no-browser login`.
+Open the printed link in a browser, authorize access and paste the final
+redirect URL into the terminal when prompted. See the
+[Suno OAuth setup guide](suno-oauth-setup.md#3-authorize-from-a-terminal).
+
+## 2. List your tracks
 
 ```bash
 suno-library list
-suno-library list --visibility private
-suno-library list --downloaded
-suno-library search "Splashing Down"
-suno-library versions "Splashing Down"
-suno-library export --format json -o songs.json
-suno-library export --format csv -o songs.csv
-suno-library lyrics "A Perfect World" -o lyrics.txt
-suno-library lyrics TRACK_UUID -o lyrics.txt
-suno-library sync
-suno-library sync --with-lyrics
-suno-library list --offline
-suno-library search "Splashing Down" --offline
-suno-library export --offline --format json -o catalog.json
-suno-library link TRACK_UUID ~/Videos/A-Perfect-World/project.json
-suno-library tools
 ```
 
-The CLI follows the server's pagination cursor (up to 50 songs per request)
-and deduplicates by track ID. All versions with different IDs are retained.
-The table view used by `list` and `search` includes each track's UUID, creation
-date, duration in `MM:SS` (whole seconds), and title. Tracks with missing or
-invalid duration metadata display `--:--`. This also applies to offline lists.
-When lyrics search matches multiple versions, select the desired ID and retry.
-Lyrics retain their original section markers; instrumentals may have no lyrics.
-JSON preserves the received metadata; CSV uses selected fields and escapes
-formula-like strings. Output files replace the specified path atomically;
-omitting `-o` writes to stdout. Search and list accept `--workspace-id`,
-`--visibility`, `--liked`, `--downloaded`, and `--origin`.
+Each row shows the **track ID**, creation date, duration in minutes and
+seconds, and title. Here is an example with two recordings of the same song.
 
-The default local catalog is
-`$XDG_STATE_HOME/suno-library/library.sqlite3` or
-`~/.local/state/suno-library/library.sqlite3`. It is separate from the shared
-OAuth credential file. A sync upserts tracks and does not delete records
-which disappear remotely. Existing lyrics and locally linked video projects
-are preserved. `--with-lyrics` retrieves details for each track, which can
-take time. The offline commands require a prior sync, and use only cached data;
-offline filtering is limited to title/style search.
+```text
+86d7dea1-ff1d-48e6-b29d-27d55f36e0af  2026-12-20  03:09  Harbor Light
+b6d7dea1-ff1d-48e6-b29d-27d55f36e0af  2026-12-21  03:42  Harbor Light
+```
 
-To use a different catalog, specify global flags before the subcommand:
+The long ID at the start of each row is the track’s UUID. Copy the entire
+ID, including hyphens. A duration of `--:--` means Suno supplied no usable
+duration. The CLI fetches all pages, up to 50 tracks per request, and
+counts each ID once. Deleted or unfinished tracks fall outside this list.
+
+To narrow the results, use one of these commands. Replace the example
+title with yours and keep the quotation marks around titles with spaces.
+
+| What you want to see | Command |
+| --- | --- |
+| Matches by title or style | `suno-library search "Harbor Light"` |
+| Tracks you liked | `suno-library list --liked` |
+| Private tracks | `suno-library list --visibility private` |
+| Public tracks | `suno-library list --visibility public` |
+| Tracks Suno marks as downloaded | `suno-library list --downloaded` |
+| Remasters | `suno-library list --origin remaster` |
+
+`--downloaded` reflects your Suno account history. A file may be on a
+different computer. You can also filter online lists and searches by
+`--workspace-id` or use `--origin upload`, `--origin cover` or
+`--origin extension`. Run `suno-library list --help` for all options.
+
+## 3. Choose the right recording
+
+For the 3-minute, 42-second recording in the example, copy the second
+row’s UUID. In Bash, run the following command, paste **your own track ID**
+at the prompt and press **Enter**. Keep this terminal open for the next steps.
+
+```bash
+read -r -p "Track ID: " TRACK_UUID
+```
+
+The commands below use `"$TRACK_UUID"` to refer to that ID. To choose another
+track, repeat the command and paste its ID.
+
+If you prefer to use the title, ask for numbered matches first.
+
+```bash
+suno-library versions "Harbor Light"
+```
+
+```text
+01  86d7dea1-ff1d-48e6-b29d-27d55f36e0af  2026-12-20  03:09  Harbor Light
+02  b6d7dea1-ff1d-48e6-b29d-27d55f36e0af  2026-12-21  03:42  Harbor Light
+```
+
+The CLI prefers exact title matches and numbers them oldest first, using
+the UUID to break ties. These numbers describe the current search results.
+Use the UUID for a recording you want to find again later.
+
+## 4. Check download credits
+
+```bash
+suno-library check-download "$TRACK_UUID" --format both
+```
+
+This checks MP3 and WAV separately without saving audio or spending a
+credit. The first line identifies the track. Check the title and ID before
+continuing. An example result looks like this.
+
+```text
+Harbor Light (b6d7dea1-ff1d-48e6-b29d-27d55f36e0af)
+MP3: available without a download credit
+WAV: available without a download credit
+```
+
+- **Available without a download credit** means you can save that format
+  with `--free-only`.
+- **Requires one download credit** means you can skip that format or
+  approve the credit when you download.
+- **Suno is preparing the file** means you can check again later.
+
+Suno counts multiple formats of the same song as one download. Use the
+live check to see what applies to your account.
+[Suno download allowances](https://help.suno.com/en/articles/13926209)
+
+## 5. Download the track
+
+For the example above, save the MP3 without spending a credit.
+
+```bash
+suno-library download "$TRACK_UUID" --format mp3 --free-only
+```
+
+The CLI prints the full path after `MP3: saved to`. If it finds a valid
+local copy for that ID and format, it prints `already saved at` and reuses
+the file. Repeat steps 3–5 for each recording you want.
+
+### Choose the format and folder
+
+MP3 is the default. Use `--format wav` for WAV or `--format both` for both
+formats. To save both in a folder of your choice, run
+
+```bash
+suno-library download "$TRACK_UUID" --format both --free-only --directory ~/Music/Suno
+```
+
+The CLI creates the folder if needed. Without `--directory`, it saves audio
+in `~/.local/state/suno-library/audio/` on Linux. If you set `XDG_STATE_HOME`,
+the folder is `$XDG_STATE_HOME/suno-library/audio/`. With `--state-dir`, it
+uses the `audio/` subfolder of that directory.
+
+The filename includes the title and UUID, for example
+`Harbor Light - b6d7dea1-ff1d-48e6-b29d-27d55f36e0af.mp3`. This keeps
+same-title recordings separate. The CLI replaces unsafe filename characters
+and shortens long titles. It also recognizes older files by UUID.
+
+### Approve a credit only when you want to spend it
+
+If a different track requires a credit, select its UUID as in step 3.
+To allow a credit prompt, leave out `--free-only`. For example, to request
+its WAV file, run
+
+```bash
+suno-library download "$TRACK_UUID" --format wav
+```
+
+If Suno requires a credit, the terminal asks
+
+```text
+Download "River Road" as WAV using one Suno download credit? [y/N]
+```
+
+Type `y` or `yes` and press **Enter** to approve. Press **Enter** alone or
+type `n` to decline. With `--free-only` or without an interactive terminal,
+the CLI skips formats that need a credit.
+
+### Download by title instead of ID
+
+If a title has one match, use the title alone.
+
+```bash
+suno-library download "River Road" --free-only
+```
+
+For several matches, use the number from `versions`. These commands select
+the second recording in the example.
+
+```bash
+suno-library check-download "Harbor Light" --version 2 --format mp3
+suno-library download "Harbor Light" --version 2 --format mp3 --free-only
+```
+
+The filename includes `version 02` when you use `--version`. A UUID already
+identifies a recording, so use `--version` only with a title.
+
+## Play saved audio
+
+Install FFmpeg with `ffplay` on your PATH. On Ubuntu or Debian, run
+`sudo apt install ffmpeg`. Playback uses local files and works offline.
+
+```bash
+suno-library play "$TRACK_UUID"
+suno-library play "$TRACK_UUID" --format wav
+suno-library play "$TRACK_UUID" --directory ~/Music/Suno
+```
+
+Use the same folder you used for the download. The player prefers MP3 and
+falls back to WAV. Press **Ctrl+C** to stop. You can also use a unique
+cached title. Each download saves the track’s metadata in the local catalog.
+
+## Troubleshooting
+
+| What happened | What to do |
+| --- | --- |
+| The command is missing | Check the [installation guide](../README.md#installation) and open a new terminal. |
+| The list shows the wrong account | Follow [Switch accounts](#switch-accounts). |
+| Several tracks have the same title | Copy the desired UUID or run `versions` and choose a number with `--version`. |
+| The download is incomplete | Check which format succeeded. With `--format both`, a skipped or failed format gives a nonzero exit status even if the other file saved. Retry just the missing format in the same folder. |
+| Suno is still preparing the file | The CLI waits up to eight minutes for each file. Run `check-download` again later, then retry when ready. |
+| Playback cannot find the file | Check the saved path and pass the same `--directory` or `--state-dir` used for the download. |
+
+## Offline catalog
+
+While connected, run `sync` to save metadata locally. Use `sync --with-lyrics`
+instead to fetch individual track details as well. This takes longer.
+Sync adds or updates records and preserves existing lyrics, project links
+and records that have disappeared from the online library.
+
+```bash
+suno-library sync
+suno-library list --offline
+suno-library search "Harbor Light" --offline
+suno-library export --offline --format json -o catalog.json
+```
+
+Offline mode reads cached metadata. Downloading audio still requires a
+connection. Offline search covers title and style. Use online mode for
+filters such as `--liked` and `--downloaded`.
+
+The default catalog is `~/.local/state/suno-library/library.sqlite3` or
+`$XDG_STATE_HOME/suno-library/library.sqlite3`. Put global options before
+the command. Use `--db` to change just the database, or `--state-dir`
+to keep both the catalog and audio in a different location.
+
 ```bash
 suno-library --db ~/Music/suno-personal.sqlite3 sync
 suno-library --db ~/Music/suno-personal.sqlite3 list --offline
 suno-library --state-dir ~/.local/state/suno-work sync
 ```
 
-## Check and download audio
-
-Use the track UUID from `list` or `search`, or enter the song title. If several
-versions match, the CLI lists numbered choices with their IDs and durations.
-Use `versions` to inspect those choices before downloading and `--version N`
-to select one by number. The library numbers are ordered by creation time,
-then by UUID when timestamps match. Suno's library metadata has no original
-take index, so these numbers identify the current library results. Use the
-track UUID when you need to identify a particular recording permanently.
-Use `list --downloaded` to find songs Suno marks as previously downloaded.
-According to [Suno's download rules](https://help.suno.com/en/articles/13926209),
-re-downloading an unlocked song in an available format uses no additional
-download credit. WAV availability depends on your plan.
+## Export metadata and lyrics
 
 ```bash
-suno-library versions "A Perfect World"
-suno-library check-download "A Perfect World" --format both
-suno-library check-download "A Perfect World" --version 2 --format both
-suno-library download TRACK_UUID --format mp3
-suno-library download "A Perfect World" --version 2 --format both --free-only
-suno-library download TRACK_UUID --format wav --free-only
-suno-library download TRACK_UUID --format both --directory ~/Music/Suno
+suno-library export --format csv -o songs.csv
+suno-library export --format json -o songs.json
+suno-library lyrics "$TRACK_UUID" -o lyrics.txt
 ```
 
-`check-download` asks Suno about the specified format without confirming a
-credit or fetching the audio file. It reports whether the download is available
-without a credit, needs one credit, or is still being prepared. A file being
-prepared can be checked again later. The default format for `check-download`
-and `download` is MP3. Select `--format both` to request MP3 and WAV separately.
+JSON preserves the returned metadata. CSV uses selected fields and escapes
+formula-like strings. Lyrics retain section markers. Instrumental tracks
+may lack lyrics. Omit `-o` to print to the terminal. Output files replace
+the specified path atomically.
 
-`download` checks for up to eight minutes while Suno prepares each file and
-saves the audio when Suno supplies an HTTPS download URL. If preparation times
-out, use `check-download` to check again later. If a credit is needed, answer `y` or
-`yes` at the terminal prompt to spend it. With `--free-only`, or when running
-without an interactive terminal, credit-required downloads are skipped. The
-command returns a nonzero exit status if any requested format is skipped or
-fails. Retry a skipped or failed format with the same command. Completed local
-files with valid audio signatures are reused.
+Use `suno-library link "$TRACK_UUID" ~/Videos/Harbor-Light/project.json`
+to associate a synced track with a local video project. Use
+`suno-library tools` to list the tools Suno exposes to your account.
 
-The default audio directory is `$XDG_STATE_HOME/suno-library/audio/` or
-`~/.local/state/suno-library/audio/`. New downloads use filenames such as
-`A Perfect World - TRACK_UUID.mp3` and, when using `--version 2`,
-`A Perfect World - version 02 - TRACK_UUID.wav`. Unsafe filename characters
-are replaced and overlong titles are shortened. The full UUID keeps separate
-recordings distinct. Previously downloaded files with UUID-only names and
-files using older song titles are recognized and reused by their UUID.
-When using `--directory`, the files are saved in that directory. The tool saves
-track metadata to the local SQLite catalog when downloading so titles can also
-be used for offline playback.
+## Switch accounts
 
-## Play saved audio
+The CLI and Suno Music Project share a single authorization. Close the
+desktop app and run `suno-library logout` to remove the saved local
+authorization for both. This keeps the catalog and downloaded files.
 
-```bash
-suno-library play "A Perfect World"
-suno-library play TRACK_UUID --format wav
-suno-library play TRACK_UUID --directory ~/Music/Suno
-```
-
-The `play` command runs `ffplay` in the terminal and uses local saved files.
-It prefers MP3 when available and falls back to WAV, or plays the format you
-select explicitly. For a title with several versions, use the track UUID from
-the `versions` output. Press **Ctrl+C** to stop playback. Use the same `--directory`
-if you downloaded to a custom location. Playback requires no Suno connection
-or credits.
+In Suno Music Project, choose **Settings → Suno Authorization Browser…**
+and select the desired Chrome profile or system browser. A profile change
+applies at the next sign-in. Run `suno-library login` and authorize the
+new account. Use a separate `--state-dir` for each account to keep their
+catalogs and downloads apart. See the
+[account switching guide](suno-oauth-setup.md#authorize-a-different-account).
 
 ## Scope and security
 
-The shared GUI grant may include permissions for generation, publishing and
-downloads. The library CLI permits library-list, library-search,
-audio-retrieve, and audio-download RPC calls. The `tools` command only
-enumerates tools. Signed audio URLs are used for the immediate download and
-are not printed or stored in the catalog. Keep the database, downloads,
-exports, and OAuth credentials private and out of Git.
-The CLI reads completed songs exposed by the authenticated library API;
-deleted or unfinished songs are outside its scope.
-
-Run the targeted regression tests from the repository root:
-```bash
-python -m unittest discover -s tests -p 'test_suno_library.py' -v
-```
+The CLI uses Suno’s library and audio tools over the shared MCP connection.
+It requires a Suno account and no Venice API key. The CLI uses signed audio
+URLs for the immediate download and keeps them out of the catalog and
+terminal output. Keep credentials, catalogs, exports and audio out of Git.
