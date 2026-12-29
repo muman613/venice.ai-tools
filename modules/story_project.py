@@ -8,6 +8,7 @@ from PySide6.QtCore import QLockFile
 
 from modules.document_queue import create_project, read_path, stored_path, write_new_file
 from modules.video_project import save_project
+from modules import shared_project as shared
 
 
 PROJECT_FILE = "project.venice-story-writer-project.json"
@@ -44,6 +45,8 @@ class StoryProject:
     entries: list[ChatEntry] = field(default_factory=list)
     context_start: int = 0
     _snapshot: bytes | None = field(default=None, init=False, repr=False)
+    _production: Path | None = field(default=None, init=False, repr=False)
+    _section: dict | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self):
         self.name = self.name or self.root.name
@@ -56,12 +59,12 @@ class StoryProject:
     @property
     def root(self):
         """Return the project folder."""
-        return self.output_dir.parent
+        return self._production.parent if self._production else self.output_dir.parent
 
     @property
     def file(self):
         """Return the manifest path."""
-        return self.root / PROJECT_FILE
+        return self._production or self.root / PROJECT_FILE
 
     @property
     def history(self):
@@ -79,10 +82,31 @@ class StoryProject:
         """Read and validate a story project directory without changing its files."""
         root = Path(directory).resolve(strict=True)
         path = root / PROJECT_FILE
+        if not path.exists() and not path.is_symlink() and (root / shared.PROJECT_FILE).exists():
+            return cls.load_production(root / shared.PROJECT_FILE)
         if path.is_symlink():
             raise ValueError("The project manifest cannot be a symbolic link.")
         snapshot = path.read_bytes()
         data = json.loads(snapshot)
+        project = cls._restore(root, None, data)
+        project._snapshot = snapshot
+        return project
+
+    @classmethod
+    def load_production(cls, file):
+        """Open the story section of a production or start a blank story in it."""
+        file = shared.manifest_path(file)
+        manifest = shared.read_manifest(file)
+        output = shared.output_directory(file, shared.STORY)
+        section = manifest["apps"].get(shared.STORY)
+        project = cls._restore(file.parent, output, section) if section is not None else cls(
+            output, name=manifest["name"])
+        project._production = file
+        project._section = section
+        return project
+
+    @classmethod
+    def _restore(cls, root, output, data):
         if (not isinstance(data, dict) or data.get("project_type") != PROJECT_TYPE
                 or data.get("version") != 1):
             raise ValueError("Choose a Story Writer project directory.")
@@ -91,7 +115,7 @@ class StoryProject:
             if folder not in ("output", "markdown"):
                 raise ValueError("Invalid story output folder.")
             project = cls(
-                root / folder, name=data["name"], export_directory=read_path(data["export_directory"], root),
+                output or root / folder, name=data["name"], export_directory=read_path(data["export_directory"], root),
                 formats=data["formats"], draft=data["draft"], context_start=data["context_start"],
             )
             for record in data["entries"]:
@@ -113,7 +137,6 @@ class StoryProject:
                 raise ValueError("Invalid story project history.")
         except (KeyError, TypeError) as exc:
             raise ValueError("Invalid story project records.") from exc
-        project._snapshot = snapshot
         return project
 
     def _output_path(self, number, suffix):
@@ -135,27 +158,21 @@ class StoryProject:
         """
         if filename is not None and Path(filename) != self.file:
             raise ValueError("Invalid story project manifest path.")
+        if self._production:
+            with shared.locked_manifest(self.file) as data:
+                shared.output_directory(self.file, shared.STORY)
+                section = shared.update_section(data, shared.STORY, self._section, self._payload())
+            self._section = section
+            if render_html is not None:
+                self._publish_production(render_html)
+            return
         lock = QLockFile(str(self.root / ".story-writer.lock"))
         if not lock.tryLock(3000):
             raise OSError("Another window is updating this project.")
         try:
             if self.file.is_symlink() or self.output_dir.is_symlink():
                 raise ValueError("The project manifest and output folder must be local files.")
-            self.formats = _formats(self.formats)
-            number = max((entry.number for entry in self.entries), default=0)
-            for entry in self.entries:
-                if entry.response is None or entry.number:
-                    continue
-                number = self._allocate_number(number)
-                entry.number = number
-                entry.formats = self.formats
-            payload = {
-                "project_type": PROJECT_TYPE, "version": 1, "name": self.name,
-                "output_dir": self.output_dir.name,
-                "export_directory": stored_path(self.export_directory, self.root),
-                "formats": self.formats, "draft": self.draft, "context_start": self.context_start,
-                "entries": [asdict(entry) for entry in self.entries],
-            }
+            payload = self._payload()
             changed = self._snapshot != json.dumps(payload, indent=2).encode("utf-8")
             if self._snapshot is not None and (changed or render_html is not None):
                 if self.file.read_bytes() != self._snapshot:
@@ -171,13 +188,42 @@ class StoryProject:
         finally:
             lock.unlock()
 
+    def _payload(self):
+        self.formats = _formats(self.formats)
+        number = max((entry.number for entry in self.entries), default=0)
+        for entry in self.entries:
+            if entry.response is None or entry.number:
+                continue
+            number = self._allocate_number(number)
+            entry.number = number
+            entry.formats = self.formats
+        return {
+            "project_type": PROJECT_TYPE, "version": 1, "name": self.name,
+            "output_dir": self.output_dir.name,
+            "export_directory": stored_path(self.export_directory, self.root),
+            "formats": self.formats, "draft": self.draft, "context_start": self.context_start,
+            "entries": [asdict(entry) for entry in self.entries],
+        }
+
+    def _publish_production(self, render_html):
+        # Keep the saved conversation even if a renderer or a file write fails.
+        with shared.locked_manifest(self.file) as data:
+            if data["apps"].get(shared.STORY) != self._section:
+                raise OSError("The story changed in another window. Reopen the project before exporting.")
+            shared.output_directory(self.file, shared.STORY)
+            self._export_responses(render_html)
+            for entry in self.entries:
+                for suffix in entry.formats:
+                    path = self._output_path(entry.number, suffix)
+                    shared.register_output(data, self.file, shared.STORY, path)
+
     def _export_responses(self, render_html):
         for entry in self.entries:
             for suffix in entry.formats:
                 path = self._output_path(entry.number, suffix)
                 if path.parent.is_symlink() or path.is_symlink():
                     raise ValueError(f"Cannot export to a symbolic link: {path}")
-                path.parent.mkdir(exist_ok=True)
+                path.parent.mkdir(parents=True, exist_ok=True)
                 if path.is_file():
                     continue
                 content = entry.response if suffix == "md" else render_html(entry.response)

@@ -235,17 +235,17 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `story_project` for history and exports, `tts` for narration. Venice chat runs in the script. |
 | Project Browser | [venice-ai-project-browser.py](../venice-ai-project-browser.py) | `project_browser`, `project_browser_gui`, `suite_storage`, `qt_worker` and `qt_menus`. |
 | Illustrated Story | [venice-ai-illustrated-story.py](../venice-ai-illustrated-story.py) | `illustrated_story_project`, `illustrated_story`, `markdown_converter`, `dictionary_menu`, `colorizer`, WeasyPrint and Qt PDF. |
-| Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library). |
+| Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library), `image_project`, `shared_project`. |
 | Reference to Image | [venice-ai-reference-to-image.py](../venice-ai-reference-to-image.py) | `reference_to_image`, `image_edit`, `image_edit_gui` and the character library in `video_project`. |
-| Image Editor | [venice-ai-image-edit.py](../venice-ai-image-edit.py) | `image_edit`, `image_edit_gui`. The executable dispatches to the CLI when arguments are supplied. |
-| Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_catalog`, `image_catalog_gui`, `image_edit` for image decoding and `colorizer` for highlighting. Arguments select CLI mode. |
-| Image Browser | [venice-ai-image-browser.py](../venice-ai-image-browser.py) | `image_catalog`, `image_catalog_browser_gui`, `image_edit_gui`, `qt_theme`, `qt_window`. An optional argument opens a catalog file or directory. |
+| Image Editor | [venice-ai-image-edit.py](../venice-ai-image-edit.py) | `image_edit`, `image_edit_gui`, `image_project`. `--production` opens the GUI with a shared project. Other arguments select CLI mode. |
+| Image to Text | [venice-ai-image-to-text.py](../venice-ai-image-to-text.py) | `image_to_text`, `image_to_text_gui`, `image_to_text_project`, `image_catalog`, `image_catalog_gui`, `image_edit` for image decoding and `colorizer` for highlighting. `--production` opens the shared project GUI. Other arguments select CLI mode. |
+| Image Browser | [venice-ai-image-browser.py](../venice-ai-image-browser.py) | `image_catalog`, `image_catalog_browser_gui`, `image_edit_gui`, `qt_theme`, `qt_window`. An optional argument opens a production JSON, catalog file or directory. |
 | Character Editor | [venice-ai-character-editor.py](../venice-ai-character-editor.py) | `character_editor`, `character_editor_gui`, `video_project`, `slideshow_project`, `image_edit`, `image_edit_gui`, `qt_theme`. |
-| Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution, `video_project` for duration choices and exclusive file publication, `mediaman` for remote selection and transfers. The Project Builder reuses the video generation worker. |
-| Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `music_video`, `project_wizard`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
+| Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution, `video_project` for duration choices and exclusive file publication, `mediaman` for remote selection and transfers, `video_production` for the shared project. The Project Builder reuses the video generation worker. |
+| Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `video_production`, `music_video`, `project_wizard`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
 | Music Slideshow | [venice-ai-slideshow-project.py](../venice-ai-slideshow-project.py) | `slideshow_project`, `image_edit`, `music_video`, `video_project`, `project_wizard`, `title_preview`, `tts`, `qt_theme`. |
 | Suno Library CLI | [suno-library.py](../suno-library.py) | `suno_mcp`, SQLite, CSV, JSON. |
-| Production Project | [venice-ai-production.py](../venice-ai-production.py) | `production_project`, `production_project_gui`, `suno_music_project`, `audio_post_processing`, `video_editor`. |
+| Production Project | [venice-ai-production.py](../venice-ai-production.py) | `production_project`, `production_project_gui`, `shared_project`, `story_project`, `tts_project`, `suno_music_project`, `audio_post_processing`, `video_editor`. |
 | Non-linear Video Editor | [venice-ai-nlve.py](../venice-ai-nlve.py) | `video_editor`, `video_editor_preview`, `video_editor_gui`, `music_video`, `qt_theme`, `qt_window`. |
 | Suno Music Project | [suno-ai-music-project.py](../suno-ai-music-project.py) | `suno_mcp`, `suno_music_project`, `venice_songwriting`, `slideshow_project`, `tts`, `qt_theme`. |
 | Audio Post-Processing | [venice-ai-audio-post-processing.py](../venice-ai-audio-post-processing.py) | `audio_post_processing`, `audio_timeline`, `audio_timeline_gui`, `audio_post_processing_gui`, `music_video`, `qt_theme`. |
@@ -703,8 +703,8 @@ text_file_to_mp3(
 | `project.add_files(files, *, model, voice, response_format, review_html)` | Add distinct supported files with the given settings and reserve unique MP3 names. Return the number added. |
 | `project.add_directory(directory, *, model, voice, response_format, review_html)` | Save the scan root and import its documents recursively with the supplied settings. Return the number added. |
 | `project.save(filename, *, new=False)` | Atomically write the project JSON. |
-| `TtsProject.load(filename)` | Validate the JSON and return a project. Retain missing sources. Restore interrupted jobs and completed jobs with missing output as queued. |
-| `SpeechJob(source, output, model, voice, response_format, review_html, status="queued", error="", origin=None)` | Store the source and output as `Path` objects with per-file settings and state. |
+| `TtsProject.load(filename)` | Open a standalone queue or the `text_to_speech` section of a production. `in_production` identifies a queue with a fixed `tts/audio/` destination. Retain missing sources. Restore interrupted jobs and completed jobs with missing output as queued. |
+| `SpeechJob(source, output, model, voice, response_format, review_html, status="queued", error="", origin=None)` | Store the source and output as `Path` objects with per-file settings and state. For a production copy, `origin` identifies the external file for deduplication. |
 
 `TextToSpeechWindow.start_conversion(*, regenerate=False, clear_output=False)` scans the saved directories and applies the displayed settings to new documents. It processes queued and failed jobs. With `regenerate=True`, the window asks for confirmation and also queues completed jobs with their existing settings. With `clear_output=True`, it confirms regeneration and deletion together, saves the pending queue for an open project and deletes the assigned MP3s before starting the worker. A deletion error stops the run with the jobs queued.
 
@@ -935,7 +935,7 @@ Remote input and completed output fields use `mediaman:https://media.example/v1/
 
 | API | Behavior |
 | --- | --- |
-| `RenderProject.load(path)` | Reads a `Path` and returns a validated project. Invalid data raises `ValueError`. |
+| `RenderProject.load(path)` | Read a standalone project or an existing generator section. `RenderProject.from_data(data)` validates a native payload and restores the model. Invalid data raises `ValueError`. |
 | `project.validate_name()` | Raises `ValueError` for an empty name, path separators, a null character or a dot directory name. |
 | `project.validate_media()` | Checks MediaMan references and pending destinations on save and load. |
 | `mediaman.remote(value)` | Tests for a MediaMan reference prefix. |
@@ -947,8 +947,8 @@ Remote input and completed output fields use `mediaman:https://media.example/v1/
 | `VideoWindow.stage_images(source, references, settings)` | Resolves remote inputs into a temporary workspace and updates the worker's end-image setting. `clear_images()` releases it. |
 | `VideoWindow.local_directory()` | Returns the project parent for remote output, or the selected local directory. |
 | `VideoWindow.publish_remote(render)` and `retry_upload()` | Save upload receipts and retry completed renders without contacting Venice. |
-| `project.manual_clip_paths(durations, reference_files, directory=None)` | Computes local scene paths using the stable media IDs for remote inputs. Pass the project parent for remote output. |
-| `project.save(path, *, new=False)` | Writes UTF-8 JSON using `QSaveFile` for updates and exclusive creation for `new=True`. The window holds a `QLockFile` while a project is open. |
+| `project.manual_clip_paths(durations, reference_files, directory=None, *, production_root=None)` | Computes local scene paths using the stable media IDs for remote inputs. Pass the project parent for remote output. |
+| `project.save(path, *, new=False, production=None)` | Writes a production section when supplied, or standalone UTF-8 JSON using `QSaveFile` for updates and exclusive creation for `new=True`. The window holds a `QLockFile` while a project is open. |
 | `project.next_output(directory=None)` | Returns the next `(index, Path)` after the highest recorded index, skipping occupied filenames. The directory defaults to `output_directory`. |
 | `VideoWindow.character_library()` | Returns shared characters and, for an open project, local entries under the JSON file’s parent. |
 | `VideoWindow.character_inputs(option, reference_count)` | Resolves the selected keys and returns continuity text and ordered image paths or deferred MediaMan characters. Missing characters raise `ValueError`. On models supporting flat references, the first character image uses index `reference_count + 1`. |
@@ -964,7 +964,7 @@ The main **Aspect ratio** selector and **Model Settings…** edit the same
 | `VideoWindow.can_continue_from_previous()` | Checks for manual image-to-video mode, a model offering combined inputs and an empty starting image. |
 | `VideoWindow.update_continuation_control()` | Updates visibility and availability of **Use previous frame**. |
 | `RenderProject.uses_continuation` | Checks for image-to-video mode with a starting image or an enabled `continue_from_previous` flag. |
-| `RenderProject.manual_clip_paths(durations, reference_files)` | Returns clip paths under the project's scene folder. Each filename reflects the prompt, model, settings, source media and duration. With frame continuity, later clips also depend on the preceding scene. |
+| `RenderProject.manual_clip_paths(durations, reference_files, directory=None, *, production_root=None)` | Returns clip paths under the project's scene folder. Each filename reflects the prompt, model, settings, source media and duration. With frame continuity, later clips also depend on the preceding scene. |
 | `VideoWindow.load_scene_plan()` | Reads a matching segment JSON file, reconstructs prompts with the current inputs and offers to reuse adjacent completed clips. This action makes no API calls. |
 | `VideoWindow.assemble_video()` | Assembles the current manual clips locally and publishes the next numbered render. |
 value. `VeniceVideoWorker.clip_payload()` sends the selected ratio to both
@@ -1007,7 +1007,7 @@ This module manages global and project-local character descriptions and referenc
 - `reference_image(directory=None, *, parent=None)` returns `None` for a description-only character, a single image path, or a combined JPEG. Local sheets are cached under `.reference-sheets/` beside the images. For any remote view, supply a temporary directory for the downloads and sheet. A Qt parent displays transfer progress. Background workers omit the parent. Missing local images raise `FileNotFoundError`.
 - `CHARACTER_IMAGE_FIELDS` lists the three persisted reference-path attributes.
 
-`Scene(number, duration_seconds, prompt="", character_names=[])` is a mutable dataclass representing a numbered clip, duration, prompt and list of selection keys referring to the global and project-local libraries. Each instance owns its character-name list. `Scene.from_dict(value)` restores scene values and accepts missing optional fields.
+`Scene(number, duration_seconds, prompt="", character_names=[], clip_path="")` is a mutable dataclass representing a numbered clip, duration, prompt and list of selection keys referring to the global and project-local libraries. Each instance owns its character-name list. `clip_path` links a saved generator MP4 in a production. `Scene.from_dict(value)` restores scene values and accepts missing optional fields.
 
 Important constants are `APP_DATA_DIR` (under the user's local application data directory), `CHARACTERS_PATH` (the persistent library JSON), `TAIL_DURATIONS` (default supported scene lengths of 10, 15 and 30 seconds), and `SCENE_DURATION_TOLERANCE_SECONDS` (one second).
 
@@ -1023,6 +1023,7 @@ with two characters of the same name.
 | `save_characters(characters, path=CHARACTERS_PATH, *, expected_contents=None)` | Imports external local image files, persists relative paths or MediaMan references using a locked atomic JSON update, and returns resolved character records. The optional prior-content check avoids overwriting a concurrent library update during migration. |
 | `update_character(original, updated, path=CHARACTERS_PATH)` | Creates (`original=None`), replaces or deletes (`updated=None`) one character under a write lock. Checks that the existing record still matches `original`, rejects duplicate names in that library, and returns the saved character or `None` after deletion. |
 | `load_project_characters(paths, global_characters=None)` | Combines the global library (or a supplied list) with characters from `paths.character_library`, marking the latter as project-local. Returns a combined list with distinct selection keys. |
+| `import_project_asset(source, directory, *, reuse=True)` | Copy an external input with collision-safe naming. Set `reuse=False` to keep separate copies of identical files. |
 | `project_document_root(project_file, data)` | Resolves a video project's recorded media root, including legacy relative or absolute paths. |
 
 The global character library lives in `~/.local/share/venice-ai-video/characters.json`. A project-local library lives in `<project>/characters/characters.json`. Each library has its own adjacent `images/` folder for copied references. Library loading can modify the stored JSON if legacy references need migration. Use a dedicated temporary library path for tests and sample projects.
@@ -1036,7 +1037,7 @@ Source files [modules/character_editor.py](../modules/character_editor.py) and
 | --- | --- |
 | `VIEWS` | Ordered mapping of `Front`, `Side` and `Back` to the three character image-path fields. |
 | `VIEW_DIRECTIONS` | Required angle instructions for each single-view generation. |
-| `character_project_paths(project_file)` | Validates a supported video, slideshow, Suno or Reference to Image project document and returns its `ProjectPaths`. Video Generator uses the JSON parent. Video Project Builder can have a separately recorded media root. |
+| `character_project_paths(project_file)` | Validates a supported production, video, slideshow, Suno or Reference to Image project document and returns its `ProjectPaths`. Video Generator uses the JSON parent. Video Project Builder can have a separately recorded media root. |
 | `view_prompt(character, view, *, use_reference=None)` | Combines the character name, description and authored generation prompt with the required angle and full-body composition. When `use_reference=True`, includes reference-image continuity instructions for any angle. The default includes continuity instructions for side and back views. |
 | `generation_settings(model, aspect_ratio, *, resolution=None, safe_mode=False)` | Validates framing and returns text-image settings. An explicit tier selects resolution sizing. Otherwise the editor uses automatic sizing with the advertised default or first tier. Quality uses the model default or `high`. |
 | `estimate_character_costs(text_model, edit_model, aspect_ratio, missing, *, resolution=None)` | Returns `(front, total, remaining)` in USD using the front request's sizing and the default edit price. `missing` is an iterable of distinct view names. Each unavailable estimate is `None`. |
@@ -2394,6 +2395,129 @@ are relative to the production root. Each mix has a native NLVE timeline in that
 root so the existing NLVE serializer writes relative asset paths. Publishing
 uses a lock with a fresh manifest read to preserve concurrent updates.
 
+The optional `apps` object stores native version 1 payloads under
+`story_writer` and `text_to_speech`. The `resources` object uses relative output
+paths as IDs. Each resource has an `app` and a `type`. Narration can also
+reference a registered story by its `source` ID. Older productions start with
+empty objects. For external narration inputs, `source` points to a copy in
+`tts/documents/`. The optional `origin` and external scan roots retain their
+absolute paths for rescans. The queue reads its copy even after the original
+folder becomes unavailable. Older queues with external sources remain readable.
+
+`modules.shared_project.manifest_path(file)` resolves the parent directory of
+a project JSON, including relative paths with `..`, and preserves the filename
+for symbolic link checks. `modules.shared_project.locked_manifest(file)` yields the latest manifest under
+the production lock and commits changes atomically on successful exit.
+`update_section(data, app, snapshot, payload)` checks the previously loaded
+section and returns the normalized replacement. A stale section raises
+`OSError`. Within the same lock, `register_output(data, file, app, path, source=None)`
+indexes an existing output. `available_resources(file)` returns known, existing
+outputs keyed by relative path. `read_manifest(file)` validates the shared
+envelope, and `output_directory(file, app)` resolves a managed directory.
+`save_manifest(file, data)` writes the initial manifest or commits a locked edit.
+
+```python
+from modules.story_project import StoryProject
+from modules.tts_project import TtsProject
+from modules.shared_project import available_resources
+
+story = StoryProject.load_production(project.file)
+speech = TtsProject.load(project.file)
+story.save(render_html=render_html)
+speech.save(project.file)
+resources = available_resources(project.file)
+```
+
+Here `project` is an open `ProductionProject` and `render_html` converts a
+Markdown response to HTML. Saving the queue records its settings and completed
+MP3s. Conversion runs separately.
+
+### Shared image tools
+
+The image apps use `apps.image_generator` for the filename prefix,
+`apps.image_editor.revisions` for saved edit parents, prompts and models,
+`apps.image_to_text` for native history and settings, and `apps.character_editor`
+for an index of local character views. Image Browser reads the shared catalog
+without writing a separate database. The image resource type covers PNG,
+JPEG and WebP. `shared_project.image_resource(file, key)` resolves a registered
+image. `manifest_lock(file)` holds the production lock for operations that
+commit their own media and manifest together.
+
+`modules.image_project.generator_settings(file)` returns the current section
+and output directory. `save_generation(file, snapshot, prefix, paths=())`
+stores settings and publishes generated paths. `load_revision(file, key)`
+returns the original path, an `EditSession` and the mapping from revision
+indices to IDs. `save_revision(file, session, source, saved)` publishes the
+selected edit and its unsaved ancestors, returning the updated mapping.
+`character_editor.index_production_characters(file, characters)` refreshes
+the production index from the project-local library.
+
+```python
+from modules.image_project import load_revision
+from modules.shared_project import available_resources
+
+images = [key for key, item in available_resources(project.file).items()
+          if item["type"] == "image"]
+if images:
+    source, session, saved = load_revision(project.file, images[0])
+```
+
+The image GUI entry points accept a production JSON and an optional image ID.
+Image Editor and Image to Text require `--production` before the JSON to
+distinguish their GUI from their command-line tools. For example,
+
+```bash
+venice-ai-image-edit --production project.venice-suite.json image-generator/images/boat.png
+venice-ai-image-to-text --production project.venice-suite.json image-generator/images/boat.png
+venice-ai-image-browser project.venice-suite.json
+```
+
+`ImageEditorWindow.open_production(file, key=None)` opens a production session.
+`CharacterEditorWindow.use_production_image(key)` starts a new local draft with
+the selected front view. `ImageGenerationWindow.load_project(filename)` opens
+a native generator project or production. Its `activate_project` method accepts
+the optional `production` and `section` keyword arguments.
+
+### Shared video projects
+
+`modules.video_production.VideoSection(file, app)` uses
+`shared_project.VIDEO_GENERATOR` or `shared_project.VIDEO_BUILDER`. These
+select `apps.video_generator` and `apps.video_project_builder`. The section
+stores the native generator version 1 or builder version 2 payload with
+production-relative media paths. `load()` returns an editable dictionary with
+absolute paths, or `None` for a new section. `save(payload, outputs=())`
+checks the original section under the lock and registers completed MP4s.
+`import_input(value, directory)` reuses internal files or copies external
+ones. `prepare_generator(project)` copies local starting, reference and
+end images and preserves MediaMan resource IDs. `builder_paths()` checks the Builder's media directories and
+returns `ProjectPaths`. `shared_project.resource_path(file, key, kinds)`
+validates a resource ID against the allowed types.
+
+```python
+from modules.shared_project import VIDEO_BUILDER, VIDEO_GENERATOR
+from modules.video_production import VideoSection
+
+generator = VideoSection(project.file, VIDEO_GENERATOR)
+builder = VideoSection(project.file, VIDEO_BUILDER)
+render_history = (generator.load() or {}).get("renders", [])
+scene_plan = (builder.load() or {}).get("scenes", [])
+```
+
+`VideoWindow.activate_project(path, new_project=None, *, image_id=None)` opens
+the generator and optionally calls `use_production_image(source)` with an
+image path. `ProjectWindow.startup_project(project_path=None, resource_id=None)`
+and `load_project(path, *, resource_id=None)` accept an image, MP3 or
+generator MP4. `ProjectGenerationWorker` accepts `production=None` as an
+optional argument for worker autosaves and publishing. `imported_clip(scene)`
+returns the verified path and duration. A linked clip bypasses generation
+and trimming. When a manual cache uses `production_root`, its media keys are
+relative so the same clips remain reusable after a folder move.
+
+```bash
+venice-ai-video project.venice-suite.json image-generator/images/boat.png
+venice-ai-video-project project.venice-suite.json video-generator/output/Harbor-1.mp4
+```
+
 | Interface | Behavior |
 | --- | --- |
 | `read_suno_takes(file) -> list[SunoTake]` | Read a Suno manifest without editing it. Each take has the Suno clip ID, generation number, take number, title, local audio path, and matching untimed lyrics. |
@@ -2571,7 +2695,8 @@ when available.
 | Project API | Behavior |
 | --- | --- |
 | `ImageToTextProject.create(directory, name=None, *, settings=None)` | Create or reuse the named project folder beneath an existing parent and add the manifest and missing resource directories. With `name=None`, initialize the supplied existing directory. Existing projects are protected from replacement. |
-| `ImageToTextProject.load(directory)` | Load and validate the manifest and internal file references. |
+| `ImageToTextProject.load(directory)` | Load a standalone or production folder and validate its internal references. |
+| `ImageToTextProject.load_production(file)` | Open the `image_to_text` section, using `image-to-text/` as the root for archived images and HTML. Preserve originals and record a registered source as `ProjectImage.source_id`. |
 | `project.save(settings=None, *, render_story=story_html)` | Atomically save the `ProjectSettings` and existing history and restore missing description files. |
 | `project.restore_missing_descriptions(*, render_story=story_html)` | Restore missing or previously unexported story files from recorded descriptions, preserve existing story files, and return the number of files restored. The GUI invokes this on project open. |
 | `project.save_as(directory, name, *, settings=None, render_story=story_html)` | Create an independent named copy of a project with recorded images, descriptions, and HTML exports. Keep the record numbers and rename assets and relative links for the copy. Return the new `ImageToTextProject`. |
@@ -2608,8 +2733,9 @@ filename and JSON format requirements. The description string uses Markdown.
 
 | Directory catalog API | Behavior |
 | --- | --- |
-| `scan_directory(directory)` | Return absolute PNG, JPEG, and WebP paths from the directory and its descendants, sorted by relative path. Skip symlinks and nested Image to Text projects. Reject a scan root inside a project. |
+| `scan_directory(directory)` | Return absolute PNG, JPEG, and WebP paths from the directory and its descendants, sorted by relative path. Skip symlinks, nested Image to Text projects and productions. Reject a scan root inside a project. |
 | `catalog_image_file(directory, image_path)` | Resolve a catalog-relative image path to a regular file. Reject absolute paths, traversal, unsupported extensions, and symlinks in the path with `ValueError`. Missing images raise `FileNotFoundError`. |
+| `read_production_catalog(file)` | Return the production JSON path and a tuple of `CatalogRecord` entries for registered images. Use the latest linked description when available. |
 | `read_catalog(database)` | Open an existing SQLite file or the default database in a supplied directory in read-only mode. Return `(Path, tuple[CatalogRecord, ...])` with the resolved database path and records ordered by relative path. Missing linked files retain their records. Invalid databases raise `sqlite3.Error`, invalid record fields raise `ValueError`, and missing database paths raise `OSError`. |
 | `CatalogRecord.image_file(directory)` | Resolve the record's existing image in the catalog tree with `catalog_image_file`. |
 | `suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS, additional_instructions="")` | Load one supported image and send `CATALOG_PROMPT` through `describe_image`. Append `additional_instructions` after the built-in prompt when it contains text. Parse the JSON filename and description, sanitize the proposed name, preserve its extension, and return a `CatalogSuggestion`. Reject incomplete or invalid responses with `ImageToTextError`. |
@@ -2879,8 +3005,10 @@ path rules as source files. `read_directories(data, root)` returns a list of
 paths and defaults to an empty list for older projects.
 `add_directory(project, directory, add_files, *, exclude=None)` passes the
 scan results to `add_files`, records the root and returns the added count.
-`scan_directories(project, *, exclude=None)` returns new source paths in
+`scan_directories(project, *, exclude=None, skip_missing=False)` returns new source paths in
 folder order, omitting queued sources and duplicates across overlapping trees.
+Production narration sets `skip_missing=True` to leave unavailable scan roots
+in the queue for future scans.
 
 This offline example creates a fresh project and renders its documents with
 the sample dictionary.
@@ -3018,7 +3146,7 @@ timeline available for retry.
 
 [modules/story_project.py](../modules/story_project.py) stores a version 1
 `project.venice-story-writer-project.json` beside the project’s resource folders. `StoryProject.create(parent, name)` creates or reuses a named folder.
-`StoryProject.load(directory)` reads the folder and validates the manifest.
+`StoryProject.load(directory)` reads a standalone story or a production folder. `StoryProject.load_production(file)` opens the story section directly from the shared JSON.
 Both return a `StoryProject`. The `root`, `file` and `output_dir` paths identify
 the project, manifest and Markdown output folder. New projects store HTML replies in `html/`. Older projects retain `output/` for both formats.
 

@@ -1942,7 +1942,15 @@ def main():
     """Run the PySide6 Venice story writer."""
     app = QApplication(sys.argv)
     window = StoryWriterWindow()
-    open_startup_project(app, window.open_project)
+    if sys.argv[1:2] == ["--project"]:
+        open_startup_project(app, window.open_project)
+    elif len(sys.argv) > 1:
+        try:
+            window._set_project(StoryProject.load_production(sys.argv[1]))
+            window.save_project()
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(window, "Could not open production", str(exc))
+            return 1
     window.show()
     return app.exec()
 

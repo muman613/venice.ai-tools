@@ -45,6 +45,12 @@ venice-ai-image-edit
 ```
 
 The File menu opens an image, saves the selected revision, or quits the editor.
+
+For a shared project, select an image in [Production Project](venice-ai-production-user-manual.md#create-edit-and-describe-images)
+and choose **Image Editor** and **Open with image**. **Save Image** records the
+chosen revision and its ancestors in `image-editor/images/`. Select the saved
+edit in Production Project to restore its history. To start with an external
+image, choose **Open** without a selected image, then **Open Image…**.
 Use **View → Toggle Full Screen** (`F11`) to enter or leave full-screen mode.
 The Help menu provides **About Venice AI Image Editor…**.
 

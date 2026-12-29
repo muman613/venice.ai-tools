@@ -3,6 +3,14 @@
 Browse the images and descriptions saved by **Image to Text → Directory Catalog**.
 The browser reads the catalog locally and works without a Venice API key.
 
+## Browse a production
+
+Choose **Open Catalog…** and select `project.venice-suite.json`, or choose
+**Image Browser** under **Image tools** in [Production Project](venice-ai-production-user-manual.md#create-edit-and-describe-images).
+The browser lists registered images and their latest descriptions, including
+images awaiting a description. Select **Reload Catalog** after saving more
+images or descriptions. The browser reads the production locally.
+
 ## Open a catalog
 
 1. In [Image to Text](venice-ai-image-to-text-user-manual.md#catalog-a-directory-of-images),

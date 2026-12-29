@@ -57,6 +57,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from modules import shared_project as shared
+from modules.video_production import VideoSection
 from modules import mediaman
 from modules.music_video import OperationCancelled, ProjectPaths, run_cancellable, stored_project_path
 from modules.video_project import project_asset
@@ -249,6 +251,15 @@ class RenderProject:
     def load(cls, path):
         """Validate a generator document before replacing the active project."""
         data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("project_type") == shared.PROJECT_TYPE:
+            data = VideoSection(path, shared.VIDEO_GENERATOR).load()
+        project = cls.from_data(data)
+        project._project_paths(path.parent, loading=True)
+        return project
+
+    @classmethod
+    def from_data(cls, data):
+        """Validate a native generator payload and restore its model choices."""
         if not isinstance(data, dict) or data.pop("version", None) != 1:
             raise ValueError("Expected a version 1 Video Generator project.")
         try:
@@ -305,7 +316,6 @@ class RenderProject:
                     for render in project.renders):
                 raise ValueError("Invalid render history.")
             project.validate_media()
-            project._project_paths(path.parent, loading=True)
             return project
         except (KeyError, TypeError, AttributeError) as exc:
             raise ValueError("Invalid Video Generator project.") from exc
@@ -348,10 +358,16 @@ class RenderProject:
             if "scene_files" in render:
                 render["scene_files"] = [convert(value) for value in render["scene_files"]]
 
-    def save(self, path, *, new=False):
+    def save(self, path, *, new=False, production=None):
         """Atomically replace the project document after writing all settings."""
         self.validate_name()
         self.validate_media()
+        if production is not None:
+            production.prepare_generator(self)
+            production.save({"version": 1, **asdict(self)}, [row["output"] for row in self.renders])
+            return
+        if Path(path).name == shared.PROJECT_FILE:
+            raise ValueError("Open the production before saving its video settings.")
         snapshot = deepcopy(self)
         snapshot._project_paths(path.parent, loading=False)
         data = json.dumps({"version": 1, **asdict(snapshot)}, indent=2, ensure_ascii=False)
@@ -379,7 +395,7 @@ class RenderProject:
         """Indicate whether later manual scenes depend on the preceding clip."""
         return self.mode == IMAGE_TO_VIDEO_MODE and bool(self.starting_image or self.continue_from_previous)
 
-    def manual_clip_paths(self, durations, reference_files, directory=None):
+    def manual_clip_paths(self, durations, reference_files, directory=None, *, production_root=None):
         """Identify each clip by its authored prompt, settings, inputs and any preceding frame."""
         root = Path(directory or self.output_directory).expanduser().resolve()
         directory = root / f"{self.name}-scenes-{self.scene_cache_id}"
@@ -396,13 +412,20 @@ class RenderProject:
                 continue
             path = Path(filename).resolve()
             stat = path.stat()
+            if production_root and path.is_relative_to(production_root):
+                path = path.relative_to(production_root)
             media.append((str(path), stat.st_size, stat.st_mtime_ns))
-        framing = (self.mode, self.model.model_id, self.model_settings, media)
+        settings = self.model_settings
+        if production_root and settings.get("end_image_url"):
+            end = Path(settings["end_image_url"])
+            if end.is_relative_to(production_root):
+                settings = {**settings, "end_image_url": end.relative_to(production_root).as_posix()}
+        framing = (self.mode, self.model.model_id, settings, media)
         clips = []
         previous = None
         for index, duration in enumerate(durations):
             prompt = self.scene_prompts[index].strip()
-            final_image = self.model_settings.get("end_image_url") if index == len(durations) - 1 else None
+            final_image = settings.get("end_image_url") if index == len(durations) - 1 else None
             inputs = (framing, duration, prompt, previous, final_image)
             digest = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()[:24]
             clips.append(directory / f"scene-{index + 1:02d}-{digest}.mp4")
@@ -3302,6 +3325,7 @@ class VideoWindow(QMainWindow):
         self.model_settings = {}
         self.project_path = None
         self.project_lock = None
+        self.production = None
         self.project = None
         self.pending_render = None
         self.input_workspace = None
@@ -3810,15 +3834,32 @@ class VideoWindow(QMainWindow):
             return False
         return self.activate_project(Path(filename).resolve())
 
-    def activate_project(self, path, new_project=None):
+    def activate_project(self, path, new_project=None, *, image_id=None):
         """Hold an exclusive project lock while editing and rendering."""
-        lock = self.project_lock if path == self.project_path else QLockFile(str(path) + ".lock")
+        path = shared.manifest_path(path)
+        production = None
+        is_production = path.name == shared.PROJECT_FILE
+        suffix = ".video-generator.lock" if is_production else ".lock"
+        lock = self.project_lock if path == self.project_path else QLockFile(str(path) + suffix)
         lock.setStaleLockTime(0)
         if lock is not self.project_lock and not lock.tryLock(0):
             QMessageBox.warning(self, "Project unavailable", f"Could not lock {path}.")
             return False
         try:
-            if new_project is None:
+            if new_project is None and is_production:
+                production = VideoSection(path, shared.VIDEO_GENERATOR)
+                data = production.load()
+                if data is None:
+                    model = VideoModelOption(DEFAULT_IMAGE_VIDEO_MODEL, DEFAULT_IMAGE_VIDEO_MODEL,
+                                             durations=fallback_video_durations(DEFAULT_IMAGE_VIDEO_MODEL),
+                                             resolutions=fallback_video_resolutions(DEFAULT_IMAGE_VIDEO_MODEL))
+                    project = RenderProject(production.name, IMAGE_TO_VIDEO_MODE, model, str(production.output))
+                    project.validate_name()
+                else:
+                    project = RenderProject.from_data(data)
+                if image_id:
+                    source = str(shared.image_resource(path, image_id))
+            elif new_project is None:
                 project = RenderProject.load(path)
             else:
                 if path.exists():
@@ -3833,6 +3874,7 @@ class VideoWindow(QMainWindow):
         if self.project_lock is not None and self.project_lock is not lock:
             self.project_lock.unlock()
         self.project_lock = lock
+        self.production = production
         self.project_path = path
         self.project = project
         self.history_unsaved = False
@@ -3841,13 +3883,31 @@ class VideoWindow(QMainWindow):
         self.project_name_edit.setText(project.name)
         self.project_name_edit.setToolTip(str(path))
         self.set_character_names(project.character_names)
+        self.output_dir_edit.setReadOnly(bool(production))
+        self.output_dir_button.setEnabled(not production)
+        self.remote_output_button.setEnabled(not production)
         self.output_dir_edit.setText(project.output_directory)
         self.update_output_preview()
         if new_project is None:
             self.restore_project(project)
+            if production and image_id:
+                self.use_production_image(source)
         action = "created" if new_project is not None else "opened"
         self.status_label.setText(f"Project {action}: {path.name}")
         return True
+
+    def use_production_image(self, source):
+        """Use a selected image as the opening frame or as a reference on reference-only models."""
+        if self.selected_generation_mode() != IMAGE_TO_VIDEO_MODE:
+            with QSignalBlocker(self.generation_mode_combo):
+                self.generation_mode_combo.setCurrentIndex(self.generation_mode_combo.findData(IMAGE_TO_VIDEO_MODE))
+            self.populate_models()
+        option = self.selected_video_option()
+        if option.max_reference_images and not option.allows_reference_start:
+            self.reference_files = [source]
+            self.update_reference_files_text()
+        else:
+            self.source_file_edit.setText(source)
 
     def restore_project(self, project):
         """Restore the saved model offline and refresh choices from a cached catalog."""
@@ -3871,7 +3931,7 @@ class VideoWindow(QMainWindow):
         self.multiplier_spin.setValue(project.multiplier)
         self.update_prompt_mode()
         self.scene_combo.setCurrentIndex(min(project.scene_index, self.scene_combo.count() - 1))
-        if project.mode not in self.catalog and has_venice_credentials(self.api_key):
+        if not self.production and project.mode not in self.catalog and has_venice_credentials(self.api_key):
             self.load_video_models()
 
     def _save_project_inputs(self, project, path, *, new=False):
@@ -3908,11 +3968,19 @@ class VideoWindow(QMainWindow):
         if project.manual_scenes and not project.scene_cache_id:
             project.scene_cache_id = uuid4().hex
         try:
-            self._save_project_inputs(project, self.project_path)
+            if self.production:
+                project.save(self.project_path, production=self.production)
+            else:
+                self._save_project_inputs(project, self.project_path)
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, "Save project failed", str(exc))
             return False
         self.project = project
+        if self.production:
+            self.source_file_edit.setText(project.starting_image)
+            self.reference_files = list(project.reference_images)
+            self.update_reference_files_text()
+            self.model_settings[(project.mode, project.model.model_id)] = dict(project.model_settings)
         self.history_unsaved = False
         self.setWindowTitle(f"Venice AI Video — {project.name}")
         self.project_name_edit.setText(project.name)
@@ -4351,6 +4419,8 @@ class VideoWindow(QMainWindow):
     def startup(self):
         """Load session prerequisites after the window is visible."""
         self.update_source_controls()
+        if self.production:
+            return
         if not keyring_enabled() and self.ensure_api_key():
             self.load_video_models()
 
@@ -4593,6 +4663,10 @@ class VideoWindow(QMainWindow):
         ) == QMessageBox.Yes:
             self._reuse_scene_clips(saved, durations, images)
 
+    def _manual_clip_paths(self, durations, references):
+        root = self.production.file.parent if self.production else None
+        return self.project.manual_clip_paths(durations, references, self.local_directory(), production_root=root)
+
     def _reuse_scene_clips(self, saved, durations, character_images):
         if not self.save_project():
             return
@@ -4600,7 +4674,7 @@ class VideoWindow(QMainWindow):
         if self.project.mode == IMAGE_TO_VIDEO_MODE:
             references = self.project.reference_images + references
         try:
-            targets = self.project.manual_clip_paths(durations, references, self.local_directory())
+            targets = self._manual_clip_paths(durations, references)
             for index, clip in saved:
                 if not scene_duration_matches(probe_video_duration(clip), durations[index]):
                     raise ValueError(f"Scene {index + 1} does not match the planned duration.")
@@ -5106,7 +5180,7 @@ class VideoWindow(QMainWindow):
             index, output_path = self.project.next_output(directory)
             if manual:
                 prompts = [text.strip() for text in self.scene_prompts[:len(segment_durations)]]
-                clips = self.project.manual_clip_paths(segment_durations, reference_files, directory)
+                clips = self._manual_clip_paths(segment_durations, reference_files)
                 scene_index = None if assemble else self.scene_combo.currentIndex()
                 manual_plan = ManualScenePlan(prompts, clips, scene_index, self.project.continue_from_previous)
                 if assemble:
@@ -5524,8 +5598,8 @@ class VideoWindow(QMainWindow):
         self.project_name_edit.setEnabled(not generating and self.project is not None)
         self.choose_characters_button.setDisabled(generating)
         self.character_editor_button.setDisabled(generating)
-        self.output_dir_button.setDisabled(generating)
-        self.remote_output_button.setDisabled(generating)
+        self.output_dir_button.setDisabled(generating or self.production is not None)
+        self.remote_output_button.setDisabled(generating or self.production is not None)
         self.retry_upload_action.setEnabled(
             not generating and self.project is not None
             and any("pending_upload" in item for item in self.project.renders)
@@ -5628,7 +5702,12 @@ def main():
     app = QApplication(sys.argv)
 
     window = VideoWindow()
-    open_startup_project(app, window.open_project)
+    if sys.argv[1:2] == ["--project"]:
+        open_startup_project(app, window.open_project)
+    elif len(sys.argv) > 1:
+        image_id = sys.argv[2] if len(sys.argv) > 2 else None
+        if not window.activate_project(Path(sys.argv[1]), image_id=image_id):
+            return
     window.show()
 
     sys.exit(app.exec())

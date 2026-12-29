@@ -47,6 +47,7 @@ from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_acti
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.tts_project import TtsProject
 from modules.video_project import project_asset
+from modules.shared_project import available_resources, manifest_path
 from modules.venice_credentials import CredentialError
 from modules.tts import (
     API_BASE_URL,
@@ -508,7 +509,7 @@ class TextToSpeechWindow(QMainWindow):
         if path is None:
             filename, _ = QFileDialog.getOpenFileName(
                 self, "Open Text to Speech Project", str(project_directory()),
-                "Text to Speech projects (*.venice-tts-project.json);;JSON files (*.json)",
+                "Text to Speech projects (*.venice-tts-project.json *.venice-suite.json);;JSON files (*.json)",
             )
         else:
             filename = str(path)
@@ -652,7 +653,7 @@ class TextToSpeechWindow(QMainWindow):
         directory_count = len(self.project.directories)
         try:
             count = add(paths, **self._narration_settings())
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Add files failed", str(exc))
             return
         if not count:
@@ -753,6 +754,21 @@ class TextToSpeechWindow(QMainWindow):
         self.restore_saved_model()
         for index in range(len(self.project.jobs)):
             self.update_row(index)
+
+    def open_resource(self, key):
+        """Select an existing job or stage a story response with the displayed speech settings."""
+        record = available_resources(self.project_path).get(key)
+        if record is None:
+            raise ValueError("Refresh Resources and choose an available file.")
+        path = self.project_path.parent / key
+        for index, job in enumerate(self.project.jobs):
+            if path in (job.source, job.output):
+                self.queue_list.setCurrentItem(self.queue_list.topLevelItem(index))
+                return
+        if record["type"] in ("markdown", "html"):
+            self.add_files([path])
+        else:
+            self.status_label.setText(f"{path.name} is no longer in the queue.")
 
     def selected_job(self):
         """Return the document being edited, if any."""
@@ -939,7 +955,10 @@ class TextToSpeechWindow(QMainWindow):
             QMessageBox.warning(self, "Invalid voice", "Choose a supported voice for the selected document.")
             return
         try:
-            new_files = scan_directories(self.project, exclude=self.project.output_dir if self.project.source_root else None)
+            new_files = scan_directories(
+                self.project, exclude=self.project.output_dir if self.project.in_production or self.project.source_root else None,
+                skip_missing=self.project.in_production,
+            )
         except OSError as exc:
             QMessageBox.warning(self, "Directory scan failed", str(exc))
             return
@@ -965,7 +984,7 @@ class TextToSpeechWindow(QMainWindow):
         if new_files:
             try:
                 self.project.add_files(new_files, **self._narration_settings())
-            except OSError as exc:
+            except (OSError, ValueError) as exc:
                 QMessageBox.warning(self, "Add files failed", str(exc))
                 return
             self.output_dir_edit.setText(str(self.project.output_dir))
@@ -1025,6 +1044,10 @@ class TextToSpeechWindow(QMainWindow):
             job.response_format = self.models[job.model].response_format
             self.update_row(index)
             self.project_changed()
+            if self.project.in_production and self.dirty:
+                job.status = "queued"
+                self.update_row(index)
+                return
             self.progress.setRange(0, 0)
             self.status_label.setText(f"Starting {job.source.name}…")
             self.thread = QThread(self)
@@ -1182,7 +1205,17 @@ def main():
     configure_logging()
     app = QApplication(sys.argv)
     window = TextToSpeechWindow()
-    open_startup_project(app, window.open_project)
+    if sys.argv[1:2] == ["--project"]:
+        open_startup_project(app, window.open_project)
+    elif len(sys.argv) > 1:
+        try:
+            path = manifest_path(sys.argv[1])
+            window.activate_project(TtsProject.load(path), path)
+            if len(sys.argv) > 2:
+                window.open_resource(sys.argv[2])
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(window, "Could not open project", str(exc))
+            return 1
     window.show()
     return app.exec()
 

@@ -62,7 +62,7 @@ short descriptions and links to each user manual.
 | Tool | Installed command | Purpose |
 | --- | --- | --- |
 | Project Browser | `venice-ai-project-browser` | Find project documents, inspect outputs and references, and launch the appropriate editor offline. |
-| Production Project | `venice-ai-production` | Import a Suno take and its lyrics, publish Audio Post-Processing mixes, and open portable NLVE timelines. |
+| Production Project | `venice-ai-production` | Share stories, narration, images and videos, import Suno takes, publish mixes and open NLVE timelines. |
 | Story Writer | `venice-ai-story-writer` | Write and revise stories in projects with numbered Markdown and HTML responses. |
 | Illustrated Story | `venice-ai-illustrated-story` | Edit Markdown with wrapped illustrations, optionally colorize story text and export the reviewed pages as PDF. |
 | Text Colorizer | `venice-ai-colorizer` | Apply a dictionary to a queue of text, Markdown and HTML documents and save colorized HTML reports offline. |
@@ -351,8 +351,27 @@ See the [Project Browser user manual](docs/venice-ai-project-browser-user-manual
 
 ## Production Project
 
-Start the production manager with `venice-ai-production`. Choose
-**File → New Production…** and **Import Suno Take…** to copy a downloaded
+Start the production manager with `venice-ai-production` and choose
+**File → New Production…**. **Open Story Writer** and **Open Text to Speech**
+use the same `project.venice-suite.json`. After saving a story, choose
+**Refresh Resources**, select a Markdown or HTML response and choose
+**Add to Text to Speech**. The story files go to `story/output/` and the MP3s
+to `tts/audio/`. Text to Speech copies external documents into `tts/documents/`
+and reads the existing project file for a story already in the production.
+
+Under **Image tools**, choose **Image Generator** and **Open**. After generating,
+choose **Refresh Resources** and select the image. Use **Open with image** to
+send it to Image Editor, Image to Text, Image Browser, Character Editor or
+Image Generator. Save edits with **Save Image** and refresh to reopen them.
+[Shared image workflow](docs/venice-ai-production-user-manual.md#create-edit-and-describe-images)
+
+Under **Video tools**, choose **Video Generator** or **Video Project Builder**.
+Select a production image to start a video, or an MP3 to plan a soundtrack in
+the builder. After generating an MP4, choose **Refresh Resources**, select
+the generator render and choose **Add as scene** in the builder.
+[Shared video workflow](docs/venice-ai-production-user-manual.md#build-a-video-from-production-resources)
+
+For a music video, choose **Import Suno Take…** to copy a downloaded
 Suno take and its generation lyrics into a portable folder. Open Audio
 Post-Processing, save your edits, and select **Publish Saved Mix** in the
 production window. Choose a published mix with **Open NLVE Timeline** to add
@@ -379,9 +398,9 @@ Story Writer sizes the window to fit its controls and editors within the availab
 
 To keep a story across sessions, choose **New Project…** and enter a project name. New projects start with both **.md** and **.html** checked under **Project output**. For a project named `Harbor`, the first reply goes to `Harbor/markdown/Harbor-1.md` and `Harbor/html/Harbor-1.html`. Each file contains just that reply. Uncheck either format to save future replies in the other format alone. Each reply advances the number once.
 
-The project saves each submitted prompt, the response, the current draft and export settings in `project.venice-story-writer-project.json`. Use **Open Project…** and select the project folder to resume. **File → Save Project** saves the draft and retries missing response files. **File → Close Project** saves and returns to a blank session. You can also write without a project.
+The project saves each submitted prompt, the response, the current draft and export settings in `project.venice-story-writer-project.json`. Use **Open Project…** and select the project folder to resume. You can also select a production folder to edit its story. **File → Save Project** saves the draft and retries missing response files. **File → Close Project** saves and returns to a blank session. You can also write without a project.
 
-**Export Directory…** sets the project's starting folder for manual saves and exports. It defaults to `markdown/` and updates when you save to another folder. Automatic replies use `markdown/` and `html/` according to the selected formats.
+**Export Directory…** sets the project's starting folder for manual saves and exports. It defaults to `markdown/` and updates when you save to another folder. Automatic replies use `markdown/` and `html/` according to the selected formats. Productions store both formats in `story/output/`.
 
 1. Choose a chat model. Select **Refresh Models** to retrieve the current uncensored text models and their pricing metadata from Venice.
 2. Set **Max tokens** to limit the size of the response.
@@ -476,9 +495,9 @@ When pricing metadata is available, the tool estimates the total request cost fo
 
 Use the **Prompt** menu to save a complete prompt configuration as JSON, save the prompt text as TXT, or load either format. Window layout, generation controls, and recently used directories are persisted between runs.
 
-Choose **File → New Project…** and enter a name. The app saves a JSON manifest and uses the project's `images/` folder for generation. **Save Project As…** saves the current prefix in a new or shared folder. **Open Project…** applies saved settings and **Close Project** restores the standalone destination.
+Choose **File → New Project…** and enter a name. The app saves a JSON manifest and uses the project's `images/` folder for generation. **Save Project As…** saves the current prefix in a new or shared folder. **Open Project…** applies saved settings and **Close Project** restores the standalone destination. Open `project.venice-suite.json` to use the production’s `image-generator/images/` folder and saved prefix.
 
-To edit an image, select a model labeled **Image-to-image**. Use **Add Images…** to attach local files and **Add Character…** to pick from the global character library. Character descriptions are included in the edit prompt, and characters with an image contribute a reference. The request needs at least one image. Drag entries to reorder them so the first image is the base image. The model determines how many images the request can include.
+To edit an image, select a model labeled **Image-to-image**. Use **Add Images…** to attach local files and **Add Character…** to pick from the global library or the open production’s character library. Character descriptions are included in the edit prompt, and characters with an image contribute a reference. The request needs at least one image. Drag entries to reorder them so the first image is the base image. The model determines how many images the request can include.
 
 ## Reference to Image
 
@@ -542,7 +561,7 @@ entering a project name. The app copies successfully
 described images into `images/` with numbered project filenames
 starting at revision `r01` and saves numbered stories in
 `html/`. Browse prior images and results in
-**Project History**. Drag and drop images onto the preview while a project is
+**Project History**. Productions archive copies in `image-to-text/images/` and descriptions in `image-to-text/descriptions/`. Drag and drop images onto the preview while a project is
 open. Save project-specific model, prompt and token settings, or
 use **Save Project As…** to create an independently named copy. The desktop app also remembers
 your last model, token limit and image source directory across restarts, and
@@ -586,7 +605,7 @@ an image.
 Open **Venice AI Image Browser** from the applications menu or run
 `venice-ai-image-browser`. Choose **Open Catalog…** and select the
 `image-descriptions.sqlite3` file created by **Approve & Apply…** in Image to
-Text. You can also pass the folder containing the catalog at launch.
+Text. To browse production images, select `project.venice-suite.json`. You can also pass the folder containing the catalog at launch.
 
 ```bash
 venice-ai-image-browser ~/Pictures/Photos
@@ -605,7 +624,7 @@ Launch the standalone character generator and library manager.
 venice-ai-character-editor
 ```
 
-You can also pass an existing video, slideshow, Suno music or Reference to Image project JSON file on the command line, or choose **Open Project…** in the editor. Use **Global Library** for reusable characters and the project library for characters specific to that production. Use **Character Editor…** in the Video Generator, Video Project Builder, Music Slideshow or Reference to Image to open the current project’s library.
+You can also pass an existing production, video, slideshow, Suno music or Reference to Image project JSON file on the command line, or choose **Open Project…** in the editor. Use **Global Library** for reusable characters and the project library for characters specific to that production. Use **Character Editor…** in the Video Generator, Video Project Builder, Music Slideshow or Reference to Image to open the current project’s library.
 
 1. Select a character or choose **New Character**. Enter its name, description and generation prompt.
 2. Select **Refresh Models** beside the API key to update both model lists and the USD estimates for the front, all three views and missing views. Look for **[Uncensored]** on models Venice identifies as uncensored. Choose the models, aspect ratio and front resolution. **Safe mode** controls Venice's blur setting. Use **Generate Front** to review a design or try a revised prompt. Select **Use front prompt as written** to send only the text in **Generation prompt** for the front. Select **Generate Missing Views** to complete the character from the reviewed front, or **Generate All 3 Views** to create a new turnaround in one operation.
@@ -646,7 +665,7 @@ On Linux, install the [MediaMan picker](https://github.com/muman613/mediaman) wi
 
 Choose **MediaMan…** alongside **Starting image**, **Reference images**, or the final clip end image in **Model Settings…**. Use **Unlock & connect** for a saved MediaMan token, or enter your user token and choose **Connect and save**. Select a file to preview it, check the inputs in order and choose **Use selected**.
 
-Choose **MediaMan…** beside **Output destination** to pick a writable container, folder and MP4 filename. **Generate** downloads the inputs and uploads the finished MP4 with a progress bar for each transfer. **Assemble Video** uploads the combined manual scenes. If a name is taken, MediaMan returns the assigned name, such as `scene (2).mp4`. If an upload fails, choose **File → Retry MediaMan Upload** to send the saved MP4 again.
+In a standalone project, choose **MediaMan…** beside **Output destination** to pick a writable container, folder and MP4 filename. **Generate** downloads the inputs and uploads the finished MP4 with a progress bar for each transfer. **Assemble Video** uploads the combined manual scenes. If a name is taken, MediaMan returns the assigned name, such as `scene (2).mp4`. If an upload fails, choose **File → Retry MediaMan Upload** to send the saved MP4 again.
 
 Projects stay local. They store the server and resource IDs for remote media. MediaMan retrieves the token from GNOME Keyring. Manual scenes, retained intermediate files and pending uploads stay beside the project.
 
@@ -659,6 +678,8 @@ For models that accept both inputs, choose a **Starting image** alongside **Refe
 To review an earlier plan, select **Load Scene Plan…** and choose its `*-segments.json` file. Match the model, mode and clip lengths first. The editor reconstructs the prompts using the current character and reference settings. If matching clips are beside the plan, you can choose to reuse them. Only reuse clips from the same inputs. Changing a scene's text requires a new clip for it and for any later scenes that depend on its last frame.
 
 Venice evaluates each clip separately. **Preferred** indicates a local catalog preference. Only an explicit **uncensored** label indicates the catalog designation. The status log identifies the failed clip, the queue or retrieval step and the error Venice returned. A final job error stops polling. [Venice video errors](https://docs.venice.ai/guides/media/video-generation#errors)
+
+For a production, use **Open…** and select `project.venice-suite.json`. The generator saves its settings and render history in the shared file and writes its videos to `video-generator/output/`.
 
 Local videos use the project name and render number, starting with `Harbor Light-1.mp4`. The next render is `Harbor Light-2.mp4`, even after reopening the project or changing the output directory. The generator skips existing files. A failed generation leaves the index available for retry.
 
@@ -699,6 +720,8 @@ This application is intended for longer videos authored scene by scene:
 6. Select **Estimate Cost** for a live Venice quote. **Start Generation** saves and renders the project. Reusable scenes are stored in `video/scenes`, final videos in `video/output`, and lyrics and subtitles in `metadata`.
 
 Imported media keeps its original name when available. The builder reuses identical files and adds a numeric suffix to conflicting filenames. Each render or vocal extraction uses its own temporary subfolder.
+
+Open `project.venice-suite.json` in Video Project Builder to use `video-builder/` for media and `video-builder/video/output/` for finished videos. Choose **Add as scene** in Production Project to link a Video Generator render without copying it.
 
 When an existing project has misplaced files or missing resource folders, the
 organizer offers a destination dropdown for each recognized file. You can also
@@ -967,7 +990,7 @@ venice-ai-tts
 
 Text to Speech sizes the window to fit the queue and controls. On smaller displays, scroll down to reach conversion and playback, or sideways to see the full width of the controls.
 
-1. Choose **File → New Project…** and enter a name. The app creates or reuses the named folder and adds `project.venice-tts-project.json` and an `audio/` directory.
+1. Choose **File → New Project…** and enter a name. The app creates or reuses the named folder and adds `project.venice-tts-project.json` and an `audio/` directory. Open `project.venice-suite.json` for a shared queue with a fixed `tts/audio/` destination.
 2. Use **Add Files** to select individual documents or **Add Directory** to scan a folder and its subfolders. Both accept `.txt`, `.md`, `.html` and `.htm`. Each file appears once. You can add more files or directories before converting.
 3. Select a row and choose its **Model** and **Voice**. New files start with the displayed settings. Selecting another row restores its own choices. For HTML, enable **Review extracted HTML text** to edit the extracted text before narration.
    - **Apply Model to All** sets the displayed model for every document. Each document keeps its voice if the model supports it. Otherwise, it uses the displayed voice.

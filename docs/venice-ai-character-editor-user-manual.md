@@ -19,12 +19,17 @@ venice-ai-character-editor
 ```
 
 Use the File menu to create a character, open a project library, save the
-character, or quit. Create the project itself in its corresponding video,
+character, or quit. Create the project itself in Production Project, a video,
 slideshow, Suno music or Reference to Image application. The Help menu provides an About
 dialog for the Character Editor.
 Use **View → Toggle Full Screen** (`F11`) to enter or leave full-screen mode.
 
 To open a particular project's character library directly, supply its project JSON.
+In [Production Project](venice-ai-production-user-manual.md#create-edit-and-describe-images),
+choose **Character Editor** under **Image tools**. **Open with image** starts
+a new character with the selected image as its front view. **Save Character**
+adds the reference to the production. The project library remains in
+`characters/characters.json` with images in `characters/images/`.
 
 ```bash
 venice-ai-character-editor "/path/to/project/project.venice-reference-to-image-project.json"
@@ -55,7 +60,7 @@ the character-library pane remains independently usable.
 ## 2. Choose a character library
 
 The **Character library** dropdown initially offers **Global Library**. Select
-**Open Project…** and choose an existing video, slideshow, Suno or Reference to Image project JSON
+**Open Project…** and choose an existing production, video, slideshow, Suno or Reference to Image project JSON
 to add that project's library to the dropdown. Switch between the two libraries
 as needed.
 

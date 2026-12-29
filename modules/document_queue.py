@@ -52,11 +52,20 @@ def add_directory(project, directory, add_files, *, exclude=None):
     return count
 
 
-def scan_directories(project, *, exclude=None):
-    """Find new documents in saved folders, including overlapping trees only once."""
+def _sources(project):
+    """Recognize both a queued copy and the original file used to import it."""
+    sources = {job.source for job in project.jobs}
+    sources.update(job.origin for job in project.jobs if getattr(job, "origin", None))
+    return sources
+
+
+def scan_directories(project, *, exclude=None, skip_missing=False):
+    """Find new documents once across overlapping trees, optionally skipping missing roots."""
     known = _sources(project)
     files = []
     for root in project.directories:
+        if skip_missing and not root.exists():
+            continue
         for path in scan_directory(root, exclude=exclude):
             if path not in known:
                 known.add(path)
@@ -186,10 +195,6 @@ def create_project(project_class, parent, name, directory, filename, *, copy_sou
         return project, root / filename
 
 
-def _sources(project):
-    return {path for job in project.jobs for path in (job.source, job.origin) if path}
-
-
 def document_folder(source, *, html_reports=False):
     """Choose a folder for a local document copy, separating HTML inputs from reports."""
     suffix = Path(source).suffix.lower()
@@ -236,7 +241,8 @@ def add_documents(project, files, extension, make_job, *, exclude_output=False):
             number += 1
         reserved.add(name.casefold())
         job = make_job(source, project.output_dir / name)
-        job.origin = origin
+        if origin is not None:
+            job.origin = origin
         jobs.append(job)
     project.jobs.extend(jobs)
     return len(jobs)

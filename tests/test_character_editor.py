@@ -155,6 +155,32 @@ class CharacterEditorTests(unittest.TestCase):
         self.assertEqual([call.args[0] for call in edit.call_args_list], [self.images[0], self.images[0]])
         self.assertEqual(list(result.values()), self.images)
 
+    def test_production_character_front_from_generated_image(self):
+        """Start a local character draft and publish its copied reference in the shared catalog."""
+        from modules.image_project import save_generation
+        from modules.production_project import ProductionProject
+        from modules.shared_project import available_resources
+
+        app = QApplication.instance() or QApplication([])
+        project = ProductionProject.create(self.root, "Harbor")
+        key = "image-generator/images/keeper.png"
+        source = self.images[0].save(project.root / key)
+        save_generation(project.file, None, "keeper", [source])
+        with patch("modules.character_editor_gui.QSettings", return_value=QSettings(str(self.root / "settings.ini"), QSettings.IniFormat)):
+            window = CharacterEditorWindow(project.file, global_library=self.global_file)
+            window.use_production_image(key)
+            window.name_edit.setText("Keeper")
+            self.assertTrue(window._save())
+            self.assertEqual(window.scope, "project")
+            window.close()
+        app.processEvents()
+        references = [path for path, record in available_resources(project.file).items()
+                      if record["app"] == "character_editor"]
+        self.assertEqual(len(references), 1)
+        self.assertTrue(references[0].startswith("characters/images/"))
+        self.assertTrue(source.is_file())
+        self.assertFalse(self.global_file.exists())
+
     def test_scoped_library_portability_and_prompt_resolution(self):
         """A private character with the same name stays distinct and moves with its project."""
         project = SlideshowProject.create(self.root, "Private Cast")

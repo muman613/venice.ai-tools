@@ -163,6 +163,7 @@ class Scene:
     duration_seconds: int
     prompt: str = ""
     character_names: list[str] = field(default_factory=list)
+    clip_path: str = ""
 
     @classmethod
     def from_dict(cls, value):
@@ -170,6 +171,7 @@ class Scene:
             number=int(value.get("number", 0)),
             duration_seconds=int(value.get("duration_seconds", 30)),
             prompt=str(value.get("prompt", "")),
+            clip_path=str(value.get("clip_path", "")),
             character_names=[
                 str(name) for name in value.get("character_names", [])
             ],
@@ -713,6 +715,14 @@ def project_asset(root, source, folder, *, reuse=True):
     directory = root / folder
     if not directory.resolve().is_relative_to(root):
         raise ValueError(f"Asset directory leaves the project: {directory}")
+    directory.mkdir(parents=True, exist_ok=True)
+    return _install_project_asset(source, directory, reuse=reuse)
+
+
+def import_project_asset(source, directory, *, reuse=True):
+    """Copy a local asset, optionally reusing an identical file at its destination."""
+    source = Path(source).expanduser().resolve(strict=True)
+    directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     return _install_project_asset(source, directory, reuse=reuse)
 

@@ -1,4 +1,4 @@
-"""Portable production projects for downloaded Suno takes, WAV mixes and NLVE cuts."""
+"""Manage shared production projects, imported Suno takes, WAV mixes and NLVE cuts."""
 
 from __future__ import annotations
 
@@ -10,17 +10,11 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from uuid import uuid4
 
-from PySide6.QtCore import QLockFile
-
 from modules.audio_post_processing import AudioProject, create_project, render_mix
 from modules.document_queue import project_creation, write_new_file
 from modules.suno_music_project import MusicProject, subtitle_lyrics, valid_audio_file
 from modules.video_editor import Clip, VideoEditorProject, probe_asset
-from modules.video_project import save_project
-
-
-PROJECT_FILE = "project.venice-suite.json"
-PROJECT_TYPE = "venice-production"
+from modules.shared_project import PROJECT_FILE, PROJECT_TYPE, locked_manifest, manifest_path, read_manifest
 
 
 @dataclass(frozen=True)
@@ -146,18 +140,19 @@ class ProductionProject:
         folders = ("work", "media", "media/mixes", "exports")
         with project_creation(parent, name, filename=PROJECT_FILE, folders=folders) as root:
             project = cls(root / PROJECT_FILE, name.strip())
-            project._save(new=True)
+            payload = {"project_type": PROJECT_TYPE, "version": 1, "name": project.name,
+                       "takes": [], "mixes": [], "apps": {}, "resources": {}}
+            write_new_file(project.file, json.dumps(payload, indent=2).encode("utf-8"))
             return project
 
     @classmethod
     def load(cls, file):
         """Open a production manifest and validate its internal references."""
-        file = Path(file).expanduser().resolve(strict=True)
-        data = json.loads(file.read_text(encoding="utf-8"))
-        if (not isinstance(data, dict) or data.get("project_type") != PROJECT_TYPE
-                or data.get("version") != 1 or not isinstance(data.get("name"), str)
-                or not data["name"].strip()):
-            raise ValueError("Choose a version 1 Venice production project.")
+        file = manifest_path(file)
+        return cls._from_data(file, read_manifest(file))
+
+    @classmethod
+    def _from_data(cls, file, data):
         try:
             takes = [ProductionTake(**record) for record in data["takes"]]
             mixes = [ProductionMix(**record) for record in data["mixes"]]
@@ -176,26 +171,14 @@ class ProductionProject:
             raise ValueError("Invalid production project records.") from exc
         return cls(file, data["name"], takes, mixes)
 
-    def _save(self, *, new=False):
-        payload = {"project_type": PROJECT_TYPE, "version": 1, "name": self.name,
-                   "takes": [asdict(take) for take in self.takes],
-                   "mixes": [asdict(mix) for mix in self.mixes]}
-        if new:
-            write_new_file(self.file, json.dumps(payload, indent=2).encode("utf-8"))
-        else:
-            save_project(self.file, payload)
-
     @contextmanager
     def _locked(self):
-        lock = QLockFile(str(owned_path(self.root, ".production.lock")))
-        if not lock.tryLock(3000):
-            raise RuntimeError("Another window is updating this production. Try again.")
-        try:
-            current = self.load(self.file)
+        with locked_manifest(self.file) as data:
+            current = self._from_data(self.file, data)
             yield current
-            self.takes, self.mixes = current.takes, current.mixes
-        finally:
-            lock.unlock()
+            data["takes"] = [asdict(take) for take in current.takes]
+            data["mixes"] = [asdict(mix) for mix in current.mixes]
+        self.takes, self.mixes = current.takes, current.mixes
 
     def import_take(self, source, cancel=None):
         """Copy a Suno take into a native Audio Post-Processing project and save its lyrics."""
@@ -214,7 +197,6 @@ class ProductionProject:
                                   lyrics)
             with self._locked() as current:
                 current.takes += (take,)
-                current._save()
         except BaseException:
             shutil.rmtree(directory)
             raise
@@ -240,17 +222,16 @@ class ProductionProject:
         with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
             staged = Path(temporary) / "mix.wav"
             render_mix(audio, staged, cancel)
-            with self._locked() as current:
-                revision = max((mix.revision for mix in current.mixes if mix.take_id == take_id),
-                               default=0) + 1
-                mix = ProductionMix(mix_id, take_id, revision, destination.relative_to(self.root).as_posix())
-                staged.replace(destination)
-                try:
+            try:
+                with self._locked() as current:
+                    revision = max((mix.revision for mix in current.mixes if mix.take_id == take_id),
+                                   default=0) + 1
+                    mix = ProductionMix(mix_id, take_id, revision, destination.relative_to(self.root).as_posix())
+                    staged.replace(destination)
                     current.mixes += (mix,)
-                    current._save()
-                except BaseException:
-                    destination.unlink()
-                    raise
+            except BaseException:
+                destination.unlink(missing_ok=True)
+                raise
         return mix
 
     def timeline_document(self, mix_id):

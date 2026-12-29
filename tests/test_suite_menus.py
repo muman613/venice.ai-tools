@@ -271,6 +271,154 @@ class SuiteMenuTests(unittest.TestCase):
                 self.assertEqual(window.video_model_combo.count(), 0)
                 self.assertFalse(window.generate_button.isEnabled())
 
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg and FFprobe")
+    def test_production_video_clip_and_narration(self):
+        """Reuse a generator MP4 as a scene and attach a project narration without network calls."""
+        from modules.production_project import ProductionProject
+        from modules.production_project_gui import ProductionWindow
+        from modules.shared_project import VIDEO_GENERATOR, available_resources, locked_manifest, register_output
+        from modules.shared_project import SPEECH
+
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video-project")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            production = ProductionProject.create(root, "Harbor")
+            clip_id = "video-generator/output/boat.mp4"
+            audio_id = "tts/audio/narration.mp3"
+            clip = production.root / clip_id
+            audio = production.root / audio_id
+            for path in (clip, audio):
+                path.parent.mkdir(parents=True)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                            "color=blue:s=64x64:d=1", "-c:v", "libx264", str(clip)], check=True)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                            "anullsrc=r=44100:cl=stereo", "-t", "1", str(audio)], check=True)
+            before = clip.read_bytes()
+            with locked_manifest(production.file) as data:
+                register_output(data, production.file, VIDEO_GENERATOR, clip)
+                register_output(data, production.file, SPEECH, audio)
+            manager = ProductionWindow(production)
+            manager.video_tools.setCurrentIndex(1)
+            with patch("modules.qt_menus.QProcess.startDetached", return_value=(True, 0)) as launch:
+                for key in (clip_id, audio_id):
+                    manager.resource.setCurrentIndex(manager.resource.findData(key))
+                    manager.video_button.click()
+                    self.assertEqual(launch.call_args.args[1][1:], [str(production.file), key])
+            manager.close()
+            with isolated_window(command, module, window_class, root) as (window, _):
+                window.load_project(production.file, resource_id=audio_id)
+                self.assertEqual(window.audio_edit.text(), str(audio))
+                self.assertGreater(window.audio_seconds, 0)
+                window.save_project_dialog()
+                window.load_project(production.file, resource_id=clip_id)
+                self.assertEqual(window.scenes[0].clip_path, str(clip))
+                self.assertEqual(window.ready_scene_paths[1], clip)
+                window.save_project_dialog()
+                with patch.object(window, "ensure_api_key", side_effect=AssertionError("Unexpected request")), \
+                        patch.object(QMessageBox, "information"), patch.object(QMessageBox, "critical") as error:
+                    window.generate()
+                    deadline = time.monotonic() + 15
+                    while window.thread is not None and time.monotonic() < deadline:
+                        self.app.processEvents()
+                        time.sleep(0.01)
+                    self.assertIsNone(window.thread)
+                    error.assert_not_called()
+                self.assertEqual(clip.read_bytes(), before)
+                resources = available_resources(production.file)
+                self.assertEqual(resources["video-builder/video/output/Harbor.mp4"]["type"], "video")
+                window.load_project(production.file)
+                self.assertEqual(window.scenes[0].clip_path, str(clip))
+                self.assertEqual(window.audio_edit.text(), str(audio))
+
+    def test_shared_video_generator_and_builder(self):
+        """Pass a production image to both video apps, save their settings and reopen after a move."""
+        from modules.image_project import save_generation
+        from modules.production_project import ProductionProject
+        from modules.production_project_gui import ProductionWindow
+        from modules.shared_project import available_resources
+
+        generator = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        builder = next(spec for spec in self.specs if spec[0] == "venice-ai-video-project")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            production = ProductionProject.create(root, "Harbor")
+            key = "image-generator/images/boat.png"
+            image = production.root / key
+            image.parent.mkdir(parents=True)
+            Image.new("RGB", (128, 128), "blue").save(image)
+            save_generation(production.file, None, "boat", [image])
+            manager = ProductionWindow(production)
+            manager.resource.setCurrentIndex(manager.resource.findData(key))
+            with patch("modules.qt_menus.QProcess.startDetached", return_value=(True, 0)) as launch:
+                for index, script in enumerate(("venice-ai-video.py", "venice-ai-video-project.py")):
+                    manager.video_tools.setCurrentIndex(index)
+                    manager.video_button.click()
+                    args = launch.call_args.args[1]
+                    self.assertEqual(Path(args[0]).name, script)
+                    self.assertEqual(args[1:], [str(production.file), key])
+            manager.close()
+            with isolated_window(*generator[:3], root) as (window, _):
+                self.assertTrue(window.activate_project(production.file, image_id=key))
+                self.assertEqual(window.source_file_edit.text(), str(image))
+                self.assertTrue(window.output_dir_edit.isReadOnly())
+                window.manual_scenes.setChecked(True)
+                window.scene_input.setPlainText("Opening scene")
+                self.assertTrue(window.save_project())
+                clips = window._manual_clip_paths(window.planned_durations(), [])
+                output = window.project.next_output()[1]
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_bytes(b"fixture")
+                window.project.renders.append({"index": 1, "prompt": "Opening scene", "output": str(output),
+                                               "scene_files": [str(clip) for clip in clips]})
+                self.assertTrue(window.save_project())
+            with isolated_window(*builder[:3], root) as (window, _):
+                window.load_project(production.file, resource_id=key)
+                self.assertEqual(window.starting_image_edit.text(), str(image))
+                self.assertTrue(window.uses_image_model())
+                self.assertTrue(window.output_dir_edit.isReadOnly())
+                self.assertFalse(window.organize_action.isEnabled())
+                window.style_edit.setPlainText("Blue light")
+                window.save_project_dialog()
+                self.assertEqual(window.current_project_file, production.file)
+            data = json.loads(production.file.read_text())
+            self.assertEqual(data["apps"]["video_project_builder"]["starting_image_path"], key)
+            self.assertEqual(data["apps"]["video_generator"]["starting_image"], key)
+            self.assertNotIn(str(root), production.file.read_text())
+            moved = production.root.rename(root / "Moved")
+            file = moved / production.file.name
+            self.assertEqual(available_resources(file)["video-generator/output/Harbor-1.mp4"]["source"], key)
+            with isolated_window(*generator[:3], root) as (window, _):
+                self.assertTrue(window.activate_project(file))
+                self.assertEqual(window.project.scene_prompts[0], "Opening scene")
+                self.assertEqual(window.project.next_output()[0], 2)
+                self.assertEqual(window._manual_clip_paths(window.planned_durations(), []),
+                                 [moved / clip.relative_to(production.root) for clip in clips])
+            with isolated_window(*builder[:3], root) as (window, _):
+                window.load_project(file)
+                self.assertEqual(window.style_edit.toPlainText(), "Blue light")
+                self.assertEqual(window.starting_image_edit.text(), str(moved / key))
+
+    def test_production_video_preserves_mediaman_inputs(self):
+        """Keep remote IDs without downloads and use the fixed local production destination."""
+        from modules.production_project import ProductionProject
+
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = ProductionProject.create(root, "Harbor")
+            remote = "mediaman:https://media.example/v1/resources/" + "a" * 32 + "#frame.png"
+            with isolated_window(command, module, window_class, root) as (window, _):
+                self.assertTrue(window.activate_project(project.file))
+                self.assertFalse(window.remote_output_button.isEnabled())
+                window.source_file_edit.setText(remote)
+                window.reference_files = [remote]
+                self.assertTrue(window.save_project())
+            moved = project.root.rename(root / "Moved")
+            loaded = module.RenderProject.load(moved / project.file.name)
+            self.assertEqual(loaded.starting_image, remote)
+            self.assertEqual(loaded.reference_images, [remote])
+            self.assertEqual(loaded.output_directory, str(moved / "video-generator/output"))
+
     def test_video_generator_restores_project_and_clip_plan(self):
         """Reopen an offline reference project and keep its ordered inputs and model settings."""
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-video")
@@ -929,6 +1077,44 @@ class SuiteMenuTests(unittest.TestCase):
                     (path.parent / "video" / "Harbor Light-3.mp4").touch()
                     self.assertEqual(window.project.next_output()[0], 4)
 
+    def test_production_image_handoffs(self):
+        """Publish one local image and dispatch its ID to each compatible desktop tool."""
+        from modules.production_project import ProductionProject
+        from modules.production_project_gui import ProductionWindow
+        from modules.shared_project import available_resources
+
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-image")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            production = ProductionProject.create(root, "Harbor")
+            with isolated_window(command, module, window_class, root) as (window, _):
+                window.load_project(production.file)
+                self.assertFalse(window.output_dir_button.isEnabled())
+                window.filename_prefix_edit.setText("lighthouse")
+                self.assertTrue(window.save_project())
+                target = production.root / "image-generator/images/lighthouse.png"
+                target.parent.mkdir(parents=True)
+                Image.new("RGB", (128, 128), "blue").save(target)
+                window.generation_finished([str(target)], "")
+                key, = available_resources(production.file)
+                window.close_project()
+                window.load_project(production.file)
+                self.assertEqual(window.project_output(), (str(target.parent), "lighthouse"))
+                self.assertEqual(window.generated_paths, [str(target)])
+            manager = ProductionWindow(production)
+            manager.resource.setCurrentIndex(manager.resource.findData(key))
+            self.assertFalse(manager.speech_button.isEnabled())
+            with patch("modules.qt_menus.QProcess.startDetached", return_value=(True, 0)) as start:
+                for script in ("venice-ai-image.py", "venice-ai-image-edit.py", "venice-ai-image-to-text.py",
+                               "venice-ai-image-browser.py", "venice-ai-character-editor.py"):
+                    manager.image_tools.setCurrentIndex(manager.image_tools.findData(script))
+                    manager.image_button.click()
+                    args = start.call_args.args[1]
+                    self.assertEqual(Path(args[0]).name, script)
+                    options = ["--production"] if script in ("venice-ai-image-edit.py", "venice-ai-image-to-text.py") else []
+                    self.assertEqual(args[1:], [*options, str(production.file), key])
+            manager.close()
+
     def test_image_generator_creates_and_reopens_native_project(self):
         """New Project works from a fresh installation with no output directory selected."""
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-image")
@@ -1391,6 +1577,35 @@ class SuiteMenuTests(unittest.TestCase):
                     pixel = window.preview.grab().toImage().pixelColor(10, 10)
                     self.assertEqual(pixel.lightness() > 128, theme == "light")
 
+    def test_production_sends_story_to_speech_queue(self):
+        """Launch the selected story resource and queue it once without a service request."""
+        from modules.production_project import ProductionProject
+        from modules.production_project_gui import ProductionWindow
+        from modules.story_project import ChatEntry, StoryProject
+
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-tts")
+        with tempfile.TemporaryDirectory() as directory, \
+                isolated_window(command, module, window_class, Path(directory)) as (window, _):
+            project = ProductionProject.create(directory, "Harbor")
+            manager = ProductionWindow(project)
+            story = StoryProject.load(project.root)
+            story.entries.append(ChatEntry("10:00", "Begin", "A boat appeared."))
+            story.save(render_html=str)
+            manager.refresh_button.click()
+            key = "story/output/Harbor-1.md"
+            manager.resource.setCurrentIndex(manager.resource.findData(key))
+            with patch("modules.qt_menus.QProcess.startDetached", return_value=(True, 0)) as launch:
+                manager.speech_button.click()
+            args = launch.call_args.args[1]
+            self.assertEqual(args[1:], [str(project.file), key])
+            window.activate_project(module.TtsProject.load(args[1]), project.file)
+            window.open_resource(args[2])
+            window.open_resource(args[2])
+            self.assertFalse(window.output_button.isEnabled())
+            job, = module.TtsProject.load(project.file).jobs
+            self.assertEqual(job.source, project.root / key)
+            self.assertEqual(job.status, "queued")
+            manager.close()
     def test_colorizer_regenerates_reports_and_scans_saved_folders(self):
         """Refresh completed HTML and discover nested documents without importing reports."""
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-colorizer")
