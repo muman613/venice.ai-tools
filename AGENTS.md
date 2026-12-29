@@ -3,18 +3,21 @@
 These instructions apply to the Venice.ai Tools and Suno Music Project suite
 and its shared Python modules.
 
-## Git worktrees and pull requests
+## GitHub issues, worktrees and pull requests
 
-- Use the primary repository checkout for routine work and PR checkouts.
-  Create a temporary linked worktree when isolation is needed or the primary
-  checkout contains changes that must be preserved.
-- After publishing the changes and creating the PR, verify that the remote
-  branch contains the published commit. Check the temporary worktree for
-  local-only changes and preserve any uncommitted work or local artifacts
-  before removing it.
-- Remove the temporary linked worktree with `git worktree remove` before
-  reporting completion. Keep the published branch available for checkout in
-  the primary repository and verify its release with `git worktree list`.
+- Before starting a new issue, file it on GitHub. If a matching issue already
+  exists, use it. Give each issue its own branch and a unique linked worktree
+  outside the primary checkout. Never share a worktree between issues.
+- For a later iteration, create a fresh worktree from the existing PR branch
+  and check that it includes the latest remote changes.
+- At the end of every iteration, commit the issue's changes and push them to
+  its PR branch. On the first push, open the PR and link it to the issue.
+- After each push, verify that the remote branch contains the published
+  commit. Check the worktree for local-only changes and preserve uncommitted
+  work and local artifacts before removing it.
+- Remove the issue worktree with `git worktree remove` before reporting
+  completion, even if the PR remains open. Verify its removal with
+  `git worktree list` and keep the branch available for future iterations.
   If safe cleanup is blocked, report the specific blocker and preserve the
   worktree until it can be removed safely.
 
