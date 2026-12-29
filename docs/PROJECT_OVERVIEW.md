@@ -59,9 +59,12 @@ ready to review and share.
 2. **Find the right performance.** Generate two takes through Suno, listen to
    them in the application, and retain the versions you like. MP3 and WAV
    downloads, where available under the connected account, stay organized with
-   the project and its corresponding lyric files.
+   the project and its corresponding lyric files. **Song Draft** holds the
+   writing and generation controls. **Takes** shows downloads and playback.
 3. **Enhance the soundtrack.** Import recorded demos or generated music in Audio Post-Processing. Position recordings, separate vocals and instruments, adjust the mix and effects independently, and export the refined soundtrack.
-4. **Establish the visual identity.** Generate illustrations, locations,
+4. **Establish the visual identity.** In **Cover Art**, generate a Venice image
+   for a selected take and embed it in the MP3. For WAV-only takes, the app
+   creates a local MP3. Generate illustrations, locations,
    portraits, and title artwork with Venice. Use the Character Editor to
    generate front, side and back views of recurring subjects, save character
    descriptions, and refine the art through successive prompt-driven edits.
@@ -82,7 +85,7 @@ the separate drum WAV to the guitar's timeline. The project saves intermediate
 files so alignment can be revised without repeating generation. See the
 [guitar-to-drums workflow](suno-ai-music-project-user-manual.md#generate-drums-from-a-guitar-recording).
 
-![Suno Music Project showing an editable song draft, generation history and two downloaded takes](../images/suno-music-project/09-completed-project.png)
+![Suno Music Project showing two downloaded performances in the Takes tab](../images/suno-music-project/09-completed-project.png)
 
 *The Suno Music Project keeps songwriting, alternate performances, and file
 downloads together. Screenshot from the application's offline demonstration.*

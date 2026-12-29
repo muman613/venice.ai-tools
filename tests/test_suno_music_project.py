@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -13,11 +15,16 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import requests
+from mutagen.id3 import APIC, ID3, PictureType
+from PIL import Image
 
 if not importlib.util.find_spec("mcp") or not importlib.util.find_spec("httpx2"):
     raise unittest.SkipTest("Install requirements.txt to test Suno projects.")
 
-from modules.suno_music_project import DEFAULT_DRAFT, MusicProject, generation_arguments, run_generation
+from modules.image_edit import EditImage
+from modules.suno_music_project import (
+    DEFAULT_DRAFT, MusicProject, cover_prompt, embed_cover, generate_cover, generation_arguments, run_generation,
+)
 from modules.music_video import OperationCancelled
 from modules.suno_mcp import SunoAuthorization, open_authorization_browser
 from modules.venice_songwriting import SongwritingModel, fetch_songwriting_models, generate_songwriting, parse_songwriting
@@ -244,6 +251,88 @@ class MusicProjectTests(unittest.IsolatedAsyncioTestCase):
         latest = self.project.paths.root / self.project.data["lyrics_export"]["path"]
         self.assertEqual(exported.read_text(encoding="utf-8"), "Edited video lyrics\n")
         self.assertEqual(latest.read_text(encoding="utf-8"), "Second version\n")
+
+    def _cover_fixture(self, format):
+        record = self.project.new_generation({**self.draft, "format": format})
+        path = self.project.paths.audio / f"take.{format}"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc",
+                        "-t", "0.2", "-metadata", "title=Test Song", path], check=True)
+        clip = {"id": "test", "title": "Test Song", "status": "complete",
+                "outputs": {format: {"status": "complete", "path": f"audio/{path.name}"}}}
+        record["clips"].append(clip)
+        buffer = io.BytesIO()
+        Image.new("RGB", (128, 128), "blue").save(buffer, "PNG")
+        return record, clip, path, EditImage.from_bytes(buffer.getvalue())
+
+    def test_cover_preserves_mp3_frames_and_other_tags(self):
+        """Replace only the front picture and keep the downloaded audio byte for byte."""
+        record, clip, mp3, image = self._cover_fixture("mp3")
+        tags = ID3(mp3)
+        for kind in (PictureType.COVER_FRONT, PictureType.COVER_BACK):
+            tags.add(APIC(type=kind, desc=str(kind), mime="image/png", data=image.data))
+        tags.save(mp3)
+        original = mp3.read_bytes()[ID3(mp3).size:]
+        prompt = cover_prompt(record, clip)
+        self.assertIn("Test Song", prompt)
+        self.assertIn(self.draft["description"], prompt)
+        with patch("modules.suno_music_project.generate_text_image", return_value=image) as generate:
+            self.assertEqual(generate_cover(self.project, clip, prompt, "test-key"), mp3)
+            self.assertEqual(generate.call_args.args[0]["aspect_ratio"], "1:1")
+        embed_cover(self.project, clip)
+        tags = ID3(mp3)
+        self.assertEqual(mp3.read_bytes()[tags.size:], original)
+        self.assertEqual(str(tags["TIT2"]), "Test Song")
+        pictures = tags.getall("APIC")
+        self.assertEqual(len(pictures), 2)
+        front = next(p for p in pictures if p.type == PictureType.COVER_FRONT)
+        self.assertEqual(front.mime, "image/jpeg")
+        self.assertEqual(front.data, self.project.resolve_cover(clip["cover"]["path"]).read_bytes())
+        self.assertTrue(any(p.type == PictureType.COVER_BACK for p in pictures))
+
+    def test_wav_cover_can_retry_locally_after_conversion_failure(self):
+        """Keep the WAV, a neighboring MP3 and the saved cover across a failed conversion."""
+        record, clip, wav, image = self._cover_fixture("wav")
+        original = wav.read_bytes()
+        neighbor = wav.with_suffix(".mp3")
+        neighbor.write_bytes(b"unrelated")
+        with patch("modules.suno_music_project.generate_text_image", return_value=image), \
+                patch("modules.suno_music_project.run_cancellable", side_effect=OSError("No encoder")):
+            with self.assertRaisesRegex(OSError, "No encoder"):
+                generate_cover(self.project, clip, cover_prompt(record, clip), "test-key")
+        reopened = MusicProject.load(self.project.file)
+        saved = reopened.data["generations"][0]["clips"][0]
+        self.assertFalse(saved["cover"]["embedded"])
+        self.assertNotIn("mp3", saved["outputs"])
+        mp3 = embed_cover(reopened, saved)
+        self.assertEqual(saved["outputs"]["mp3"]["source"], "wav")
+        self.assertTrue(saved["cover"]["embedded"])
+        self.assertEqual(ID3(mp3).getall("APIC")[0].type, PictureType.COVER_FRONT)
+        self.assertEqual(wav.read_bytes(), original)
+        self.assertEqual(neighbor.read_bytes(), b"unrelated")
+        self.assertEqual(reopened.data["generations"][0]["formats"], ["wav"])
+
+    async def test_resume_restores_saved_cover_after_mp3_download(self):
+        """Reapply the previous artwork after replacing a missing MP3 without another image request."""
+        record, clip, mp3, image = self._cover_fixture("mp3")
+        with patch("modules.suno_music_project.generate_text_image", return_value=image):
+            generate_cover(self.project, clip, cover_prompt(record, clip), "test-key")
+        artwork = self.project.resolve_cover(clip["cover"]["path"]).read_bytes()
+        mp3.unlink()
+        mock = MockSuno()
+
+        async def download(_url, destination, format, _cancel):
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc",
+                            "-t", "0.2", destination], check=True)
+
+        with patch("modules.suno_music_project.connect_suno", mock.connect), \
+                patch("modules.suno_music_project.fetch_audio", download), \
+                patch("modules.suno_music_project.generate_text_image") as generate:
+            await run_generation(self.project, record, threading.Event(), lambda *_: True, lambda _: None)
+        generate.assert_not_called()
+        self.assertEqual(record["status"], "complete")
+        restored = self.project.resolve_output(clip["outputs"]["mp3"]["path"])
+        self.assertEqual(ID3(restored).getall("APIC")[0].data, artwork)
+        self.assertTrue(clip["cover"]["embedded"])
 
     async def test_generation_recovers_after_interrupted_submit(self):
         """Resume the same idempotency key and preserve both downloaded takes."""

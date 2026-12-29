@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import tempfile
 import uuid
 from copy import deepcopy
@@ -16,9 +17,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx2
+from mutagen.id3 import APIC, PictureType
+from mutagen.mp3 import MP3
 
 from modules.document_queue import project_creation, write_new_file
-from modules.music_video import OperationCancelled, ProjectPaths, stored_project_path
+from modules.image_edit import EditImage
+from modules.music_video import OperationCancelled, ProjectPaths, run_cancellable, stored_project_path
+from modules.slideshow_project import DEFAULT_TEXT_MODEL, TextImageModel, generate_text_image
 from modules.suno_mcp import connect_suno, describe_error
 from modules.video_project import project_slug, save_project
 
@@ -253,6 +258,13 @@ class MusicProject:
             raise ValueError("The audio output is outside the project directory.")
         return path
 
+    def resolve_cover(self, relative_path):
+        """Resolve a saved cover within the project's images directory."""
+        path = (self.paths.root / relative_path).resolve()
+        if not path.is_relative_to(self.paths.images.resolve()):
+            raise ValueError("The cover is outside the project's images directory.")
+        return path
+
 
 def result_data(result):
     """Decode the JSON data returned by Suno's MCP tools."""
@@ -333,6 +345,105 @@ def valid_audio_file(path, format):
     return header.startswith(b"ID3") or (header[0] == 0xFF and header[1] & 0xE0 == 0xE0)
 
 
+def cover_prompt(record, clip):
+    """Suggest an editable square cover prompt using the selected take's original request."""
+    request = record["request"]
+    title = clip.get("title") or request.get("title")
+    lines = ["Create square album cover artwork with a striking focal point. No lettering or logos."]
+    if title:
+        lines.append(f"Song title: {title}")
+    idea = request.get("description") or (record.get("songwriting") or {}).get("prompt")
+    if idea:
+        lines.append(idea)
+    if request.get("style"):
+        lines.append(request["style"])
+    if lyrics := subtitle_lyrics(request.get("lyrics", "")):
+        lines.append(f"Lyric excerpt: {lyrics[:600]}")
+    return "\n".join(lines)
+
+
+def cover_audio(project, clip):
+    """Return the take's usable audio path and format, preferring MP3 over WAV."""
+    for format in ("mp3", "wav"):
+        relative = clip.get("outputs", {}).get(format, {}).get("path")
+        if relative:
+            path = project.resolve_output(relative)
+            if valid_audio_file(path, format):
+                return path, format
+    raise FileNotFoundError("Download an MP3 or WAV for this take before adding cover art.")
+
+
+def _tag_mp3(source, format, destination, image):
+    # Stage the entire edit next to the destination so a failed conversion or tag write
+    # cannot damage the original audio. Mutagen leaves the compressed audio frames intact.
+    with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
+        staged = Path(directory) / "cover.mp3"
+        if format == "mp3":
+            shutil.copy2(source, staged)
+        else:
+            run_cancellable(["ffmpeg", "-loglevel", "error", "-i", source, "-map", "0:a:0",
+                             "-c:a", "libmp3lame", "-q:a", "2", staged])
+        audio = MP3(staged)
+        if audio.tags is None:
+            audio.add_tags()
+        for picture in audio.tags.getall("APIC"):
+            if picture.type == PictureType.COVER_FRONT:
+                del audio.tags[picture.HashKey]
+        # ID3 identifies pictures by description, so avoid replacing a back cover
+        # that happens to use the same description as the front cover.
+        description = "Front cover"
+        while f"APIC:{description}" in audio.tags:
+            description += " "
+        audio.tags.add(APIC(encoding=3, mime="image/jpeg", type=PictureType.COVER_FRONT,
+                            desc=description, data=image.data))
+        audio.save()
+        os.replace(staged, destination)
+
+
+def embed_cover(project, clip):
+    """Embed the saved cover in the take's MP3, creating it from WAV if needed. Return its path."""
+    cover = clip["cover"]
+    cover["embedded"] = False
+    try:
+        source, format = cover_audio(project, clip)
+        image = EditImage.from_file(project.resolve_cover(cover["path"]))
+        if image.format != "JPEG":
+            raise ValueError("The saved cover must be a JPEG image.")
+        destination = source
+        if format == "wav":
+            destination = source.with_suffix(".mp3")
+            # A WAV-only project may already contain a separate, untracked MP3.
+            if destination.exists():
+                destination = source.with_name(f"{source.stem}-{uuid.uuid4().hex[:8]}.mp3")
+        _tag_mp3(source, format, destination, image)
+        if format == "wav":
+            clip["outputs"]["mp3"] = {
+                "status": "complete", "path": stored_project_path(destination, project.paths.root),
+                "source": "wav",
+            }
+        cover["embedded"] = True
+        cover.pop("error", None)
+    except Exception as exc:
+        cover["error"] = str(exc)
+        raise
+    finally:
+        project.save()
+    return destination
+
+
+def generate_cover(project, clip, prompt, api_key):
+    """Generate a square Venice cover, save it for local retries and return the tagged MP3 path."""
+    source, _ = cover_audio(project, clip)
+    model = TextImageModel(DEFAULT_TEXT_MODEL, DEFAULT_TEXT_MODEL)
+    image = generate_text_image({"image_sizing": "auto", "aspect_ratio": "1:1"}, prompt, model, api_key)
+    path = project.paths.images / f"{source.stem}-cover-{uuid.uuid4().hex[:8]}.jpg"
+    image.save(path)
+    clip["cover"] = {"path": stored_project_path(path, project.paths.root), "model": model.model_id,
+                     "prompt": prompt, "embedded": False}
+    project.save()
+    return embed_cover(project, clip)
+
+
 async def fetch_audio(url, destination, format, cancel):
     """Download a signed Suno file atomically, rejecting HTML or incomplete responses."""
     if urlsplit(url).scheme != "https":
@@ -384,6 +495,9 @@ async def request_audio_download(session, clip_id, format, title, cancel, approv
 
 
 async def _download(session, project, record, index, clip, format, cancel, approve, progress):
+    previous = clip["outputs"].get(format, {})
+    if previous.get("path") and valid_audio_file(project.resolve_output(previous["path"]), format):
+        return
     destination = project.destination(record, index, clip, format)
     if not valid_audio_file(destination, format):
         url = await request_audio_download(session, clip["id"], format, clip.get("title") or f"Take {index}",
@@ -394,6 +508,8 @@ async def _download(session, project, record, index, clip, format, cancel, appro
             return
         progress(f"Downloading take {index} ({format.upper()})…")
         await fetch_audio(url, destination, format, cancel)
+    if format == "mp3" and clip.get("cover"):
+        clip["cover"]["embedded"] = False
     clip["outputs"][format] = {"status": "complete", "path": stored_project_path(destination, project.paths.root)}
     project.save()
 
@@ -444,6 +560,16 @@ async def run_generation(project, record, cancel, approve, progress):
                     except Exception as exc:
                         clip["outputs"][format] = {"status": "error", "error": describe_error(exc)}
                         project.save()
+                cover = clip.get("cover")
+                mp3 = clip["outputs"].get("mp3", {}).get("path")
+                if cover and (not cover.get("embedded") or not mp3
+                              or not valid_audio_file(project.resolve_output(mp3), "mp3")):
+                    progress(f"Embedding cover for take {index}…")
+                    try:
+                        embed_cover(project, clip)
+                    except Exception as exc:
+                        # Embedding records its own error. The downloads are still usable.
+                        progress(f"Take {index} cover: {exc}")
         complete = all(clip.get("status") == "complete" and all(
             clip["outputs"].get(format, {}).get("status") == "complete" for format in record["formats"]
         ) for clip in record["clips"])
