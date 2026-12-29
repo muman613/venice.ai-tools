@@ -462,8 +462,12 @@ class IllustratedStoryWindow(QMainWindow):
         self._worker.start()
 
     def _preview_finished(self):
-        error = self._worker.error
-        self._worker.deleteLater()
+        worker = self._worker
+        # QThread.finished can arrive before thread-local cleanup completes.
+        # Keep the Python worker alive until Qt has finished using it.
+        worker.wait()
+        error = worker.error
+        worker.deleteLater()
         self._worker = None
         # Another window can update the shared dictionary while the worker is running.
         self._dictionary_changed()

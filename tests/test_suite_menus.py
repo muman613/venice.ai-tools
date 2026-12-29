@@ -19,8 +19,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from PIL import Image
-from PySide6.QtCore import QRect, QSettings, Qt
-from PySide6.QtGui import QKeySequence, QPalette
+from PySide6.QtCore import QEventLoop, QRect, QSettings, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QPalette, QTextCursor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QFileDialog, QListWidget, QMessageBox
 
@@ -1049,6 +1049,66 @@ class SuiteMenuTests(unittest.TestCase):
             self.assertIsNone(window._preview_groups)
             self.assertEqual(window.editor.toPlainText(), draft)
             self.assertEqual(source.read_text(encoding="utf-8"), "The boat.")
+
+    def test_illustrated_story_finishes_preview_before_releasing_worker(self):
+        """Insert a project image and wait for thread cleanup before enabling the editor."""
+        command, module, window_class, _ = next(
+            spec for spec in self.specs if spec[0] == "venice-ai-illustrated-story")
+        with tempfile.TemporaryDirectory() as directory, \
+                isolated_window(command, module, window_class, Path(directory)) as (window, _):
+            root = Path(directory)
+            image = root / "boat.png"
+            Image.new("RGB", (160, 120), "blue").save(image)
+            with patch.object(module.QInputDialog, "getText", return_value=("Harbor", True)):
+                window.new_project_button.click()
+            window.editor.setPlainText("# Harbor\n\n")
+            window.editor.moveCursor(QTextCursor.End)
+
+            def insert(dialog):
+                dialog.path.setText(str(image))
+                dialog.accept()
+                return dialog.result()
+
+            loop = QEventLoop()
+            exited = Event()
+            finished = []
+
+            def delay_exit():
+                """Keep the worker in its finished signal while the GUI handles completion."""
+                time.sleep(0.05)
+                exited.set()
+
+            class DelayedPreviewWorker(module.PreviewWorker):
+                """Delay shutdown after the window has connected its completion handler."""
+
+                def start(self):
+                    """Connect the delay before the real preview thread starts."""
+                    self.finished.connect(delay_exit, Qt.DirectConnection)
+                    super().start()
+
+            complete = window._preview_finished
+
+            def check_exit():
+                """Record the worker state at the end of the GUI completion handler."""
+                complete()
+                finished.append(exited.is_set())
+                loop.quit()
+
+            with patch.object(window, "_preview_finished", check_exit), \
+                    patch.object(module, "PreviewWorker", DelayedPreviewWorker), \
+                    patch.object(module.AddImageDialog, "exec", insert):
+                window.add_image_button.click()
+                worker = window._worker
+                QTimer.singleShot(10000, loop.quit)
+                loop.exec()
+                if not exited.is_set():
+                    worker.wait(10000)
+            self.assertEqual(finished, [True])
+            self.assertIsNone(window._worker)
+            self.assertTrue(window.add_image_button.isEnabled())
+            self.assertTrue(window.export_button.isEnabled())
+            self.assertEqual((window.project.root / "images/boat.png").read_bytes(), image.read_bytes())
+            self.assertIn("../images/boat.png", window.project.draft.read_text())
 
     def test_narration_windows_fit_styled_layout_at_startup(self):
         """Fit the preferred layout and keep controls reachable on smaller displays."""
