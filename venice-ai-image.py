@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PIL import Image
+from modules.image_edit import validate_generated_pixels
 import requests
 from PySide6.QtCore import QIODevice, QObject, QSaveFile, QSettings, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QImageReader, QPixmap
@@ -243,11 +244,7 @@ def _validate_image(image_bytes):
     with Image.open(BytesIO(image_bytes)) as image:
         if image.format.lower() not in FORMAT_EXTENSIONS:
             raise ValueError("unsupported image format")
-        red, green, blue, alpha = image.convert("RGBA").getextrema()
-    if alpha[1] == 0:
-        raise ValueError("fully transparent image")
-    if max(red[1], green[1], blue[1]) == 0:
-        raise ValueError("entirely black image")
+        validate_generated_pixels(image)
 
 
 def png_chunk(chunk_type, payload):

@@ -46,7 +46,7 @@ and select **Open NLVE Timeline**.
 
 ## Check files before moving a project
 
-- **Outputs** lists recorded exports and common media in `exports/`,
+- **Outputs** lists recorded exports, generated slideshow scenes and common media in `exports/`,
   `video/output/`, `video/`, `text/` and `output/`. The newest files appear
   first. Check the project folder for exports saved under custom names or
   in other locations.

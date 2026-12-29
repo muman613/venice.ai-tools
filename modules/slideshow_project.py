@@ -10,7 +10,7 @@ import os
 import shutil
 import tempfile
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import requests
@@ -26,7 +26,8 @@ from modules.music_video import (
 from modules.tts import API_BASE_URL, get_venice_api_key
 from modules.venice_credentials import require_venice_api_key
 from modules.video_project import (
-    Character, mux_project_audio, probe_audio_duration, probe_video_duration, project_slug, save_project,
+    Character, load_project_characters, mux_project_audio, probe_audio_duration, probe_video_duration,
+    project_slug, save_project,
 )
 from modules.venice_pricing import model_pricing
 
@@ -82,6 +83,7 @@ class Slide:
     image_path: str = ""
     revision: int = 0
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    generated_path: str = ""
 
     @classmethod
     def from_dict(cls, data):
@@ -155,6 +157,7 @@ class SlideshowProject:
         """Open a saved slideshow project and restore the media directories."""
         project = cls.read(file)
         project.paths.create()
+        project.recover_scenes()
         return project
 
     def payload(self):
@@ -164,13 +167,103 @@ class SlideshowProject:
 
     def save(self):
         """Persist the project and its editable lyrics and song-relative SRT."""
-        save_project(self.file, self.payload())
+        self._save_scene_order()
         for key, name in (("lyrics_text", "slideshow-lyrics.txt"), ("srt_text", "slideshow-song.srt")):
             text = self.settings.get(key, "").strip()
             if text:
                 _atomic_text(self.paths.metadata / name, text + "\n")
             else:
                 (self.paths.metadata / name).unlink(missing_ok=True)
+
+    def scene_path(self, number):
+        """Return the project's numbered output path for a one-based slide position."""
+        return self.paths.images / f"{self.slug}-slide-{number}.png"
+
+    def recover_scenes(self):
+        """Import matching legacy stills without charging for new generations."""
+        images = self.paths.images
+        if not any(images.glob(f"{self.slug}-slide-*.png")):
+            return
+        characters = None
+        recovered = False
+        for number, slide in enumerate(self.slides, 1):
+            if slide.image_path or slide.generated_path or not slide.prompt.strip():
+                continue
+            try:
+                if slide.character_names and characters is None:
+                    characters = load_project_characters(self.paths)
+                prompt, references = slide_inputs(self, slide, characters or [])
+                legacy = _legacy_scene(self, slide, prompt, references)
+            except (OSError, ValueError):
+                continue
+            if not legacy:
+                continue
+            target = self.scene_path(number)
+            if target.exists():
+                if target.is_symlink() or not target.is_file() or target.read_bytes() != legacy.read_bytes():
+                    continue
+            else:
+                write_new_file(target, legacy.read_bytes())
+            slide.generated_path = stored_project_path(target, self.paths.root)
+            recovered = True
+        if recovered:
+            save_project(self.file, self.payload())
+
+    def archive_scene(self, slide):
+        """Preserve a generated scene before clearing or removing its slide."""
+        if slide.generated_path:
+            source = self._scene_source(slide)
+            if source.is_file():
+                _archive_scene(self, source)
+                source.unlink()
+            slide.generated_path = ""
+            slide.revision += 1
+
+    def _scene_source(self, slide):
+        path = self.paths.root / slide.generated_path
+        number = path.stem.removeprefix(f"{self.slug}-slide-")
+        if (path.parent != self.paths.images or not number.isdecimal() or path.suffix != ".png"
+                or path.is_symlink()):
+            raise ValueError(f"Invalid generated slide path: {slide.generated_path}")
+        return path
+
+    def _save_scene_order(self):
+        # Stage all affected names before swapping slides so no image is overwritten.
+        moves = {}
+        for number, slide in enumerate(self.slides, 1):
+            if not slide.generated_path:
+                continue
+            source = self._scene_source(slide)
+            target = self.scene_path(number)
+            if source != target and source.is_file():
+                if source in moves:
+                    raise ValueError("Invalid generated slide path.")
+                moves[source] = (target, slide)
+        if not moves:
+            save_project(self.file, self.payload())
+            return
+        for target, _ in moves.values():
+            if target not in moves and (target.exists() or target.is_symlink()):
+                raise FileExistsError(f"Cannot renumber a slide over an existing file: {target}")
+        directory = Path(tempfile.mkdtemp(dir=self.paths.images, prefix=".scene-order-"))
+        staged = {}
+        try:
+            for source in moves:
+                staged[source] = source.rename(directory / source.name)
+            for source, (target, slide) in moves.items():
+                staged[source] = staged[source].rename(target)
+                slide.generated_path = stored_project_path(target, self.paths.root)
+            save_project(self.file, self.payload())
+        except Exception:
+            for source, current in staged.items():
+                current.rename(directory / source.name)
+            for source in staged:
+                (directory / source.name).rename(source)
+                moves[source][1].generated_path = stored_project_path(source, self.paths.root)
+            raise
+        finally:
+            if not any(directory.iterdir()):
+                directory.rmdir()
 
     def resolve(self, path):
         """Resolve a stored media path against the project root."""
@@ -313,14 +406,56 @@ def _image_signature(project, prompt, references, identity, revision):
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode("utf-8")).hexdigest()[:24]
 
 
-def image_plan(project, slide, characters):
+def _legacy_scene(project, slide, prompt, references):
+    # Older filenames included the generation settings, including safe mode.
+    for mode in dict.fromkeys((project.settings.get("safe_mode"), None, False, True)):
+        old = replace(project, settings={**project.settings, "safe_mode": mode})
+        digest = _image_signature(old, prompt, references, slide.id, slide.revision)
+        path = project.paths.images / f"{project.slug}-slide-{digest}.png"
+        if path.is_file() and not path.is_symlink():
+            try:
+                EditImage.from_file(path).validate_generated_pixels()
+                return path
+            except ValueError:
+                continue
+    return None
+
+
+def _archive_scene(project, path):
+    """Reserve a unique archive name while leaving the active file available."""
+    if path.parent != project.paths.images.resolve() or path.is_symlink():
+        raise ValueError("Generated slides must be in the project images directory.")
+    archive = path.parent / "archive"
+    archive.mkdir(exist_ok=True)
+    number = 1
+    while True:
+        destination = archive / f"{path.stem}-{number}.png"
+        try:
+            os.link(path, destination)
+            return destination
+        except FileExistsError:
+            number += 1
+
+
+def image_plan(project, slide, characters, *, regenerate=False):
     """Return the slide media path, prompt and references, including local MP4 clips."""
     if slide.image_path:
         path = project.resolve(slide.image_path)
         if not path.is_file():
             raise FileNotFoundError(f"Local slide media is missing: {path}")
         return path, "", []
+    if slide.generated_path and not regenerate:
+        path = project._scene_source(slide)
+        if usable_image(path):
+            return path, "", []
     prompt, references = slide_inputs(project, slide, characters)
+    for number, item in enumerate(project.slides, 1):
+        if item is slide:
+            path = project.scene_path(number)
+            if path.is_symlink() or (path.exists() and path != project.resolve(slide.generated_path)):
+                raise FileExistsError(f"An unrelated file already uses this slide name: {path}")
+            return path, prompt, references
+    # Standalone previews have no position in the saved timeline.
     digest = _image_signature(project, prompt, references, slide.id, slide.revision)
     return project.paths.images / f"{project.slug}-slide-{digest}.png", prompt, references
 
@@ -450,10 +585,10 @@ def validate_still_request(project, plan, text_models, edit_models, *, workspace
     return model, images
 
 
-def generate_still(project, plan, api_key, text_models, edit_models, cancel, *, workspace=None):
+def generate_still(project, plan, api_key, text_models, edit_models, cancel, *, workspace=None, regenerate=False):
     """Generate a missing image using Venice and publish only validated image data."""
     path, prompt, references = plan
-    if usable_image(path):
+    if not regenerate and usable_image(path):
         return path
     if cancel.is_set():
         raise OperationCancelled("Image generation cancelled.")
@@ -483,11 +618,47 @@ def generate_still(project, plan, api_key, text_models, edit_models, cancel, *, 
             result = EditImage.from_bytes(response.content)
     else:
         result = generate_text_image(settings, prompt, model, api_key)
-    # A completed paid image is useful even if the user cancels while the request runs.
-    result.save(path)
+    result.validate_generated_pixels()
+    if regenerate and cancel.is_set():
+        raise OperationCancelled("Image regeneration cancelled. The previous scene was kept.")
+    # Save each completed scene immediately, including the last one before a cancellation.
+    slide = next((item for number, item in enumerate(project.slides, 1)
+                  if project.scene_path(number) == path), None)
+    if slide is None:
+        result.save(path)
+    else:
+        _publish_scene(project, slide, path, result)
     if cancel.is_set():
         raise OperationCancelled("Image generation cancelled after saving the completed still.")
     return path
+
+
+def _publish_scene(project, slide, path, image):
+    """Publish a validated scene and its project record, rolling back a failed save."""
+    previous = slide.generated_path
+    revision = slide.revision
+    archive = None
+    if path.exists() or path.is_symlink():
+        if project.resolve(previous) != path or slide.image_path:
+            raise FileExistsError(f"Cannot replace unrelated slide media: {path}")
+        archive = _archive_scene(project, path)
+    try:
+        image.save(path)
+        slide.generated_path = stored_project_path(path, project.paths.root)
+        if archive:
+            slide.revision += 1
+        save_project(project.file, project.payload())
+    except Exception:
+        slide.generated_path = previous
+        slide.revision = revision
+        if archive:
+            if path.exists() and archive.samefile(path):
+                archive.unlink()
+            else:
+                archive.replace(path)
+        else:
+            path.unlink(missing_ok=True)
+        raise
 
 
 def prepare_music(project, mode, cancel, progress):
