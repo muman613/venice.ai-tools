@@ -222,6 +222,7 @@ The code also exposes inline documentation through Python's help system.
 python -m pydoc modules.image_edit
 python -m pydoc modules.music_video
 python -m pydoc modules.suno_music_project
+python -m pydoc modules.suno_library
 ```
 
 The reference below omits inherited library methods and lists locally defined APIs. Constructor signatures are shown alongside the class descriptions, computed properties are labeled as properties, and underscore-prefixed implementation routines are described for maintenance.
@@ -244,7 +245,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution, `video_project` for duration choices and exclusive file publication, `mediaman` for remote selection and transfers. The Project Builder reuses the video generation worker. |
 | Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `music_video`, `project_wizard`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
 | Music Slideshow | [venice-ai-slideshow-project.py](../venice-ai-slideshow-project.py) | `slideshow_project`, `image_edit`, `music_video`, `video_project`, `project_wizard`, `title_preview`, `tts`, `qt_theme`. |
-| Suno Library CLI | [suno-library.py](../suno-library.py) | `suno_mcp`, SQLite, CSV, JSON. |
+| Suno Library CLI | [suno-library.py](../suno-library.py) | `suno_library`, `suno_mcp`, SQLite, CSV, JSON. |
 | Production Project | [venice-ai-production.py](../venice-ai-production.py) | `production_project`, `production_project_gui`, `suno_music_project`, `audio_post_processing`, `video_editor`. |
 | Non-linear Video Editor | [venice-ai-nlve.py](../venice-ai-nlve.py) | `video_editor`, `video_editor_preview`, `video_editor_gui`, `music_video`, `qt_theme`, `qt_window`. |
 | Suno Music Project | [suno-ai-music-project.py](../suno-ai-music-project.py) | `suno_mcp`, `suno_music_project`, `venice_songwriting`, `slideshow_project`, `tts`, `qt_theme`. |
@@ -1602,8 +1603,14 @@ python -m modules.suno_mcp --no-browser
 
 The Suno Library CLI (`suno-library.py`) also uses `connect_suno(manual=args.no_browser)` with the shared browser preference and token storage. It discovers tool schemas and calls `library-list`, `library-search`, `audio-retrieve`, and `audio-download`. The `SunoClient.songs()` method enumerates cursor pages and deduplicates track IDs. The `detail()` method retrieves a single track. The CLI stores its local catalog and audio files separately from the shared OAuth credential file.
 
-| Library CLI API | Behavior |
+The shared client and metadata helpers live in
+[modules/suno_library.py](../modules/suno_library.py). The CLI keeps its SQLite
+catalog and command dispatch in `suno-library.py`.
+
+| Library API | Behavior |
 | --- | --- |
+| `await SunoClient.discover(session, *, cancel=None)` | Discovers permitted library tools. A supplied threading event stops subsequent calls when set. |
+| `track_duration(track)` | Returns the first valid duration in seconds as a float or `None`. |
 | `format_track_duration(track)` | Formats duration metadata in seconds as `MM:SS` for table output, truncating fractional seconds. Returns `--:--` when no valid duration is present. JSON and CSV exports retain the underlying metadata values. |
 | `response_json(result, *, download=False)` | Parses structured or JSON-text results. With `download=True`, returns credit requirements and preparation states even when the MCP result flags them as errors. |
 | `download_state(response)` | Classifies the response as `available` (valid HTTPS URL), `requires_credit`, `processing`, or `unavailable`. |
