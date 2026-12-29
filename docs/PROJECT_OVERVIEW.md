@@ -372,6 +372,8 @@ a Venice model and one of its voices to each document. Use **Apply Model to All*
 to keep compatible voices or **Apply Model and Voice to All** for one narrator
 across the queue. A project saves the
 ordered queue, source paths, narration settings and MP3 destinations in JSON.
+Select one or more rows and click **Remove** to take them out of the queue
+while keeping the source documents and recordings.
 Open the project folder and select its JSON file to resume work.
 The window opens at the size required by the queue and controls, with scrollbars
 when the available screen space is smaller.

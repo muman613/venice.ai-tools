@@ -132,7 +132,9 @@ Run `venice-ai-tts` when you have several passages or want a reusable voice setu
 3. For HTML, enable **Review extracted HTML text** and remove navigation or other unwanted text. Check **Output MP3** for each document.
 4. Choose **Convert Queue**. Select a completed row and press **Play**. Listen for pronunciation and an audible pause at the end of each sentence.
 
-![Text to Speech shows per-document voices and output paths.](../images/text-to-speech.png)
+![Text to Speech with two passages selected for removal.](../images/text-to-speech.png)
+
+To take several passages out of the queue, Ctrl-click each row (Command-click on macOS) or Shift-click to select a range. Click **Remove**. The app keeps the source documents and recordings on disk. A later scan can pick up files still in a saved folder.
 
 On a small screen, scroll down to reach **Convert Queue** and **Play**. Use the horizontal scrollbar if the buttons extend beyond the right edge.
 
