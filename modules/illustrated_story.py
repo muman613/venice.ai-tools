@@ -1,6 +1,7 @@
 """Prepare local Markdown illustrations and render paginated stories with WeasyPrint."""
 
 from base64 import b64encode
+from collections import deque
 from io import BytesIO
 import os
 from pathlib import Path
@@ -8,9 +9,10 @@ import re
 import tempfile
 from urllib.parse import quote, unquote, urlsplit
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString, Tag
 from PIL import Image, ImageOps
 
+from modules.colorizer import find_matches, style_rules
 from modules.markdown_converter import markdown_body
 
 
@@ -118,7 +120,53 @@ def _illustration(tag, folder, available):
         tag.parent.unwrap()
 
 
-def _story_html(source, page_size, text):
+def _colorize_run(document, nodes, groups):
+    """Match across inline formatting and apply each range inside its original tags."""
+    matches = deque(find_matches("".join(nodes), groups))
+    offset = 0
+    for node in nodes:
+        if not matches:
+            break
+        end = offset + len(node)
+        parts = []
+        cursor = 0
+        while matches and matches[0]["start"] < end:
+            match = matches[0]
+            start = max(0, match["start"] - offset)
+            cursor_end = min(len(node), match["end"] - offset)
+            if start > cursor:
+                parts.append(NavigableString(node[cursor:start]))
+            span = document.new_tag("span", attrs={"class": match["group"]["class_name"]})
+            span.string = node[start:cursor_end]
+            parts.append(span)
+            cursor = cursor_end
+            if match["end"] > end:
+                break
+            matches.popleft()
+        if parts:
+            if cursor < len(node):
+                parts.append(NavigableString(node[cursor:]))
+            node.replace_with(*parts)
+        offset = end
+
+
+def _colorize_story(document, groups):
+    """Keep matches within a single block of prose, skipping code and illustration data."""
+    inline = {"a", "b", "em", "i", "mark", "s", "span", "strong", "sub", "sup", "u"}
+    nodes = []
+    # Take a snapshot because replacing text adds new descendants to the tree.
+    for item in list(document.descendants):
+        if isinstance(item, Tag) and item.name not in inline:
+            if nodes:
+                _colorize_run(document, nodes, groups)
+                nodes.clear()
+        elif type(item) is NavigableString and not item.find_parent(["code", "pre"]):
+            nodes.append(item)
+    if nodes:
+        _colorize_run(document, nodes, groups)
+
+
+def _story_html(source, page_size, text, groups=None):
     available = _available(page_size)
     page = PAGE_SIZES[page_size]
     document = BeautifulSoup(markdown_body(text), "html.parser")
@@ -135,6 +183,8 @@ def _story_html(source, page_size, text):
                 tag["style"] = f"text-align: {align}"
     if not document.get_text(strip=True) and not document.find("img"):
         raise ValueError("The story contains no text or illustrations.")
+    if groups:
+        _colorize_story(document, groups)
     return f"""<!doctype html><html><head><meta charset="utf-8"><style>
         @page {{ size: {page[0]}pt {page[1]}pt; margin: {MARGIN}pt; }}
         body {{ margin: 0; font: 12pt/1.45 "DejaVu Serif", serif; overflow-wrap: break-word; }}
@@ -148,14 +198,17 @@ def _story_html(source, page_size, text):
         img.wrap.right {{ float: right; margin-right: 0; }}
         pre {{ white-space: pre-wrap; }}
         hr {{ clear: both; border: 0; margin: 0; break-after: page; }}
+        {style_rules(groups) if groups else ""}
+        span[class^="match-"] {{ padding: 0; }}
     </style></head><body>{document}</body></html>"""
 
 
-def render_story(source, output, page_size="Letter", *, markdown_text=None):
+def render_story(source, output, page_size="Letter", *, markdown_text=None, groups=None):
     """Render a Markdown file or an in-memory draft to PDF, replacing the output on success.
 
     The source path provides the base directory for relative illustrations in either case.
     Headings accept an optional attribute such as `# Title {align="center"}`.
+    Pass compiled dictionary groups to colorize the visible text before page layout.
     """
     from weasyprint import HTML, URLFetcher
 
@@ -164,7 +217,7 @@ def render_story(source, output, page_size="Letter", *, markdown_text=None):
         raise ValueError("Choose a separate PDF destination.")
     if markdown_text is None:
         markdown_text = source.read_text(encoding="utf-8-sig")
-    html = _story_html(source, page_size, markdown_text)
+    html = _story_html(source, page_size, markdown_text, groups)
     with tempfile.TemporaryDirectory(dir=output.parent) as directory:
         pdf = Path(directory) / "story.pdf"
         fetcher = URLFetcher(allowed_protocols=("data",), fail_on_errors=True)

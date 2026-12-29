@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
 
+from modules.dictionary_menu import DictionaryMenu
 from modules.illustrated_story import PAGE_SIZES, image_markdown, render_story
 from modules.illustrated_story_project import IllustratedStoryProject
 from modules.suite_storage import project_directory
@@ -108,18 +109,20 @@ class AddImageDialog(QDialog):
 class PreviewWorker(QThread):
     """Lay out a story in the background while the window stays responsive."""
 
-    def __init__(self, source, output, page_size, markdown_text, parent):
+    def __init__(self, source, output, page_size, markdown_text, parent, *, groups=None):
         super().__init__(parent)
         self.source = source
         self.output = output
         self.markdown_text = markdown_text
+        self.groups = groups
         self.page_size = page_size
         self.error = ""
 
     def run(self):
         """Generate the preview or retain the error for the main window."""
         try:
-            render_story(self.source, self.output, self.page_size, markdown_text=self.markdown_text)
+            render_story(self.source, self.output, self.page_size, markdown_text=self.markdown_text,
+                         groups=self.groups)
         except Exception as exc:
             self.error = str(exc) or type(exc).__name__
 
@@ -135,6 +138,7 @@ class IllustratedStoryWindow(QMainWindow):
         self.source = None
         self._saved_bytes = None
         self._preview_revision = None
+        self._preview_groups = None
         self._worker = None
         self._workspace = TemporaryDirectory()
         self._preview = Path(self._workspace.name) / "preview.pdf"
@@ -156,6 +160,7 @@ class IllustratedStoryWindow(QMainWindow):
         self.export_action = menu.addAction("&Export PDF…", self.export_pdf, QKeySequence.SaveAs)
         add_quit_action(self, menu)
         self.settings = QSettings("VeniceAI", "IllustratedStory")
+        self.dictionary_menu = DictionaryMenu(self)
         add_theme_menu(self, self.settings)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Illustrated Story", "Preview and export illustrated Markdown stories.")
@@ -183,6 +188,11 @@ class IllustratedStoryWindow(QMainWindow):
         self.refresh_button = QPushButton("Refresh Preview")
         self.refresh_button.clicked.connect(self.refresh_action.trigger)
         toolbar.addWidget(self.refresh_button)
+        self.colorize_checkbox = QCheckBox("Colorize")
+        self.colorize_checkbox.toggled.connect(self._dictionary_changed)
+        self.dictionary_menu.changed.connect(self._dictionary_changed)
+        self._dictionary_changed()
+        toolbar.addWidget(self.colorize_checkbox)
         toolbar.addStretch()
         toolbar.addWidget(QLabel("Page size"))
         self.page_size = QComboBox()
@@ -266,6 +276,8 @@ class IllustratedStoryWindow(QMainWindow):
         self.open_button.setEnabled(idle)
         self.refresh_action.setEnabled(editing)
         self.refresh_button.setEnabled(self.refresh_action.isEnabled())
+        self.colorize_checkbox.setEnabled(idle)
+        self.dictionary_menu.setEnabled(idle)
         self.page_size.setEnabled(idle)
         self.export_action.setEnabled(current)
         self.export_button.setEnabled(current)
@@ -427,15 +439,23 @@ class IllustratedStoryWindow(QMainWindow):
                 return
         self._start_preview()
 
+    def _dictionary_changed(self):
+        entry = self.dictionary_menu.active
+        self.colorize_checkbox.setToolTip(f"Colorize with {entry.name if entry else 'Sample'}")
+        groups = self.dictionary_menu.groups if self.colorize_checkbox.isChecked() else None
+        if self.source is not None and self._worker is None and self._preview_groups != groups:
+            self._start_preview()
+
     def _start_preview(self):
         self.document.close()
+        self._preview_groups = self.dictionary_menu.groups if self.colorize_checkbox.isChecked() else None
         if not self.editor.toPlainText().strip():
             self._update_controls()
             self.statusBar().showMessage("Write your story or import a Markdown file.")
             return
         self._preview_revision = self.editor.document().revision()
         self._worker = PreviewWorker(self.source, self._preview, self.page_size.currentText(),
-                                     self.editor.toPlainText(), self)
+                                     self.editor.toPlainText(), self, groups=self._preview_groups)
         self._worker.finished.connect(self._preview_finished)
         self._update_controls()
         self.statusBar().showMessage("Preparing preview…")
@@ -445,6 +465,10 @@ class IllustratedStoryWindow(QMainWindow):
         error = self._worker.error
         self._worker.deleteLater()
         self._worker = None
+        # Another window can update the shared dictionary while the worker is running.
+        self._dictionary_changed()
+        if self._worker is not None:
+            return
         if not error and self.document.load(str(self._preview)) != QPdfDocument.Error.None_:
             error = "The generated PDF could not be opened."
         self._update_controls()

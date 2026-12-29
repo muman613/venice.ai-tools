@@ -183,7 +183,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Application or utility | Entry point | Principal shared dependencies |
 | --- | --- | --- |
 | Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `story_project` for history and exports, `tts` for narration. Venice chat runs in the script. |
-| Illustrated Story | [venice-ai-illustrated-story.py](../venice-ai-illustrated-story.py) | `illustrated_story_project`, `illustrated_story`, `markdown_converter`, WeasyPrint and Qt PDF. |
+| Illustrated Story | [venice-ai-illustrated-story.py](../venice-ai-illustrated-story.py) | `illustrated_story_project`, `illustrated_story`, `markdown_converter`, `dictionary_menu`, `colorizer`, WeasyPrint and Qt PDF. |
 | Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library). |
 | Reference to Image | [venice-ai-reference-to-image.py](../venice-ai-reference-to-image.py) | `reference_to_image`, `image_edit`, `image_edit_gui` and the character library in `video_project`. |
 | Image Editor | [venice-ai-image-edit.py](../venice-ai-image-edit.py) | `image_edit`, `image_edit_gui`. The executable dispatches to the CLI when arguments are supplied. |
@@ -2992,13 +2992,15 @@ and the root Python requirements. The following example runs without Qt.
 
 ```python
 from pathlib import Path
+from modules.colorizer import DEFAULT_DICTIONARY, load_config
 from modules.illustrated_story import image_markdown, render_story
 
 source = Path("keeper.md")
 image = image_markdown(source, "sources/harbor-light.png",
                        width="40%", align="right", wrap=True, page_size="A4")
 draft = image + "\n\n" + source.read_text(encoding="utf-8-sig")
-render_story(source, source.with_suffix(".pdf"), page_size="A4", markdown_text=draft)
+render_story(source, source.with_suffix(".pdf"), page_size="A4", markdown_text=draft,
+             groups=load_config(DEFAULT_DICTIONARY))
 ```
 
 `image_markdown(source, image, *, align="center", wrap=False, width=None, height=None, page_size="Letter")`
@@ -3007,10 +3009,18 @@ The image argument is a filesystem path. The returned reference uses a path
 relative to the story when possible. The dialog inserts that string as a
 single undoable edit.
 
-`render_story(source, output, page_size="Letter", *, markdown_text=None)`
+`render_story(source, output, page_size="Letter", *, markdown_text=None, groups=None)`
 accepts strings or paths and resolves local images relative to the source
 file. Pass a draft string as `markdown_text` to preview unsaved edits.
 With the default `None`, the function reads UTF-8 Markdown from the source.
+Pass compiled `groups` from `modules.colorizer.load_config` or `compile_config`
+to style visible text before pagination. The default `groups=None` leaves the
+story uncolored. The renderer applies `find_matches` across inline formatting
+within a block and adds spans after Markdown conversion. It skips code and
+image attributes and always omits frequency tables. The desktop window uses
+the shared `DictionaryMenu` and passes its groups only when **Colorize** is
+checked. A dictionary change during rendering triggers a fresh preview with
+the updated groups before export becomes available.
 For heading levels 1 through 6, the renderer honors the Markdown Extra
 attribute `align` with values `left`, `center` or `right`. For example,
 `## The letter {align="right"}` aligns the heading to the right.

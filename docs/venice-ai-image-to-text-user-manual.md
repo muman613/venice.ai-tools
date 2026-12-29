@@ -56,7 +56,7 @@ copies the original Markdown. The project manifest also keeps this source.
 
 ### Manage dictionaries
 
-Image to Text and Image Browser share a per-user dictionary library and an
+Image to Text, Image Browser and Illustrated Story share a per-user dictionary library and an
 active selection. [Text Colorizer](venice-ai-colorizer-user-manual.md) uses
 the same library and stores a selection for each project.
 The [sample dictionary](../modules/sample-patterns.json)

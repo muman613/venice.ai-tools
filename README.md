@@ -62,7 +62,7 @@ short descriptions and links to each user manual.
 | --- | --- | --- |
 | Production Project | `venice-ai-production` | Import a Suno take and its lyrics, publish Audio Post-Processing mixes, and open portable NLVE timelines. |
 | Story Writer | `venice-ai-story-writer` | Write and revise stories in projects with numbered Markdown and HTML responses. |
-| Illustrated Story | `venice-ai-illustrated-story` | Manage story projects, edit Markdown with wrapped illustrations and export the reviewed pages as PDF. |
+| Illustrated Story | `venice-ai-illustrated-story` | Edit Markdown with wrapped illustrations, optionally colorize story text and export the reviewed pages as PDF. |
 | Text Colorizer | `venice-ai-colorizer` | Apply a dictionary to a queue of text, Markdown and HTML documents and save colorized HTML reports offline. |
 | Image Generator | `venice-ai-image` | Generate image variants with model-aware dimensions, styles, and parameters. |
 | Reference to Image | `venice-ai-reference-to-image` | Generate PNGs from character views, local images and a prompt. Save the project and generate images in its output folder. |
@@ -386,6 +386,10 @@ after typing or replacing an image, then review the **Letter** or **A4** pages
 before choosing **Export PDF…**. The suggested PDF destination is `output/`.
 Layout runs locally with WeasyPrint.
 
+Choose **Dictionary → Use Dictionary** and check **Colorize** to apply
+dictionary styles to the preview and PDF. The Markdown stays plain and
+Illustrated Story always omits word frequency tables.
+
 ```markdown
 # The river {align="center"}
 
@@ -518,7 +522,7 @@ Choose the description display font and size from **Settings → Description Fon
 original Markdown. Clear **Word frequency table** to skip counting matches.
 Use **Dictionary → Import Dictionary…** to copy a JSON dictionary into
 your library. Choose **Dictionary → Use Dictionary** to select it in Image
-to Text and Image Browser. The project manifest keeps the original response.
+to Text, Image Browser and Illustrated Story. The project manifest keeps the original response.
 
 Use **Directory Catalog** or **File → Scan Directory…** to open a folder and
 its subfolders. The app loads an existing `image-descriptions.sqlite3` first,

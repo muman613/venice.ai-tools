@@ -11,6 +11,7 @@ from PySide6.QtCore import QSize
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtWidgets import QApplication
 
+from modules.colorizer import compile_config
 from modules.illustrated_story import image_size, render_story
 from modules.illustrated_story_project import IllustratedStoryProject
 
@@ -59,6 +60,35 @@ class IllustratedStoryTests(unittest.TestCase):
             self.assertAlmostEqual(center.center().x(), 306, delta=4)
             self.assertAlmostEqual(right.right(), 564, delta=4)
             self.assertEqual(invalid, left)
+
+    def test_colorized_story(self):
+        """Color a phrase across emphasis beside an illustration, preserving code and layout."""
+        groups = compile_config({"groups": [{
+            "name": "Water", "patterns": ["blue boat"], "style": {"color": "#0000ff"},
+        }]})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            Image.new("RGB", (160, 120), "red").save(root / "blue boat.png")
+            source = root / "story.md"
+            text = ('# Blue boat {align="center"}\n\n'
+                    '![blue boat](blue%20boat.png){width="160pt" align="left" wrap="true"}\n\n'
+                    'The **blue** boat & the tide.\n\n`blue boat`')
+            source.write_text(text, encoding="utf-8")
+            output = root / "story.pdf"
+            render_story(source, output, groups=groups)
+            pdf = QPdfDocument()
+            self.assertEqual(pdf.load(str(output)), QPdfDocument.Error.None_)
+            page = pdf.render(0, QSize(612, 792))
+            self.assertEqual(pdf.getAllText(0).text().split(),
+                             "Blue boat The blue boat & the tide. blue boat".split())
+            pdf.close()
+            self.assertEqual(page.pixelColor(100, 120).name(), "#ff0000")
+            blue = [(x, y) for y in range(48, 180) for x in range(220, 390)
+                    if page.pixelColor(x, y).red() < 100 and page.pixelColor(x, y).blue() > 200]
+            self.assertTrue(any(y < 80 for x, y in blue))
+            self.assertTrue(any(y >= 80 for x, y in blue))
+            self.assertLess(max(y for x, y in blue), 115)
+            self.assertEqual(source.read_text(encoding="utf-8"), text)
 
     def test_wrapping(self):
         """Text must occupy the space beside and below the image without crossing it."""

@@ -216,7 +216,8 @@ A project stores a JSON manifest, original Markdown inputs and the editable
 an illustration at the cursor with the selected size, alignment and wrapping.
 **Open Project…** restores the draft from the project folder.
 Use `# Title {align="center"}` to center a heading. Each heading can align
-left, center or right.
+left, center or right. Check **Colorize** to apply the shared dictionary to
+the story text before pagination. The preview and PDF omit frequency tables.
 WeasyPrint lays out Letter or A4 pages offline. Review the pages, refresh
 after editing the source and export the preview as a PDF. See the
 [Illustrated Story manual](venice-ai-illustrated-story-user-manual.md).
@@ -225,7 +226,7 @@ after editing the source and export the preview as a PDF. See the
 
 **Text Colorizer** scans a directory tree or accepts individual text, Markdown
 and HTML documents. Pick a dictionary from the same library used by Image to
-Text and Image Browser. The project keeps its own selection and queue. Each
+Text, Image Browser and Illustrated Story. The project keeps its own selection and queue. Each
 document produces a standalone HTML report with highlighted terms and an
 optional frequency table. The conversion runs locally and saves progress
 after each document. **Convert Queue** checks saved folders for new documents.
@@ -305,7 +306,7 @@ The Settings menu provides a persistent description font and size preference.
 The app requests Markdown and displays it as colorized HTML in **Describe**
 and **Project History**. Clear **Highlight words** in **Describe** to inspect
 the Markdown. **Word frequency table** controls counts in previews and exports.
-The **Dictionary** menu in Image to Text, Image Browser and Text Colorizer manages a shared
+The **Dictionary** menu in Image to Text, Image Browser, Illustrated Story and Text Colorizer manages a shared
 per-user library. Import JSON files or create dictionaries in the editor.
 The active selection uses a UUID so renaming a dictionary preserves its identity.
 The preview runs locally and the project stores the original response.

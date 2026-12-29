@@ -41,7 +41,7 @@ Harbor Light/
   output/
 ```
 
-![Harbor Light project with the alignment attribute in the editor and a centered title in the preview.](../images/illustrated-story.png)
+![Harbor Light with Colorize checked, a centered title, wrapped illustration and the word missing highlighted in the preview.](../images/illustrated-story.png)
 
 The JSON records the working draft, imported files and illustrations as
 paths relative to the project folder. The editor saves to
@@ -101,6 +101,28 @@ stairs behind me.
 Choose **Open Markdown…** and select `Harbor.md`. The Markdown editor opens
 on the left. The preview shows the illustration on the right and the story
 flowing down its left side. Drag the divider to resize either pane.
+
+## Colorize the story
+
+1. Choose **Dictionary → Use Dictionary → Sample** for the Harbor Light
+   example. To use your own patterns, choose **New Dictionary…** or
+   **Import Dictionary…** in the same menu.
+2. Check **Colorize** beside **Refresh Preview**. The sample dictionary
+   highlights *missing* in “The second oar was missing.” Hover over the
+   checkbox to see the selected dictionary.
+3. Clear **Colorize** to remove the colors. The checkbox starts unchecked
+   each time you launch Illustrated Story.
+
+The app refreshes the current draft when you toggle the checkbox or change
+the active dictionary while colorization is on. It styles matching words
+and phrases in headings and prose, including text in bold or italics.
+Image paths, Markdown attributes and code stay untouched. The editor
+and saved Markdown retain your original text. Both the preview and exported
+PDF always omit word counts and frequency tables.
+
+The selection is shared with Image to Text and Image Browser. See
+[Manage dictionaries](venice-ai-image-to-text-user-manual.md#manage-dictionaries)
+for patterns, colors and other styles.
 
 ## Align headings
 

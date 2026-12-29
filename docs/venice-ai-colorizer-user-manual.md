@@ -27,7 +27,7 @@ run `python venice-ai-colorizer.py`.
 
 Use the **Dictionary** button above the queue or **Dictionary → Use Dictionary**.
 The choice applies to the whole project. New projects start with the shared
-selection from Image to Text and Image Browser. Each project remembers its
+selection from Image to Text, Image Browser and Illustrated Story. Each project remembers its
 dictionary by UUID, so a rename preserves the selection.
 
 The bundled **Sample** dictionary highlights words such as *ready*, *missing*
