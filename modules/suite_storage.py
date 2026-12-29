@@ -6,23 +6,6 @@ from PySide6.QtCore import QSettings, QStandardPaths
 
 from modules.document_queue import create_project_root
 
-DIRECTORIES = {
-    "projects": "Projects",
-    "video": "Video",
-    "audio": "Audio",
-    "images": "Images",
-    "markdown": "Markdown",
-    "html": "HTML",
-}
-
-_OUTPUT_FOLDERS = {
-    "video": "videos",
-    "audio": "audio",
-    "images": "images",
-    "markdown": "text",
-    "html": "output",
-}
-
 
 def settings_path():
     """Locate the same INI file regardless of the calling application's name."""
@@ -35,7 +18,7 @@ def _settings():
 
 
 def directories(projects=None):
-    """Derive the suite paths from the saved Projects root or a proposed root."""
+    """Return the saved or proposed Projects root without creating any folders."""
     if projects is None:
         fallback = Path.home() / "Venice AI" / "Projects"
         projects = _settings().value("directories/projects", str(fallback), str)
@@ -45,27 +28,19 @@ def directories(projects=None):
     if not root.is_absolute():
         raise ValueError("Choose an absolute directory for Projects.")
     root = root.resolve()
-    paths = {"projects": root}
-    for kind, folder in _OUTPUT_FOLDERS.items():
-        paths[kind] = root / "Standalone" / folder
-    return paths
+    return {"projects": root}
 
 
 def save_directories(values):
-    """Create the derived locations and persist only the Projects root."""
-    paths = directories(str(values["projects"]).strip())
-    for path in paths.values():
-        if path.exists() and not path.is_dir():
-            raise NotADirectoryError(path)
-        if not path.resolve().is_relative_to(paths["projects"]):
-            raise ValueError(f"Choose a directory inside Projects: {path}")
-    for path in paths.values():
-        path.mkdir(parents=True, exist_ok=True)
+    """Validate and save the Projects root without initializing a project."""
+    root = directories(str(values["projects"]).strip())["projects"]
+    if root.exists() and not root.is_dir():
+        raise NotADirectoryError(root)
     settings = _settings()
-    # Older settings stored independent output paths. Preserve unrelated preferences.
-    for key in _OUTPUT_FOLDERS:
+    # Remove obsolete path preferences without touching files in those locations.
+    for key in ("video", "audio", "images", "markdown", "html"):
         settings.remove(f"directories/{key}")
-    settings.setValue("directories/projects", str(paths["projects"]))
+    settings.setValue("directories/projects", str(root))
     settings.sync()
     if settings.status() != QSettings.NoError:
         raise OSError(f"Could not save {settings_path()}")
@@ -82,8 +57,11 @@ def project_directory(*, create=False):
 
 
 def output_directory(kind):
-    """Return the default standalone output directory for a supported asset type."""
-    return directories()[kind]
+    """Return the starting location for a standalone save, without creating folders."""
+    if kind not in ("video", "audio", "images", "markdown", "html"):
+        raise KeyError(kind)
+    root = project_directory()
+    return root if root.is_dir() else Path.home()
 
 
 def project_destination(root, directory):

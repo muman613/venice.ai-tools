@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 
 from markdown import markdown
 
-from modules.document_queue import scan_directories
+from modules.document_queue import document_folder, scan_directories
 from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules import qt_window
 from modules.suite_storage import project_directory, output_directory
@@ -565,7 +565,7 @@ class TextToSpeechWindow(QMainWindow):
             project.jobs = deepcopy(self.project.jobs)
             for job in project.jobs:
                 job.origin = job.origin or job.source
-                job.source = project_asset(path.parent, job.source, "documents", reuse=False)
+                job.source = project_asset(path.parent, job.source, document_folder(job.source), reuse=False)
                 if job.output.is_file():
                     project_asset(path.parent, job.output, "audio")
                 job.output = project.output_dir / job.output.name

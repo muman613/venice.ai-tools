@@ -909,7 +909,7 @@ class ImageToTextWindow(QMainWindow):
         self.current_description = description.number
         self._pending_description = None
         self._refresh_history(image.number, description.number)
-        message = f"Saved {Path(description.export_path).name} in descriptions."
+        message = f"Saved {Path(description.export_path).name} in {self.project.description_dir}."
         if result.truncated:
             message += " Venice reached the token limit."
         if warning:

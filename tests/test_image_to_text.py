@@ -268,7 +268,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
             request.call_args.args[2](image_to_text.ImageDescription("A blue square.", False))
         self.assertTrue(self.first.exists())
         self.assertEqual(window.image_path.name, "Drop Project-001-r01.png")
-        self.assertIn("A blue square.", (window.project.root / "descriptions" / "Drop Project-001.html").read_text())
+        self.assertIn("A blue square.", (window.project.root / "html" / "Drop Project-001.html").read_text())
         self.assertTrue(window.preview.acceptDrops())
         self.assertEqual(drag_and_drop([second_url])[:2], (True, True))
         self.assertTrue(self.second.exists())
@@ -433,13 +433,13 @@ class ImageToTextDesktopTests(unittest.TestCase):
         output = self.destination / "custom-name.html"
         with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")) as dialog:
             window.save_action.trigger()
-            self.assertEqual(dialog.call_args.args[2], str(self.destination / "Standalone/output/first.html"))
+            self.assertEqual(dialog.call_args.args[2], str(self.destination / "first.html"))
         self.assertIn("First description.", output.read_text())
 
         window.open_image(self.second)
         window.response.setPlainText("Second description.")
         window._update_controls()
-        suggested = self.destination / "Standalone/output/second.html"
+        suggested = self.destination / "second.html"
         failed = self.first.parent / "missing-folder" / "failed.html"
         for selection in ("", str(self.first.with_suffix(".csv")), str(failed)):
             with patch.object(QFileDialog, "getSaveFileName", return_value=(selection, "")) as dialog:
@@ -540,7 +540,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(window.project.root, root)
         self.assertTrue(window.project.file.is_file())
         self.assertTrue((root / "images").is_dir())
-        self.assertTrue((root / "descriptions").is_dir())
+        self.assertTrue((root / "html").is_dir())
 
         def describe(text):
             window.key_edit.setText("offline-test-key")
@@ -559,14 +559,14 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(window.image_path, root / "images" / "Cedar Lake-001-r01.png")
         self.assertEqual(window.image_path.read_bytes(), first_bytes)
         self.assertEqual(window.history_images.count(), 1)
-        self.assertIn("First description", (root / "descriptions" / "Cedar Lake-001.html").read_text())
+        self.assertIn("First description", (root / "html" / "Cedar Lake-001.html").read_text())
         window.save_action.trigger()
-        self.assertEqual(len(list((root / "descriptions").glob("*.html"))), 1)
+        self.assertEqual(len(list((root / "html").glob("*.html"))), 1)
 
         # A second request for the same archived image creates a separate story.
         describe("Another description of the first image")
         self.assertEqual(len(window.project.images), 1)
-        self.assertIn("Another description of the first image", (root / "descriptions" / "Cedar Lake-002.html").read_text())
+        self.assertIn("Another description of the first image", (root / "html" / "Cedar Lake-002.html").read_text())
         start, selected = self._select_image(window.open_action.trigger, self.second)
         self.assertEqual(start, str(self.first.parent))
         self.assertEqual(selected, [str(self.first)])
@@ -578,14 +578,14 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertTrue(self.second.exists())
         self.assertEqual(window.image_path, root / "images" / "Cedar Lake-002-r01.png")
         self.assertEqual(window.history_images.count(), 2)
-        self.assertIn("Second image", (root / "descriptions" / "Cedar Lake-003.html").read_text())
+        self.assertIn("Second image", (root / "html" / "Cedar Lake-003.html").read_text())
         project_file = window.project.file
         window.close()
 
         # Simulate an older record with no export, and a missing previously exported file.
-        (root / "descriptions" / "Cedar Lake-002.html").unlink()
-        (root / "descriptions" / "Cedar Lake-003.html").unlink()
-        (root / "descriptions" / "Cedar Lake-001.html").write_text("User-edited text")
+        (root / "html" / "Cedar Lake-002.html").unlink()
+        (root / "html" / "Cedar Lake-003.html").unlink()
+        (root / "html" / "Cedar Lake-001.html").write_text("User-edited text")
         payload = json.loads(project_file.read_text(encoding="utf-8"))
         payload["descriptions"][2]["export_path"] = ""
         project_file.write_text(json.dumps(payload), encoding="utf-8")
@@ -600,9 +600,9 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(reopened.max_tokens.value(), 2048)
         self.assertEqual(reopened.tabs.currentIndex(), 1)
         self.assertIn("Restored 2 description file", reopened.status.text())
-        self.assertEqual((root / "descriptions" / "Cedar Lake-001.html").read_text(), "User-edited text")
-        self.assertIn("Another description of the first image", (root / "descriptions" / "Cedar Lake-002.html").read_text())
-        self.assertIn("Second image", (root / "descriptions" / "Cedar Lake-003.html").read_text())
+        self.assertEqual((root / "html" / "Cedar Lake-001.html").read_text(), "User-edited text")
+        self.assertIn("Another description of the first image", (root / "html" / "Cedar Lake-002.html").read_text())
+        self.assertIn("Second image", (root / "html" / "Cedar Lake-003.html").read_text())
         reopened.history_images.setCurrentRow(0)
         self.assertEqual(reopened.history_descriptions.count(), 2)
         reopened.history_descriptions.setCurrentRow(1)
@@ -610,7 +610,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         reopened.history_images.setCurrentRow(1)
         self.assertIn("Second image", reopened.history_response.toPlainText())
         reopened.save_action.trigger()
-        self.assertIn("Second image", (root / "descriptions" / "Cedar Lake-003.html").read_text())
+        self.assertIn("Second image", (root / "html" / "Cedar Lake-003.html").read_text())
         reopened.history_open_button.click()
         self.assertEqual(reopened.tabs.currentIndex(), 0)
         self.assertEqual(reopened.image_path, root / "images" / "Cedar Lake-002-r01.png")
@@ -651,7 +651,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
             window.save_button.click()
             request.assert_not_called()
         self.assertTrue(self.first.exists())
-        document = (root / "descriptions" / "Retry Project-001.html").read_text()
+        document = (root / "html" / "Retry Project-001.html").read_text()
         self.assertIn('class="match-positive-', document)
         self.assertEqual(window.project.descriptions[0].result, result)
 
@@ -660,7 +660,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         window = self._window()
         with patch.object(QInputDialog, "getText", return_value=("Canceled", False)):
             window.new_project_action.trigger()
-        self.assertEqual(list(self.destination.iterdir()), [self.destination / "Standalone"])
+        self.assertEqual(list(self.destination.iterdir()), [])
         self.assertIsNone(window.project)
         with patch.object(QInputDialog, "getText", return_value=("Named Project", True)):
             window.new_project_button.click()
@@ -780,8 +780,8 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(reopened.image_path, reopened.project.root / "images" / "Duplicate-001-r01.png")
         self.assertEqual(reopened.image_path.read_bytes(), original_file.read_bytes())
         self.assertEqual(reopened.response.toPlainText(), "Generated text")
-        self.assertIn("Generated text", (reopened.project.root / "descriptions" / "Duplicate-001.html").read_text())
-        self.assertIn("Generated text", (original.root / "descriptions" / "Original-001.html").read_text())
+        self.assertIn("Generated text", (reopened.project.root / "html" / "Duplicate-001.html").read_text())
+        self.assertIn("Generated text", (original.root / "html" / "Original-001.html").read_text())
         self.assertEqual(reopened.project.settings.prompt, "Copy-only draft")
         self.assertEqual(reopened.project.settings.max_tokens, 4000)
         self.assertEqual(image_to_text_project.ImageToTextProject.load(original.root).settings.max_tokens, 3000)
@@ -814,7 +814,7 @@ class ImageToTextProjectTests(unittest.TestCase):
                 self._record()
         self.assertEqual(self.source.read_bytes(), self.image.data)
         self.assertEqual(list((self.project.root / "images").iterdir()), [])
-        self.assertEqual(list((self.project.root / "descriptions").iterdir()), [])
+        self.assertEqual(list((self.project.root / "html").iterdir()), [])
         self.assertEqual(self.project.descriptions, ())
         image, description, warning = self._record()
         self.assertFalse(warning)
@@ -822,7 +822,7 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertFalse(self.source.samefile(self.project.image_path(image)))
         self.assertEqual(image.path, "images/My Project-001-r01.jpg")
         self.assertEqual(description.image_number, image.number)
-        self.assertEqual(description.export_path, "descriptions/My Project-001.html")
+        self.assertEqual(description.export_path, "html/My Project-001.html")
         self.assertIn(self.result.text, (self.project.root / description.export_path).read_text())
 
     def test_failed_html_write_preserves_source_and_allows_retry(self):
@@ -839,7 +839,7 @@ class ImageToTextProjectTests(unittest.TestCase):
                 self._record()
         self.assertTrue(self.source.exists())
         self.assertEqual(list((self.project.root / "images").iterdir()), [])
-        self.assertEqual(list((self.project.root / "descriptions").iterdir()), [])
+        self.assertEqual(list((self.project.root / "html").iterdir()), [])
         self.assertEqual(self.project.descriptions, ())
         _, description, _ = self._record()
         self.assertIn(self.result.text, (self.project.root / description.export_path).read_text())
@@ -859,7 +859,7 @@ class ImageToTextProjectTests(unittest.TestCase):
         """Archive the exact described snapshot and skip colliding project names."""
         existing = self.project.root / "images" / "My Project-001-r01.jpg"
         existing.write_bytes(b"existing image")
-        existing_text = self.project.root / "descriptions" / "My Project-001.html"
+        existing_text = self.project.root / "html" / "My Project-001.html"
         existing_text.write_text("Keep this")
         Image.new("RGB", (64, 64), "tomato").save(self.source)
         changed = self.source.read_bytes()
@@ -889,7 +889,7 @@ class ImageToTextProjectTests(unittest.TestCase):
         with patch.object(image_to_text_project, "save_project", side_effect=OSError("disk full")):
             with self.assertRaisesRegex(OSError, "disk full"):
                 restored.restore_missing_descriptions()
-        self.assertEqual(list((restored.root / "descriptions").iterdir()), [])
+        self.assertEqual(list((restored.root / "html").iterdir()), [])
         self.assertEqual(restored.file.read_bytes(), before)
         restored.save()
         for item in restored.descriptions:
@@ -904,8 +904,10 @@ class ImageToTextProjectTests(unittest.TestCase):
         _, description, _ = self._record()
         (self.project.root / description.export_path).unlink()
         legacy = self.project.root / "descriptions/My Project-001.txt"
+        legacy.parent.mkdir()
         legacy.write_text("Locally edited story")
         payload = json.loads(self.project.file.read_text())
+        payload.pop("description_dir")
         payload["descriptions"][0]["export_path"] = "descriptions/My Project-001.txt"
         self.project.file.write_text(json.dumps(payload))
         reopened = image_to_text_project.ImageToTextProject.load(self.project.root)
@@ -927,11 +929,11 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertEqual(reopened.name, "My Project")
         self.assertEqual(reopened.image_path(reopened.images[0]).read_bytes(), self.image.data)
         self.assertEqual(reopened.descriptions[0].result, self.result)
-        self.assertEqual(reopened.export_description(description.number), new_root / "descriptions" / exported.name)
+        self.assertEqual(reopened.export_description(description.number), new_root / "html" / exported.name)
 
     def test_save_as_copies_all_recorded_content_and_preserves_source(self):
         """Copy project files under the new name and retain generated-but-unexported stories."""
-        existing = self.project.root / "descriptions" / "My Project-001.html"
+        existing = self.project.root / "html" / "My Project-001.html"
         existing.write_text("Unrelated existing story")
         image, description, _ = self._record()
         exported = self.project.export_description(description.number)
@@ -948,9 +950,9 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertEqual(self.project.file.read_bytes(), original_manifest)
         self.assertEqual(duplicate.images[0].path, "images/Copy-001-r01.jpg")
         self.assertEqual(duplicate.image_path(duplicate.images[0]).read_bytes(), self.image.data)
-        self.assertEqual(duplicate.descriptions[0].export_path, "descriptions/Copy-002.html")
+        self.assertEqual(duplicate.descriptions[0].export_path, "html/Copy-002.html")
         self.assertEqual((duplicate.root / duplicate.descriptions[0].export_path).read_bytes(), exported.read_bytes())
-        self.assertEqual(duplicate.descriptions[1].export_path, "descriptions/Copy-003.html")
+        self.assertEqual(duplicate.descriptions[1].export_path, "html/Copy-003.html")
         self.assertIn(self.result.text, (duplicate.root / duplicate.descriptions[1].export_path).read_text())
         self.assertEqual(duplicate.descriptions[1].result, self.result)
         self.assertEqual(duplicate.settings, settings)

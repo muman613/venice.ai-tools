@@ -17,7 +17,8 @@ class StoryProjectTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             project = StoryProject.create(directory, "Harbor")
             output = project.output_dir
-            (output / "Harbor-1.html").write_text("Existing file")
+            html = project.root / "html"
+            (html / "Harbor-1.html").write_text("Existing file")
             self.assertEqual(project.formats, ("md", "html"))
             project.entries.append(ChatEntry("10:00", "Unanswered"))
             project.save()
@@ -38,9 +39,9 @@ class StoryProjectTests(unittest.TestCase):
             self.assertTrue((output / "Harbor-2.md").is_file())
             restored.formats = ("md",)
             restored.save(render_html=lambda text: f"<p>{text}</p>")
-            self.assertEqual((output / "Harbor-1.html").read_text(), "Existing file")
+            self.assertEqual((html / "Harbor-1.html").read_text(), "Existing file")
             self.assertEqual((output / "Harbor-2.md").read_text(), "First draft")
-            self.assertEqual((output / "Harbor-2.html").read_text(), "<p>First draft</p>")
+            self.assertEqual((html / "Harbor-2.html").read_text(), "<p>First draft</p>")
 
     def test_relocated_project_and_concurrent_edits(self):
         """Keep the default export folder portable and reject stale manifest writes."""
@@ -49,7 +50,7 @@ class StoryProjectTests(unittest.TestCase):
             moved = project.root.rename(Path(directory) / "Moved")
             first = StoryProject.load(moved)
             second = StoryProject.load(moved)
-            self.assertEqual(first.export_directory, moved / "output")
+            self.assertEqual(first.export_directory, moved / "markdown")
             first.draft = "New draft"
             first.save()
             second.draft = "Old draft"

@@ -3785,7 +3785,7 @@ class VideoWindow(QMainWindow):
             return False
         directory = self.output_dir_edit.text().strip()
         if not mediaman.remote(directory):
-            directory = str(path.parent)
+            directory = str(path.parent / "video")
         project = self.project_snapshot(path.parent.name, directory, [])
         project.scene_cache_id = uuid4().hex if project.manual_scenes else ""
         project.character_names = [key for key in self.character_names if not key.startswith("project:")]

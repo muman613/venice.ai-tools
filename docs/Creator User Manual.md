@@ -37,7 +37,7 @@ A lighthouse keeper spots an empty boat at dusk. Who brought it ashore? In *Harb
 
 Make a folder called `Harbor Light` with subfolders `sources`, `projects` and `exports`. Save a copy of the [cover artwork](../images/manuals/harbor-light.png) as `sources/harbor-light.png`. It was created for this manual with OpenAI image generation. The screenshots show separate sample projects, so expect different names, files and model choices.
 
-Open **File → Storage Settings…** in any desktop app. Set **Projects** to `Harbor Light/projects` and click **Save**. Standalone defaults follow the root under `projects/Standalone/`. All apps now create named project folders under `projects`. Give each project a distinct name, such as *Harbor story*, *Harbor song* or *Harbor video*. Use **sources** for originals and choose **exports** when saving deliverables. Keep a working copy of any image you plan to archive or rename. When an app creates its own project folder, keep its files together.
+Open **File → Storage Settings…** in any desktop app. Set **Projects** to `Harbor Light/projects` and click **Save**. Saving the setting records the parent path. The app creates resource folders when you name a project. All apps now create named project folders under `projects`. Give each project a distinct name, such as *Harbor story*, *Harbor song* or *Harbor video*. Use **sources** for originals and choose **exports** when saving deliverables. Keep a working copy of any image you plan to archive or rename. When an app creates its own project folder, keep its files together.
 
 ### Install and launch
 
@@ -78,7 +78,7 @@ Enter this in **Request** and select **Send** or press Ctrl+Enter.
 
 > Write a 90-word first-person story for a lighthouse keeper. Begin with a sound. The keeper sees an empty red boat at dusk. End with a question. Use short sentences suitable for reading aloud.
 
-Look in `Harbor story/output/` for `Harbor story-1.md` and `Harbor story-1.html`. Read the result aloud. If the ending gives away too much, replace the request with *Keep the opening. Rewrite the final two sentences so the keeper recognizes the oar.* Send the revision to create the second pair of files. The conversation supplies the earlier draft.
+Look for `Harbor story/markdown/Harbor story-1.md` and `Harbor story/html/Harbor story-1.html`. Read the result aloud. If the ending gives away too much, replace the request with *Keep the opening. Rewrite the final two sentences so the keeper recognizes the oar.* Send the revision to create the second pair of files. The conversation supplies the earlier draft.
 
 Use **Open Project…** and select the *Harbor story* folder to resume later. The project keeps every submitted prompt and restores the request editor and active conversation. **Clear Prompt** keeps the conversation. **Clear Response** starts a fresh conversation and leaves the saved drafts on disk.
 
@@ -98,7 +98,7 @@ Enter `40%` for **Width** and leave
 ![harbor-light](../images/harbor-light.png){width="40%" align="right" wrap="true"}
 ```
 
-Choose **Save Markdown** to save `text/Harbor Illustrated.md`. To resume
+Choose **Save Markdown** to save `markdown/Harbor Illustrated.md`. To resume
 later, choose **Open Project…** and select `projects/Harbor Illustrated`.
 Select **Letter** or **A4** under **Page size**. Check the
 text beside the picture and use **Next** to inspect subsequent pages.
@@ -115,11 +115,11 @@ Run `venice-ai-colorizer` to check repeated words across drafts offline. For a q
 
 1. Choose **File → New Project…** and name it *Draft review*. Use **Add Files…** for the passage or **Add Directory…** for a folder of drafts.
 2. Select the **Sample** dictionary and enable **Word frequency table**. Choose **Convert Queue**, then **Open HTML** on the completed row.
-3. Find the two uses of *ready*. In `projects/Draft review/documents/keeper.md`, replace the second sentence with *The boat rocked in the shallows.* Save the file and choose **Regenerate All** to refresh every report. To refresh just one, select its row, choose **Requeue** and run **Convert Queue**.
+3. Find the two uses of *ready*. In `projects/Draft review/markdown/keeper.md`, replace the second sentence with *The boat rocked in the shallows.* Save the file and choose **Regenerate All** to refresh every report. To refresh just one, select its row, choose **Requeue** and run **Convert Queue**.
 
 ![Text Colorizer shows the document queue, dictionary selection and report outputs.](../images/text-colorizer.png)
 
-For your own vocabulary, use **Dictionary → New Dictionary…**. Add a group for sea imagery and a pattern such as `\b(?:sea|tide|water)\b`. Paste a sample into **Regex Test**, validate, then save. The [dictionary instructions](venice-ai-image-to-text-user-manual.md#edit-groups-and-patterns) explain how to style each group. Reports live in the project's `output/` folder.
+For your own vocabulary, use **Dictionary → New Dictionary…**. Add a group for sea imagery and a pattern such as `\b(?:sea|tide|water)\b`. Paste a sample into **Regex Test**, validate, then save. The [dictionary instructions](venice-ai-image-to-text-user-manual.md#edit-groups-and-patterns) explain how to style each group. Reports live in the project's `html/` folder.
 
 ### Text to Speech
 
@@ -138,7 +138,7 @@ On a small screen, scroll down to reach **Convert Queue** and **Play**. Use the 
 
 Use **Stop Queue** to interrupt narration after the current request. **Convert Queue** restarts the unfinished passage. To discard the project's recordings first, choose **Clear Output and Regenerate** and confirm. This deletes the assigned MP3s before conversion, so a failed request leaves that passage without audio.
 
-The app joins long passages into one MP3 per document. Reopen `project.venice-tts-project.json` with **File → Open Project…**. Both apps check folders added through **Add Directory** for new documents when you convert. **Convert Queue** skips completed rows. To record every passage again, choose **Regenerate All** and confirm the new Venice requests. New projects keep copies of external source documents in `documents/`. Use the MP3s in chapter 6 or 9.
+The app joins long passages into one MP3 per document. Reopen `project.venice-tts-project.json` with **File → Open Project…**. Both apps check folders added through **Add Directory** for new documents when you convert. **Convert Queue** skips completed rows. To record every passage again, choose **Regenerate All** and confirm the new Venice requests. New projects keep copies of external source documents in `markdown/`, `text/` or `html/`. Use the MP3s in chapter 6 or 9.
 
 ## 3. Create and revise artwork
 
@@ -213,7 +213,7 @@ Run `venice-ai-image-to-text`. For a single caption, use **Open Image…**, choo
 
 Use **Copy Text** for Markdown or **Save HTML…** for a highlighted report. Clear **Highlight words** to inspect the original text. Check the result against the picture. For the cover, a possible caption is *A lighthouse casts a golden beam over dark waves beside a red boat on a rocky beach.*
 
-Choose **New Project…** and drop a PNG, JPEG or WebP file onto the preview. After a successful description, the app copies the image into `images/` and saves a numbered report in `descriptions/`. The original stays in its source folder. Reopen the project to review the saved descriptions.
+Choose **New Project…** and drop a PNG, JPEG or WebP file onto the preview. After a successful description, the app copies the image into `images/` and saves a numbered report in `html/`. The original stays in its source folder. Reopen the project to review the saved descriptions.
 
 ### Catalog a folder
 

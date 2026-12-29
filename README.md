@@ -89,41 +89,38 @@ explains how to create, store and select global and project-local characters.
 
 Open **File → Storage Settings…** in any desktop app. Set **Projects** to the
 suite's shared project directory. The default is `~/Venice AI/Projects`.
-The dialog previews the standalone destinations under `Projects/Standalone/`.
-Changing **Projects** updates all five paths. **Save** creates
-missing directories and writes one `venice-ai-tools/settings.ini` in the
-platform configuration directory. On Linux this is normally
-`~/.config/venice-ai-tools/settings.ini` or `$XDG_CONFIG_HOME/venice-ai-tools/settings.ini`.
+**Save** records only that path in `venice-ai-tools/settings.ini` in the
+platform configuration directory. It creates no project folders. On Linux
+the file is normally `~/.config/venice-ai-tools/settings.ini` or
+`$XDG_CONFIG_HOME/venice-ai-tools/settings.ini`.
 
-![Storage Settings with the shared Projects directory and five derived standalone paths](images/storage-settings.png)
+![Storage Settings with one Projects field](images/storage-settings.png)
 
-**Open Project** starts in **Projects**. Choose the project's folder or its
-JSON file, depending on the app. When you create a project or save a copy,
-give it a distinct name. The app creates a folder for it under **Projects**
-and stores its project file and local resources there. Importing a local
-resource from outside the project creates a separate copy inside it.
+Choose **New Project…** and enter a distinct name. The app creates the
+named folder under **Projects**, then creates the six resource folders
+inside it. For example, set **Projects** to `~/projects` and create
+`demo-1` in Illustrated Story.
 
 ```text
-~/Venice AI/Projects/
-├── Standalone/
-│   ├── images/
-│   ├── videos/
-│   ├── audio/
-│   ├── text/
-│   └── output/
-└── illustrated-story/
-    ├── illustrated-story.json
-    ├── images/
-    ├── videos/
+~/projects/
+└── demo-1/
+    ├── demo-1.json
+    ├── video/
     ├── audio/
-    ├── text/
-    │   └── illustrated-story.md
-    └── output/
+    ├── images/
+    ├── markdown/
+    │   └── demo-1.md
+    ├── html/
+    └── text/
 ```
 
-New projects start with the five resource folders shown above. Apps can
-also create their own working folders. Within a project, the JSON uses paths relative to its
-folder, such as `documents/keeper.md`. The app can show the full location on
+**Open Project** starts in **Projects**. Choose a folder or a JSON file,
+depending on the app. Each app can add working folders for its own tools.
+Standalone file dialogs start in **Projects** when it exists. Older projects
+retain their saved layout, and any existing `Standalone/` folders stay on disk.
+
+Within a project, the JSON uses paths relative to its
+folder, such as `markdown/keeper.md`. The app can show the full location on
 screen. A queue can also remember the original source and scan folders by
 their full paths so it can identify files on the next scan.
 
@@ -352,11 +349,11 @@ venice-ai-story-writer
 
 Story Writer sizes the window to fit its controls and editors within the available screen space. On smaller displays, scroll to reach the remaining controls. Drag the divider between **Request** and **Response** to adjust their heights.
 
-To keep a story across sessions, choose **New Project…** and enter a project name. New projects start with both **.md** and **.html** checked under **Project output**. For a project named `Harbor`, the first reply goes to `Harbor/output/Harbor-1.md` and `Harbor/output/Harbor-1.html`. Each file contains just that reply. Uncheck either format to save future replies in the other format alone. Each reply advances the number once.
+To keep a story across sessions, choose **New Project…** and enter a project name. New projects start with both **.md** and **.html** checked under **Project output**. For a project named `Harbor`, the first reply goes to `Harbor/markdown/Harbor-1.md` and `Harbor/html/Harbor-1.html`. Each file contains just that reply. Uncheck either format to save future replies in the other format alone. Each reply advances the number once.
 
 The project saves each submitted prompt, the response, the current draft and export settings in `project.venice-story-writer-project.json`. Use **Open Project…** and select the project folder to resume. **File → Save Project** saves the draft and retries missing response files. **File → Close Project** saves and returns to a blank session. You can also write without a project.
 
-**Export Directory…** sets the project's starting folder for manual saves and exports. It defaults to `output/` and updates when you save to another folder. Automatic response files always go to the project's `output/`.
+**Export Directory…** sets the project's starting folder for manual saves and exports. It defaults to `markdown/` and updates when you save to another folder. Automatic replies use `markdown/` and `html/` according to the selected formats.
 
 1. Choose a chat model. Select **Refresh Models** to retrieve the current uncensored text models and their pricing metadata from Venice.
 2. Set **Max tokens** to limit the size of the response.
@@ -370,20 +367,20 @@ The cost line estimates the next request's maximum USD cost from live model pric
 
 The prompt remains in the editor after generation. **Clear Prompt** clears the editor and keeps the conversation. **Clear Response** clears the display and starts a fresh conversation. A project retains earlier prompts, responses and numbered files after either action. Without a project, the conversation lasts for the current session.
 
-Custom genres are stored in a JSON file beside the application's platform settings file. Standalone exports use the suite's Markdown, HTML and Audio directories. Projects remember their manual export directory.
+Custom genres are stored in a JSON file beside the application's platform settings file. Standalone exports start in the shared Projects directory when available. Projects remember their manual export directory.
 
 Story audio uses the same chunked Venice text-to-speech implementation as the standalone TTS tool. Markdown formatting is removed before narration, and conversion runs in the background so the window remains responsive. The selected speech model and voice are remembered between runs.
 
 ## Illustrated Story
 
 Run `venice-ai-illustrated-story` or `python venice-ai-illustrated-story.py`
-from a source checkout. Choose **New Project…** and name the project. **Import Markdown…** copies source files into `text/` and
+from a source checkout. Choose **New Project…** and name the project. **Import Markdown…** copies source files into `markdown/` and
 linked images into `images/`. **Add Image** copies an illustration into the
 project and inserts its reference at the cursor. **Save Markdown** writes
-`text/<projectname>.md`. Use **Open Project…** to reopen the folder or
+`markdown/<projectname>.md`. Use **Open Project…** to reopen the folder or
 **Open Markdown…** to work with a standalone file. Use **Refresh Preview**
 after typing or replacing an image, then review the **Letter** or **A4** pages
-before choosing **Export PDF…**. The suggested PDF destination is `output/`.
+before choosing **Export PDF…**. The suggested PDF destination is `text/`.
 Layout runs locally with WeasyPrint.
 
 ```markdown
@@ -507,7 +504,7 @@ instructions as named custom prompts in the desktop app. Create a project by
 entering a project name. The app copies successfully
 described images into `images/` with numbered project filenames
 starting at revision `r01` and saves numbered stories in
-`descriptions/`. Browse prior images and results in
+`html/`. Browse prior images and results in
 **Project History**. Drag and drop images onto the preview while a project is
 open. Save project-specific model, prompt and token settings, or
 use **Save Project As…** to create an independently named copy. The desktop app also remembers
@@ -602,7 +599,7 @@ venice-ai-video
    Choose **Aspect ratio** from the model’s supported values. The generator sends that value for each clip and its price quote. If the model determines framing from the source, the selector shows **Model default**. Use **Model Settings…** for resolution and other model-specific options. For image-to-video, choose a starting image. Reference-to-video models can also accept ordered **Reference images** within the displayed limit.
 3. Under **Characters**, select **Choose…** to check one or more shared or project characters. Use **Character Editor…** to create or edit them. The generator reads the latest descriptions for each render. Models that support flat references receive one image per character with views, after any manually selected references. These images count toward the model limit.
 4. Choose a **Clip length** and set **Multiplier**. A 5-second clip at ×3 requests three generations for one 15-second video. The total and clip count update as you edit. If the model has no published durations, the tool marks its suggested lengths as estimated. Choose **Automatic** to enter an exact total and let the tool combine supported lengths.
-5. Use the project folder or select a subfolder under **Output destination**. Check **Next render** and describe the complete video in the prompt editor. Select **Generate**.
+5. Use the default `video/` folder or select another folder under **Output destination**. Check **Next render** and describe the complete video in the prompt editor. Select **Generate**.
 
 The generator uses a Venice chat model to divide the prompt into timed segments. It requests quotes when available, generates the clips in order and stitches them with FFmpeg. When you supply a starting image, the last decoded frame of each clip starts the next one. With references alone, each clip uses those references and its own prompt.
 
@@ -724,7 +721,7 @@ venice-ai-nlve path/to/film.nlve.json
 3. Drag clips on the timeline to reposition them. Double-click a clip to edit its trim, effect, or audio gain. Click the ruler to set the playhead, then select **Split at playhead** to split the selected clip.
 4. Add lanes with **Add track…**, create a **Color screen…**, **Title card…**, or **Subtitle…**, or import an SRT from the **Clips** menu. Use **Ripple cut…** to remove time across all tracks while maintaining synchronization.
 5. Double-click an audio or video clip with sound to set **Audio gain**, **Fade in**, **Fade out**, **Reverb mix** and **Reverb decay**. Select **Build preview** to prepare the edited tracks silently. During playback, use **Audio Mixer** to adjust each video or audio track’s volume and stereo balance, or click a lane’s **On/Off** or **Solo** button. Mixer and enable settings are saved and affect export. Solo is a temporary playback audition.
-6. Save the editable project as `.nlve.json`. New timelines store imported media in `media/` inside the project. Choose **Render MP4…** to export an H.264 video with AAC stereo sound. Set the frame dimensions in **File → Output size…**.
+6. Save the editable project as `.nlve.json`. New timelines store imported media in `video/`, `audio/` and `images/` inside the project. Choose **Render MP4…** to export an H.264 video with AAC stereo sound. Set the frame dimensions in **File → Output size…**.
 
 Local editing and rendering require FFmpeg, FFprobe and the shared Python
 environment, including PyAV for interactive preview. No Venice API key is needed. See the
@@ -877,7 +874,7 @@ Run `venice-ai-colorizer` or start `python venice-ai-colorizer.py` from the
 source checkout. Choose **File → New Project…**, then use **Add Files…** or
 **Add Directory…** to queue `.md`, `.txt`, `.html` and `.htm` documents.
 Select a **Dictionary** and click **Convert Queue**. Each report goes into the
-project's `output/` folder. The app saves progress automatically so you can
+project's `html/` folder. The app saves progress automatically so you can
 resume with **File → Open Project…**.
 
 **Convert Queue** rescans saved folders and processes new, queued and failed
@@ -920,7 +917,7 @@ To remove several entries, Ctrl-click each row (Command-click on macOS) or Shift
 
 Projects save automatically as you edit the queue and as conversions finish. **File → Save Project** also saves a standalone queue. **Save Project As…** copies the queue, documents and available recordings to a new project folder.
 
-To resume, select **File → Open Project…**. The picker starts in the shared project directory. Open the project's subfolder and select its JSON file. The app restores the queue without sending speech requests. Files inside the project use relative paths. New projects copy external documents into `documents/` and keep the originals. Older queues can still reference external documents. A missing input stays visible as **Missing file**.
+To resume, select **File → Open Project…**. The picker starts in the shared project directory. Open the project's subfolder and select its JSON file. The app restores the queue without sending speech requests. Files inside the project use relative paths. New projects copy external documents into `markdown/`, `html/` or `text/` and keep the originals. Older queues can still reference external documents. A missing input stays visible as **Missing file**.
 
 The app fetches Venice's speech catalog on startup. Use **Refresh Models** to update it. The voice picker lists the selected model's voices and accepts custom IDs for models that support them. **Uncensored** shows the reported status or **Unknown** when Venice supplies no answer. If discovery fails, **Retry Models** keeps the last list available. The initial list includes Kokoro and ElevenLabs Turbo v2.5.
 
@@ -929,7 +926,7 @@ The app extracts readable text from UTF-8 Markdown and HTML, splits long documen
 For a Debian package installation, diagnostics are written to
 `~/.local/state/venice-ai-tools/venice-ai-tts.log` (under `$XDG_STATE_HOME` when
 set). For a writable source checkout or per-user installation the log remains
-in its installation directory. The app remembers the input location and voice preferences between runs. Standalone output starts in the suite Audio directory.
+in its installation directory. The app remembers the input location and voice preferences between runs. Standalone output starts in the shared Projects directory when available.
 
 ## Model listing helper
 
