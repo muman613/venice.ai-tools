@@ -379,7 +379,8 @@ linked images into `images/`. **Add Image** copies an illustration into the
 project and inserts its reference at the cursor. **Save Markdown** writes
 `markdown/<projectname>.md`. Use **Open Project…** to reopen the folder or
 **Open Markdown…** to work with a standalone file. Use **Refresh Preview**
-after typing or replacing an image, then review the **Letter** or **A4** pages
+after typing or replacing an image. Refresh keeps your page number or shows
+the last page if the story is shorter. Review the **Letter** or **A4** pages
 before choosing **Export PDF…**. The suggested PDF destination is `text/`.
 Layout runs locally with WeasyPrint.
 

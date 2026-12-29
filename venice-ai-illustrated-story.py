@@ -139,6 +139,7 @@ class IllustratedStoryWindow(QMainWindow):
         self._saved_bytes = None
         self._preview_revision = None
         self._preview_groups = None
+        self._preview_page = 0
         self._worker = None
         self._workspace = TemporaryDirectory()
         self._preview = Path(self._workspace.name) / "preview.pdf"
@@ -317,13 +318,14 @@ class IllustratedStoryWindow(QMainWindow):
         self.open_button.setText("Import Markdown…")
         self.save_action.setText("&Save Project")
         self.setWindowTitle(f"{project.name}[*] — Venice AI Illustrated Story")
-        self._start_preview()
+        self._start_preview(reset_page=force)
 
     def close_project(self):
         """Close a project after resolving unsaved edits."""
         if not self._confirm_changes():
             return
         self.document.close()
+        self._preview_page = 0
         self.project = None
         self.source = None
         self._saved_bytes = None
@@ -376,7 +378,7 @@ class IllustratedStoryWindow(QMainWindow):
             self.editor.setPlainText(text)
         elif not self._confirm_changes() or not self._load_story(Path(path), force=True):
             return
-        self._start_preview()
+        self._start_preview(reset_page=self.project is None)
 
     def save_story(self):
         """Save the edited Markdown atomically, preserving its original encoding and line endings."""
@@ -446,7 +448,13 @@ class IllustratedStoryWindow(QMainWindow):
         if self.source is not None and self._worker is None and self._preview_groups != groups:
             self._start_preview()
 
-    def _start_preview(self):
+    def _start_preview(self, *, reset_page=False):
+        # Closing the PDF resets navigation. Keep the target through any rerender
+        # triggered by a dictionary change while the worker is running.
+        if reset_page:
+            self._preview_page = 0
+        elif self.document.status() == QPdfDocument.Status.Ready:
+            self._preview_page = self.navigator.currentPage()
         self.document.close()
         self._preview_groups = self.dictionary_menu.groups if self.colorize_checkbox.isChecked() else None
         if not self.editor.toPlainText().strip():
@@ -475,12 +483,14 @@ class IllustratedStoryWindow(QMainWindow):
             return
         if not error and self.document.load(str(self._preview)) != QPdfDocument.Error.None_:
             error = "The generated PDF could not be opened."
+        if not error:
+            page = min(self._preview_page, self.document.pageCount() - 1)
+            self.navigator.jump(page, QPointF())
         self._update_controls()
         if error:
             self.statusBar().showMessage("Preview failed. Correct the story and refresh.")
             QMessageBox.warning(self, "Preview failed", error)
         else:
-            self.navigator.jump(0, QPointF())
             self.statusBar().showMessage(str(self.source))
 
     def export_pdf(self):

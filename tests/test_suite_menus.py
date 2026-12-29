@@ -1003,6 +1003,58 @@ class SuiteMenuTests(unittest.TestCase):
                 self.assertEqual(window.editor.toPlainText(), original)
                 self.assertFalse(window.editor.document().isModified())
 
+    def test_illustrated_story_refresh_preserves_page(self):
+        """Keep the reviewed page across edits and reloads, and clamp it when pages disappear."""
+        command, module, window_class, _ = next(
+            spec for spec in self.specs if spec[0] == "venice-ai-illustrated-story")
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(QMessageBox, "question", return_value=QMessageBox.Discard), \
+                isolated_window(command, module, window_class, Path(directory)) as (window, _):
+            root = Path(directory)
+            source = root / "story.md"
+            source.write_text("First\n\n---\n\nSecond\n\n---\n\nThird", encoding="utf-8")
+            window.show()
+
+            def check_preview(page, total):
+                window._worker.wait()
+                QApplication.processEvents()
+                self.assertEqual(window.document.pageCount(), total)
+                self.assertEqual(window.navigator.currentPage(), page - 1)
+                self.assertEqual(window.page.value(), page)
+                self.assertEqual(window.previous.isEnabled(), page > 1)
+                self.assertEqual(window.next.isEnabled(), page < total)
+
+            with patch.object(QFileDialog, "getOpenFileName", return_value=(str(source), "")):
+                window.open_button.click()
+            check_preview(1, 3)
+            window.next.click()
+            window.refresh_button.click()
+            check_preview(2, 3)
+            window.colorize_checkbox.click()
+            check_preview(2, 3)
+            window.page.setValue(3)
+            window.editor.appendPlainText("More text")
+            window.refresh_button.click()
+            check_preview(3, 3)
+            window.editor.setPlainText("First\n\n---\n\nSecond")
+            window.refresh_button.click()
+            check_preview(2, 2)
+            other = root / "other.md"
+            other.write_text("New story\n\n---\n\nNext page", encoding="utf-8")
+            with patch.object(QFileDialog, "getOpenFileName", return_value=(str(other), "")):
+                window.open_button.click()
+            check_preview(1, 2)
+
+            with patch.object(module.QInputDialog, "getText", return_value=("Harbor", True)):
+                window.new_project_button.click()
+            window.editor.setPlainText("First\n\n---\n\nSecond")
+            window.save_button.click()
+            window.refresh_button.click()
+            check_preview(1, 2)
+            window.next.click()
+            window.refresh_button.click()
+            check_preview(2, 2)
+
     def test_illustrated_story_colorize(self):
         """Toggle dictionary styling on an unsaved draft and export the reviewed pages."""
         command, module, window_class, _ = next(
