@@ -166,6 +166,9 @@ def _build_release(release, destination):
     for pattern in ("*.py", "sample-patterns.json"):
         for module in (SOURCE / "modules").glob(pattern):
             shutil.copyfile(module, app / "modules" / module.name)
+    for catalog in (SOURCE / "translations").glob("*.qm"):
+        (app / "translations").mkdir(exist_ok=True)
+        shutil.copyfile(catalog, app / "translations" / catalog.name)
     for command in COMMANDS:
         shutil.copyfile(SOURCE / f"{command}.py", app / f"{command}.py")
     shutil.copyfile(SOURCE / "requirements.txt", app / "requirements.txt")
