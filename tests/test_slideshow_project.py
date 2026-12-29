@@ -27,6 +27,9 @@ class SlideshowProjectTests(unittest.TestCase):
     """Check project persistence and still generation without consuming Venice credits."""
 
     def setUp(self):
+        catalog = patch("modules.venice_budget._catalog", return_value={})
+        catalog.start()
+        self.addCleanup(catalog.stop)
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)

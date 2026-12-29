@@ -42,6 +42,7 @@ from modules.suno_music_project import (
     generate_cover, import_library_track, run_generation, valid_audio_file,
 )
 from modules.tts import get_venice_api_key
+from modules.venice_budget import ProjectBudget
 from modules.venice_credentials import keyring_enabled
 from modules.venice_songwriting import SongwritingModel, fetch_songwriting_models, generate_songwriting
 
@@ -70,16 +71,17 @@ class SongwritingWorker(QThread):
     song_ready = Signal(dict)
     failed = Signal(str)
 
-    def __init__(self, api_key, model, draft, parent=None):
+    def __init__(self, api_key, model, draft, parent=None, *, budget=None):
         super().__init__(parent)
         self.api_key = api_key
         self.model = model
         self.draft = draft
+        self.budget = budget
 
     def run(self):
         """Request lyrics and style without blocking the music editor."""
         try:
-            self.song_ready.emit(generate_songwriting(self.api_key, self.model, self.draft))
+            self.song_ready.emit(generate_songwriting(self.api_key, self.model, self.draft, budget=self.budget))
         except Exception as exc:
             self.failed.emit(str(exc).replace(self.api_key, "[redacted]") if self.api_key else str(exc))
 
@@ -749,7 +751,7 @@ class MusicProjectWindow(QMainWindow):
         self.library_action = self._action("Suno Library…", self.open_library)
         self.drums_action = self._action("Guitar to Drums…", self.open_guitar_drums)
         self.folder_action = self._action("Open Project Folder", self.open_folder)
-        add_quit_action(self, self.file_menu)
+        add_quit_action(self, self.file_menu, budget_root=lambda: self.project.paths.root if self.project else None)
         add_full_screen_menu(self)
 
         settings_menu = self.menuBar().addMenu("&Settings")
@@ -1326,7 +1328,8 @@ class MusicProjectWindow(QMainWindow):
                 return
         model_id = draft["venice_model"]
         model = next((item for item in self.venice_models if item.id == model_id), SongwritingModel(model_id, model_id))
-        self.worker = SongwritingWorker(self.venice_api_key, model, draft, self)
+        self.worker = SongwritingWorker(self.venice_api_key, model, draft, self,
+                                        budget=ProjectBudget(self.project.paths.root, "Suno Music Project"))
         self.worker.song_ready.connect(self.songwriting_ready)
         self.worker.failed.connect(self._worker_error)
         self.worker.finished.connect(self._worker_finished)

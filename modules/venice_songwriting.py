@@ -101,7 +101,7 @@ def parse_songwriting(content, instrumental=False):
     return fields
 
 
-def generate_songwriting(api_key, model, draft):
+def generate_songwriting(api_key, model, draft, *, budget=None):
     """Generate lyrics and music style in a single request using the chosen model."""
     prompt = draft.get("description", "").strip()
     if not prompt:
@@ -122,11 +122,11 @@ def generate_songwriting(api_key, model, draft):
     if draft.get("duration"):
         prompt += f"\nTarget duration: {draft['duration']} seconds"
     content = request_text_completion(api_key, model, instructions, prompt, "song_draft",
-                                      {"lyrics": {"type": "string"}, "style": {"type": "string"}})
+                                      {"lyrics": {"type": "string"}, "style": {"type": "string"}}, budget=budget)
     return parse_songwriting(content, instrumental)
 
 
-def request_text_completion(api_key, model, instructions, prompt, schema_name, properties):
+def request_text_completion(api_key, model, instructions, prompt, schema_name, properties, *, budget=None):
     """Request a structured Venice completion, falling back to plain text for older models."""
     payload = {
         "model": model.id,
@@ -151,7 +151,10 @@ def request_text_completion(api_key, model, instructions, prompt, schema_name, p
     response = requests.post(f"{API_BASE_URL}/chat/completions", headers=_headers(api_key),
                              json=payload, timeout=(15, 180))
     _check_response(response)
-    choice = response.json()["choices"][0]
+    data = response.json()
+    if budget:
+        budget.record(response, "chat/completions", model.id, data=data)
+    choice = data["choices"][0]
     if choice.get("finish_reason") == "length":
         raise ValueError("Venice ran out of response tokens. Try a shorter prompt or another model.")
     return choice["message"].get("content")

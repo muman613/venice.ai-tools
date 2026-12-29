@@ -22,6 +22,8 @@ from modules.suite_storage import output_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
 from modules.tts import get_venice_api_key
+from modules.venice_budget import ProjectBudget
+from modules.video_project import project_root_for_asset
 
 
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp)"
@@ -109,12 +111,13 @@ class ImageEditorWindow(QMainWindow):
         file_menu = self.menuBar().addMenu("&File")
         self.open_action = file_menu.addAction("Open Image…", self.open_image, "Ctrl+O")
         self.save_action = file_menu.addAction("Save Image…", self.save_image, "Ctrl+S")
-        add_quit_action(self, file_menu)
+        add_quit_action(self, file_menu, budget_root=lambda: self.budget.root if self.budget else None)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Image Editor",
                        "Compare and iteratively edit images with Venice image models and export revisions.")
         self.settings = QSettings("VeniceAI", "ImageEditor")
         self.session = None
+        self.budget = None
         self.source_path = None
         self.saved_revisions = set()
         self.worker = None
@@ -361,6 +364,8 @@ class ImageEditorWindow(QMainWindow):
         if not self.confirm_discard():
             return
         self.source_path = Path(filename).resolve()
+        root = project_root_for_asset(self.source_path)
+        self.budget = ProjectBudget(root, "Image Editor") if root else None
         self.settings.setValue("paths/input", str(self.source_path.parent))
         self.session = EditSession(original)
         self.saved_revisions = {0}
@@ -427,7 +432,7 @@ class ImageEditorWindow(QMainWindow):
             edit_image, self.session.current.image, prompt, model=model,
             api_key=self.api_key_edit.text().strip(), resolution=self.resolution_combo.currentData(),
             aspect_ratio=self.ratio_combo.currentData(), enhance_prompt=self.enhance_check.isChecked(),
-            safe_mode=self.safe_mode_check.isChecked(),
+            safe_mode=self.safe_mode_check.isChecked(), budget=self.budget,
         )
         self.start_request(operation, partial(self.edit_finished, prompt, model.model_id), "Applying edit…")
 

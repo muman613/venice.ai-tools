@@ -20,6 +20,9 @@ class ReferenceProjectTests(unittest.TestCase):
     """Verify ordered character inputs, local libraries and project persistence."""
 
     def setUp(self):
+        catalog = patch("modules.venice_budget._catalog", return_value={})
+        catalog.start()
+        self.addCleanup(catalog.stop)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)

@@ -6,6 +6,7 @@ import json
 
 from modules.music_video import OperationCancelled, parse_srt, validate_cues
 from modules.slideshow_project import FPS, timeline_frames
+from modules.venice_budget import ProjectBudget
 from modules.venice_songwriting import fetch_songwriting_models, parse_text_json, request_text_completion
 
 
@@ -108,7 +109,8 @@ def plan_image_prompts(project, characters, api_key, cancel, progress, *, replac
         context["timeline"] = windows if len(targets) <= 32 else windows[max(0, first - 1):last + 1]
         context["requested_slides"] = numbers
         content = request_text_completion(api_key, model, instructions, json.dumps(context, ensure_ascii=False),
-                                          "slide_prompts", properties)
+                                          "slide_prompts", properties,
+                                          budget=ProjectBudget(project.paths.root, "Music Slideshow"))
         if cancel.is_set():
             raise OperationCancelled("Slide planning cancelled.")
         results.update(_parse_prompts(content, set(numbers)))

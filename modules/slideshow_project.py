@@ -24,6 +24,7 @@ from modules.music_video import (
     title_caption_alignment, title_frame_filter, transcribe_words, validate_cues,
 )
 from modules.tts import API_BASE_URL, get_venice_api_key
+from modules.venice_budget import ProjectBudget
 from modules.venice_credentials import require_venice_api_key
 from modules.video_project import (
     Character, load_project_characters, mux_project_audio, probe_audio_duration, probe_video_duration,
@@ -514,7 +515,7 @@ def text_image_payload(settings, prompt, model):
     return payload
 
 
-def generate_text_image(settings, prompt, model, api_key):
+def generate_text_image(settings, prompt, model, api_key, *, budget=None):
     """Generate a single validated image using the shared text-image request settings."""
     key = get_venice_api_key(api_key)
     if not key:
@@ -525,13 +526,18 @@ def generate_text_image(settings, prompt, model, api_key):
     if limit and len(prompt) > limit:
         raise ValueError(f"Image prompt exceeds {limit:,} characters.")
     try:
-        response = requests.post(f"{API_BASE_URL}/image/generate", json=text_image_payload(settings, prompt, model),
+        payload = text_image_payload(settings, prompt, model)
+        response = requests.post(f"{API_BASE_URL}/image/generate", json=payload,
             headers={"Authorization": f"Bearer {key}", "Accept": "application/json"}, timeout=(30, 240))
         if not response.ok:
             raise RuntimeError(f"Venice returned HTTP {response.status_code}: {response.text[:1500]}")
         if response.headers.get("content-type", "").startswith("image/"):
+            if budget:
+                budget.image(response, "image/generate", payload, model.pricing)
             return EditImage.from_bytes(response.content)
         result = response.json()
+        if budget:
+            budget.image(response, "image/generate", payload, model.pricing, data=result)
         images = result.get("images") or []
         if not images:
             if result.get("content_policy_violation_count"):
@@ -594,13 +600,14 @@ def generate_still(project, plan, api_key, text_models, edit_models, cancel, *, 
         raise OperationCancelled("Image generation cancelled.")
     settings = project.settings
     model, images = validate_still_request(project, plan, text_models, edit_models, workspace=workspace)
+    budget = ProjectBudget(project.paths.root, "Music Slideshow")
     if references:
         ratios = model.aspect_ratios if len(images) == 1 else model.constraints.get("aspectRatios") or ()
         ratio = settings["aspect_ratio"] if settings["aspect_ratio"] in ratios else None
         resolution = settings["image_resolution"] if settings["image_resolution"] in model.resolutions else None
         if len(images) == 1:
             result = edit_image(images[0], prompt, model=model, api_key=api_key, aspect_ratio=ratio,
-                                resolution=resolution, safe_mode=settings.get("safe_mode"))
+                                resolution=resolution, safe_mode=settings.get("safe_mode"), budget=budget)
         else:
             encoded = [base64.b64encode(image.data).decode("ascii") for image in images]
             payload = {"modelId": model.model_id, "prompt": prompt, "images": encoded, "output_format": "png"}
@@ -615,9 +622,10 @@ def generate_still(project, plan, api_key, text_models, edit_models, cancel, *, 
                 headers={"Authorization": f"Bearer {key}", "Accept": "image/png"}, timeout=(30, 240))
             if not response.ok:
                 raise RuntimeError(f"Venice returned HTTP {response.status_code}: {response.text[:1500]}")
+            budget.image(response, "image/multi-edit", payload, model.pricing)
             result = EditImage.from_bytes(response.content)
     else:
-        result = generate_text_image(settings, prompt, model, api_key)
+        result = generate_text_image(settings, prompt, model, api_key, budget=budget)
     result.validate_generated_pixels()
     if regenerate and cancel.is_set():
         raise OperationCancelled("Image regeneration cancelled. The previous scene was kept.")

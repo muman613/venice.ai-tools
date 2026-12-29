@@ -185,6 +185,7 @@ def synthesize_text_to_mp3(
     response_format="mp3",
     api_base_url=API_BASE_URL,
     timeout=DEFAULT_TIMEOUT_SECONDS,
+    budget=None,
 ):
     """Request MP3 or WAV speech and save an MP3 file."""
     if response_format not in ("mp3", "wav"):
@@ -257,6 +258,8 @@ def synthesize_text_to_mp3(
         elapsed,
         len(response.content),
     )
+    if response.status_code == 200 and budget:
+        budget.speech(response, model, len(text))
     if response.status_code != 200:
         LOGGER.error(
             "Venice TTS HTTP failure: status=%s elapsed=%.1fs body=%s",
@@ -297,6 +300,7 @@ def text_file_to_mp3(
     delay_seconds=DEFAULT_DELAY_SECONDS,
     timeout=DEFAULT_TIMEOUT_SECONDS,
     progress_callback=None,
+    budget=None,
 ):
     """
     Convert a UTF-8 text file to one MP3 file using Venice TTS.
@@ -324,6 +328,7 @@ def text_file_to_mp3(
         timeout=timeout,
         progress_callback=progress_callback,
         source_description=str(text_file_path),
+        budget=budget,
     )
 
 
@@ -340,6 +345,7 @@ def text_to_mp3(
     timeout=DEFAULT_TIMEOUT_SECONDS,
     progress_callback=None,
     source_description="text",
+    budget=None,
 ):
     """Convert in-memory text to one MP3 file using Venice TTS."""
     voice_id = normalize_voice(voice_id, model)
@@ -391,6 +397,7 @@ def text_to_mp3(
                     model=model,
                     response_format=response_format,
                     timeout=timeout,
+                    budget=budget,
                 )
                 output_file.write(chunk_path.read_bytes())
             finally:

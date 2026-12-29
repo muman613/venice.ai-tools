@@ -38,7 +38,7 @@ class ProjectBrowserWindow(QMainWindow):
             table.setStyleSheet("QTreeWidget::item { padding: 5px 6px; }")
         menu = self.menuBar().addMenu("&File")
         self.refresh_action = menu.addAction("Refresh", self.refresh, "F5")
-        add_quit_action(self, menu)
+        add_quit_action(self, menu, budget_root=lambda: self._folder().root if self._folder() else None)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Project Browser",
                        "Find project documents, check linked files and open the saved work in its editor.")

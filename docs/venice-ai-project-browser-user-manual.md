@@ -44,6 +44,17 @@ cut opens with the production folder and the original take's lyrics when
 available. To create a cut for a published mix, open **Production Project**
 and select **Open NLVE Timeline**.
 
+## View project spending
+
+Select a folder and choose **File → Project Budget…**. The dialog reads the
+shared record in `metadata/venice-budget.sqlite3` offline. Select **Refresh**
+to include new requests from the editors. Hover over a token count for its
+input and output breakdown. A dash means Venice supplied no value.
+
+**Combined** adds reported and estimated USD. DIEM stays separate. Requests
+without a price are listed as **Unknown**. The record begins with new Venice
+requests and travels with the project folder. [Project Budget](../README.md#project-budget)
+
 ## Check files before moving a project
 
 - **Outputs** lists recorded exports, generated slideshow scenes and common media in `exports/`,

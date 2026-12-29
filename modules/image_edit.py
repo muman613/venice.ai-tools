@@ -220,7 +220,7 @@ class EditImage:
 def edit_image(
     source, prompt, *, model=DEFAULT_MODEL, api_key=None, resolution=None,
     aspect_ratio=None, enhance_prompt=False, safe_mode=None,
-    api_base_url=API_BASE_URL, timeout=HTTP_TIMEOUT,
+    api_base_url=API_BASE_URL, timeout=HTTP_TIMEOUT, budget=None,
 ):
     """Apply one prompt to an EditImage (or image path) and return the edited image.
 
@@ -230,14 +230,14 @@ def edit_image(
     return edit_images(
         [source], prompt, model=model, api_key=api_key, resolution=resolution,
         aspect_ratio=aspect_ratio, enhance_prompt=enhance_prompt, safe_mode=safe_mode,
-        api_base_url=api_base_url, timeout=timeout,
+        api_base_url=api_base_url, timeout=timeout, budget=budget,
     )
 
 
 def edit_images(
     sources, prompt, *, model=DEFAULT_MODEL, api_key=None, resolution=None,
     aspect_ratio=None, enhance_prompt=False, safe_mode=None,
-    api_base_url=API_BASE_URL, timeout=HTTP_TIMEOUT,
+    api_base_url=API_BASE_URL, timeout=HTTP_TIMEOUT, budget=None,
 ):
     """Edit one or more ordered image paths or EditImage objects, returning a decoded image."""
     option = model if isinstance(model, EditModel) else EditModel(model, model)
@@ -286,6 +286,8 @@ def edit_images(
             timeout=timeout,
         )
         _check_response(response)
+        if budget:
+            budget.image(response, f"image/{endpoint}", payload, option.pricing)
         blurred = response.headers.get("x-venice-is-blurred", "").strip().lower() in {"true", "1"}
         return EditImage.from_bytes(response.content, blurred=blurred)
     except (requests.RequestException, ValueError) as exc:

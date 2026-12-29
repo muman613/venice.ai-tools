@@ -112,7 +112,7 @@ Model discovery and Suno tool discovery are read-only service calls. Image gener
 ### Common conventions
 
 All desktop windows use [modules.qt_menus](../modules/qt_menus.py) for
-standard menu actions. `add_quit_action(window, file_menu=None)` returns a
+standard menu actions. `add_quit_action(window, file_menu=None, *, budget_root=None)` returns a
 `QAction` that invokes the window's existing `close()` handler and creates a
 File menu when none is supplied. It assigns Qt's `QKeySequence.StandardKey.Quit`
 so the shortcut follows the host platform. `add_full_screen_menu(window)`
@@ -121,7 +121,7 @@ and full-screen modes. `add_about_menu(window, name, purpose)`
 returns the About action in a Help menu, displays the application's name and
 purpose, and credits Michael Uman. Project actions use their native create,
 open and save handlers, including their existing validation and unsaved-work
-checks. The File menu includes **Storage Settings…**. The action opens
+checks. A `budget_root` callback adds **Project Budget…** and resolves the active folder when the action runs. The File menu includes **Storage Settings…**. The action opens
 `modules.qt_menus.StorageDialog(parent)`, which saves the shared Projects root
 and emits `saved` on success. A window with `refresh_storage_defaults()`
 can update its standalone form at that point.
@@ -223,9 +223,34 @@ python -m pydoc modules.image_edit
 python -m pydoc modules.music_video
 python -m pydoc modules.suno_music_project
 python -m pydoc modules.suno_library
+python -m pydoc modules.venice_budget
 ```
 
 The reference below omits inherited library methods and lists locally defined APIs. Constructor signatures are shown alongside the class descriptions, computed properties are labeled as properties, and underscore-prefixed implementation routines are described for maintenance.
+
+### Shared Venice project usage
+
+[modules/venice_budget.py](../modules/venice_budget.py) stores requests in
+`metadata/venice-budget.sqlite3` below the shared project root. Every write
+uses its own SQLite transaction. A unique request ID prevents replayed
+responses from adding a second row. Requests with no ID get independent rows.
+The record stores only the UTC time, application, endpoint, model, request ID,
+token counts, currency amounts and estimate flag.
+
+| API | Behavior |
+| --- | --- |
+| `ProjectBudget(root, application)` | Captures a folder and application name before a worker starts. Pass it as the optional `budget` argument to shared generation functions. Omit the argument for standalone requests. |
+| `record(response, endpoint, model, *, data=None, estimate=None)` | Reads token usage and split currency costs from a successful response. A supplied USD estimate is used only when both reported amounts are absent. |
+| `image(response, endpoint, payload, pricing=None, *, data=None, reference_count=None)` | Estimates the requested variants, resolution and edit inputs from the model price list if needed. |
+| `speech(response, model, characters)` | Records one speech chunk at the advertised USD rate per million characters. |
+| `read_budget(root)` | Reads `Usage` entries newest first. Returns an empty list for a missing database and creates no files. |
+| `summarize(entries)` | Returns a `BudgetSummary` with request count, input, output and total tokens, reported and estimated USD, DIEM and unpriced count. Currency values use `Decimal`. |
+| `BudgetDialog(root, parent=None)` | The dialog in `modules.venice_budget_gui` reads the project record offline. Call `refresh()` to load new requests. |
+
+The video workers record accepted queue submissions with a matching USD quote
+when available. Polls, quotes, cached outputs and local processing add no rows.
+Pricing lookup uses the public model catalog when the caller lacks prices.
+A failed database write logs a warning without retrying the generation.
 
 ## 2. Application architecture
 
@@ -390,8 +415,8 @@ Editing after undo or selecting an earlier revision creates a new branch. Previo
 | Signature | Behavior |
 | --- | --- |
 | `fetch_edit_models(*, api_key=None, api_base_url=API_BASE_URL, timeout=HTTP_TIMEOUT)` | Calls `GET /models?type=inpaint`. Returns a list of `EditModel` values sorted by name. |
-| `edit_image(source, prompt, *, model=DEFAULT_MODEL, api_key=None, resolution=None, aspect_ratio=None, enhance_prompt=False, safe_mode=None, api_base_url=API_BASE_URL, timeout=HTTP_TIMEOUT)` | Accepts an `EditImage` or a file path and a directional prompt. Validates the upload and known model constraints, sends a base64 JSON request to `POST /image/edit`, requests PNG and returns a decoded `EditImage`. |
-| `edit_images(sources, prompt, *, model=DEFAULT_MODEL, api_key=None, resolution=None, aspect_ratio=None, enhance_prompt=False, safe_mode=None, api_base_url=API_BASE_URL, timeout=HTTP_TIMEOUT)` | Accepts ordered paths or `EditImage` objects. One image uses `/image/edit` with `model` and `image`. Multiple images use `/image/multi-edit` with `modelId` and `images`. Returns a decoded `EditImage`. |
+| `edit_image(source, prompt, *, model=DEFAULT_MODEL, api_key=None, resolution=None, aspect_ratio=None, enhance_prompt=False, safe_mode=None, api_base_url=API_BASE_URL, timeout=HTTP_TIMEOUT, budget=None)` | Accepts an `EditImage` or a file path and a directional prompt. Validates the upload and known model constraints, sends a base64 JSON request to `POST /image/edit`, requests PNG and returns a decoded `EditImage`. |
+| `edit_images(sources, prompt, *, model=DEFAULT_MODEL, api_key=None, resolution=None, aspect_ratio=None, enhance_prompt=False, safe_mode=None, api_base_url=API_BASE_URL, timeout=HTTP_TIMEOUT, budget=None)` | Accepts ordered paths or `EditImage` objects. One image uses `/image/edit` with `model` and `image`. Multiple images use `/image/multi-edit` with `modelId` and `images`. Returns a decoded `EditImage`. |
 | `main(argv=None)` | CLI entry point. Parses arguments, lists models or runs sequential edits. Returns 0 on success or 1 on an operational failure. Invalid arguments use the standard argparse error exit. |
 
 Pass a discovered `EditModel` to `edit_image()` when local model-specific validation is needed. A string model ID is also accepted. Leaving `resolution`, `aspect_ratio` and `safe_mode` unset preserves the service defaults. The edit response is saved only after decoding. Service failures raise `ImageEditError`, while invalid local inputs can raise `ValueError` or `OSError`.
@@ -640,9 +665,9 @@ The TTS module provides text-to-MP3 conversion and re-exports the shared Venice 
 | `env_file_candidates()` | Returns paths for `.env` and `venice.env` in the current directory and repository root. |
 | `read_env_file_value(env_file, key)` | Reads a shell-style key assignment, including an optional leading `export` and quotes. Expects a `Path` and returns the string value or `None`. |
 | `chunk_text(text, chunk_size=DEFAULT_CHUNK_SIZE)` | Returns a list of text chunks, preferring available paragraph, sentence or word breaks near the character limit. |
-| `synthesize_text_to_mp3(text, output_path, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, response_format="mp3", api_base_url=API_BASE_URL, timeout=DEFAULT_TIMEOUT_SECONDS)` | Sends one chunk to `POST /audio/speech` and saves an MP3. Returns the output `Path`. |
-| `text_file_to_mp3(text_file_path, output_path=None, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, response_format="mp3", chunk_size=DEFAULT_CHUNK_SIZE, delay_seconds=DEFAULT_DELAY_SECONDS, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None)` | Reads UTF-8 text, converts and joins chunks in order, and returns the resulting `Path`. Defaults to the source filename with an MP3 extension. |
-| `text_to_mp3(text, output_path, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, response_format="mp3", chunk_size=DEFAULT_CHUNK_SIZE, delay_seconds=DEFAULT_DELAY_SECONDS, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None, source_description="text")` | Converts in-memory text using the same chunked workflow and returns the output `Path`. |
+| `synthesize_text_to_mp3(text, output_path, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, response_format="mp3", api_base_url=API_BASE_URL, timeout=DEFAULT_TIMEOUT_SECONDS, budget=None)` | Sends one chunk to `POST /audio/speech` and saves an MP3. Returns the output `Path`. |
+| `text_file_to_mp3(text_file_path, output_path=None, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, response_format="mp3", chunk_size=DEFAULT_CHUNK_SIZE, delay_seconds=DEFAULT_DELAY_SECONDS, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None, budget=None)` | Reads UTF-8 text, converts and joins chunks in order, and returns the resulting `Path`. Defaults to the source filename with an MP3 extension. |
+| `text_to_mp3(text, output_path, voice_id="default", *, api_key=None, model=DEFAULT_MODEL, response_format="mp3", chunk_size=DEFAULT_CHUNK_SIZE, delay_seconds=DEFAULT_DELAY_SECONDS, timeout=DEFAULT_TIMEOUT_SECONDS, progress_callback=None, source_description="text", budget=None)` | Converts in-memory text using the same chunked workflow and returns the output `Path`. |
 | `model_label(model)` | Returns the display label for a known model, or the supplied model ID. |
 | `voices_for_model(model)` | Returns the tuple of known voice choices for that model. |
 | `default_voice_for_model(model)` | Returns the preferred default voice or `"default"`. |
@@ -718,7 +743,7 @@ text_file_to_mp3(
 
 `TextToSpeechWindow.apply_to_queue(*, use_one_voice)` applies the displayed model to every job. With `use_one_voice=True`, all jobs use the displayed voice. With `False`, each job keeps its supported voice or falls back to the displayed one. The window updates the response format, clears errors and sets the status to `queued` for changed jobs. It saves the open project once per bulk edit.
 
-The window saves queue changes automatically for open projects. `TtsWorker(queue_index, job, *, stop_requested=None)` stages each conversion in a temporary folder under the output directory and publishes the MP3 after success. The optional `threading.Event` signals cancellation. The worker checks it before speech requests and publication, discards staged audio on cancellation and emits `cancelled(queue_index)`. A blocking request or external editor must return before the worker can stop. A keyring failure raises `CredentialError` during conversion. The worker reports the failure for that job and the queue retains it for retry. Loading a project never starts the worker.
+The window saves queue changes automatically for open projects. `TtsWorker(queue_index, job, *, stop_requested=None, budget=None)` stages each conversion in a temporary folder under the output directory and publishes the MP3 after success. The optional `threading.Event` signals cancellation. The worker checks it before speech requests and publication, discards staged audio on cancellation and emits `cancelled(queue_index)`. A blocking request or external editor must return before the worker can stop. A keyring failure raises `CredentialError` during conversion. The worker reports the failure for that job and the queue retains it for retry. Loading a project never starts the worker.
 
 ## 7. HTML text extraction
 
@@ -1025,6 +1050,7 @@ with two characters of the same name.
 | `save_characters(characters, path=CHARACTERS_PATH, *, expected_contents=None)` | Imports external local image files, persists relative paths or MediaMan references using a locked atomic JSON update, and returns resolved character records. The optional prior-content check avoids overwriting a concurrent library update during migration. |
 | `update_character(original, updated, path=CHARACTERS_PATH)` | Creates (`original=None`), replaces or deletes (`updated=None`) one character under a write lock. Checks that the existing record still matches `original`, rejects duplicate names in that library, and returns the saved character or `None` after deletion. |
 | `load_project_characters(paths, global_characters=None)` | Combines the global library (or a supplied list) with characters from `paths.character_library`, marking the latter as project-local. Returns a combined list with distinct selection keys. |
+| `project_root_for_asset(path)` | Returns the nearest ancestor with a recognized project document or `None` for a standalone asset. |
 | `project_document_root(project_file, data)` | Resolves a video project's recorded media root, including legacy relative or absolute paths. |
 
 The global character library lives in `~/.local/share/venice-ai-video/characters.json`. A project-local library lives in `<project>/characters/characters.json`. Each library has its own adjacent `images/` folder for copied references. Library loading can modify the stored JSON if legacy references need migration. Use a dedicated temporary library path for tests and sample projects.
@@ -1043,8 +1069,8 @@ Source files [modules/character_editor.py](../modules/character_editor.py) and
 | `generation_settings(model, aspect_ratio, *, resolution=None, safe_mode=False)` | Validates framing and returns text-image settings. An explicit tier selects resolution sizing. Otherwise the editor uses automatic sizing with the advertised default or first tier. Quality uses the model default or `high`. |
 | `estimate_character_costs(text_model, edit_model, aspect_ratio, missing, *, resolution=None)` | Returns `(front, total, remaining)` in USD using the front request's sizing and the default edit price. `missing` is an iterable of distinct view names. Each unavailable estimate is `None`. |
 | `character_image_has_detail(image)` | Returns a boolean for a decoded `EditImage`. Checks local color variation in a thumbnail against a blurred copy to detect flat colors and smooth gradients. |
-| `generate_character_view(character, view, reference, edit_model, api_key, *, aspect_ratio="9:16", safe_mode=False)` | Generates one front, side or back view using the supplied `EditImage` or image path. Optional character text and the requested orientation enter the image-edit prompt. Returns the generated `EditImage`. |
-| `generate_character_views(character, text_model, edit_model, api_key, *, aspect_ratio="9:16", existing=None, on_view=None, front_only=False, resolution=None, safe_mode=False, front_prompt=None)` | Returns a mapping of view names to validated `EditImage` objects. The default generates a front from text and uses it for both edits. With `front_only=True`, only `Front` is returned and `edit_model` may be `None`. `existing` supplies decoded images to reuse. With an existing front, other views can be generated without a text model or identity text. `on_view(view, image)` runs after each newly completed request. |
+| `generate_character_view(character, view, reference, edit_model, api_key, *, aspect_ratio="9:16", safe_mode=False, budget=None)` | Generates one front, side or back view using the supplied `EditImage` or image path. Optional character text and the requested orientation enter the image-edit prompt. Returns the generated `EditImage`. |
+| `generate_character_views(character, text_model, edit_model, api_key, *, aspect_ratio="9:16", existing=None, on_view=None, front_only=False, resolution=None, safe_mode=False, front_prompt=None, budget=None)` | Returns a mapping of view names to validated `EditImage` objects. The default generates a front from text and uses it for both edits. With `front_only=True`, only `Front` is returned and `edit_model` may be `None`. `existing` supplies decoded images to reuse. With an existing front, other views can be generated without a text model or identity text. `on_view(view, image)` runs after each newly completed request. |
 
 `resolution` applies to the front. `safe_mode` is sent explicitly for both
 generation and edits. A nonempty `front_prompt` overrides the composed front
@@ -1466,7 +1492,7 @@ so Venice applies the API key setting. Older projects use this default.
 | `title_plan(project)` | Returns a plan for a local title image, MP4 or generated still, or `None` when the title is disabled. The existing `title_image_path` setting stores the relative path for either local format. |
 | `usable_image(path)` | Returns whether a still can be loaded and decoded. |
 | `validate_still_request(project, plan, text_models, edit_models, *, workspace=None)` | Checks prompt and upload constraints and returns `(model, images)` with decoded references. The optional temporary workspace shares MediaMan downloads across a batch. |
-| `generate_text_image(settings, prompt, model, api_key)` | Sends a single text-to-image request using model-aware `image_sizing`, `image_resolution` and `aspect_ratio` settings, decodes the response and returns an `EditImage`. |
+| `generate_text_image(settings, prompt, model, api_key, *, budget=None)` | Sends a single text-to-image request using model-aware `image_sizing`, `image_resolution` and `aspect_ratio` settings, decodes the response and returns an `EditImage`. |
 | `generate_still(project, plan, api_key, text_models, edit_models, cancel, *, workspace=None, regenerate=False)` | Reuses a saved image or generates the missing still. A validated result for a timeline slide is saved immediately with its project reference. With `regenerate=True`, archives the previous scene and replaces it. Returns the image `Path`. |
 
 In the desktop editor, **Build Slide Plan** checks the current SRT field
@@ -1869,10 +1895,10 @@ The songwriting module uses Venice text completion to generate structured Suno-r
 | Signature | Behavior |
 | --- | --- |
 | `fetch_songwriting_models(api_key)` | Retrieves the current Venice text model catalog using `GET /models?type=text`, filters unavailable entries and returns a list of `SongwritingModel` values. Models with the default trait are preferred. |
-| `request_text_completion(api_key, model, instructions, prompt, schema_name, properties)` | Sends a text request with a JSON object schema when the model supports it. Returns the message content and raises on truncation. |
+| `request_text_completion(api_key, model, instructions, prompt, schema_name, properties, *, budget=None)` | Sends a text request with a JSON object schema when the model supports it. Returns the message content and raises on truncation. |
 | `parse_text_json(content)` | Decodes an object from a plain or fenced JSON response, stripping a leading thinking block. |
 | `parse_songwriting(content, instrumental=False)` | Removes a leading thinking block and optional JSON fence, decodes the response object and validates the lyric/style strings and their limits. Returns `{"lyrics": ..., "style": ...}`. Instrumental drafts receive an empty lyric string. Invalid responses raise `ValueError`. |
-| `generate_songwriting(api_key, model, draft)` | Builds a Venice chat request containing the description, optional title and duration, instrumental preference and songwriting instructions. Uses a JSON response schema when supported and returns the validated lyrics/style dictionary. Calls `POST /chat/completions`. |
+| `generate_songwriting(api_key, model, draft, *, budget=None)` | Builds a Venice chat request containing the description, optional title and duration, instrumental preference and songwriting instructions. Uses a JSON response schema when supported and returns the validated lyrics/style dictionary. Calls `POST /chat/completions`. |
 
 The draft passed to `generate_songwriting()` requires a nonempty `description` and can include `title`, `duration` and an `instrumental` flag. Both generated fields are validated before the caller updates the Suno project. A completion that reaches the token limit raises an error.
 
@@ -2679,7 +2705,7 @@ filename and JSON format requirements. The description string uses Markdown.
 | `catalog_image_file(directory, image_path)` | Resolve a catalog-relative image path to a regular file. Reject absolute paths, traversal, unsupported extensions, and symlinks in the path with `ValueError`. Missing images raise `FileNotFoundError`. |
 | `read_catalog(database)` | Open an existing SQLite file or the default database in a supplied directory in read-only mode. Return `(Path, tuple[CatalogRecord, ...])` with the resolved database path and records ordered by relative path. Missing linked files retain their records. Invalid databases raise `sqlite3.Error`, invalid record fields raise `ValueError`, and missing database paths raise `OSError`. |
 | `CatalogRecord.image_file(directory)` | Resolve the record's existing image in the catalog tree with `catalog_image_file`. |
-| `suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS, additional_instructions="")` | Load one supported image and send `CATALOG_PROMPT` through `describe_image`. Append `additional_instructions` after the built-in prompt when it contains text. Parse the JSON filename and description, sanitize the proposed name, preserve its extension, and return a `CatalogSuggestion`. Reject incomplete or invalid responses with `ImageToTextError`. |
+| `suggest_image(source, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS, additional_instructions="", budget=None)` | Load one supported image and send `CATALOG_PROMPT` through `describe_image`. Append `additional_instructions` after the built-in prompt when it contains text. Parse the JSON filename and description, sanitize the proposed name, preserve its extension, and return a `CatalogSuggestion`. Reject incomplete or invalid responses with `ImageToTextError`. |
 | `unique_suggestion(suggestion, occupied)` | Return a new `CatalogSuggestion` with a numbered filename suffix if its proposed name conflicts with the iterable of occupied filenames. |
 | `apply_catalog(directory, suggestions)` | Validate approved suggestions, check the submitted image digests and filename collisions, rename files exclusively, and commit the SQLite records. Return the database `Path`. Roll back changes on errors. |
 
@@ -2769,7 +2795,7 @@ and returns its exit status.
 | `fetch_vision_models(*, api_key=None)` | GET `/models?type=text` and return online vision-enabled models as a list of `VisionModel` values. Each contains `model_id`, `name`, and optional USD rates `input_price` and `output_price` per million tokens. |
 | `estimate_cost(model, image, prompt=DEFAULT_PROMPT, *, max_tokens=DEFAULT_MAX_TOKENS)` | Return `(estimated_usd, estimated_input_tokens)` or `None` if pricing is missing. The image approximation uses one token per 32×32 pixel patch, plus prompt tokens, including the Markdown instruction. The output estimate uses the full completion limit. |
 | `format_estimate(estimate, max_tokens)` | Format an estimate or missing-price message for display. |
-| `describe_image(image, prompt=DEFAULT_PROMPT, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS, markdown=True)` | Send one `EditImage` as an inline data URL to `POST /chat/completions`. Append `MARKDOWN_INSTRUCTION` unless `markdown=False`. Return an `ImageDescription` with `text`, `truncated`, and optional `billed_usd` and `billed_diem` fields. `billing_summary()` formats the reported charge. |
+| `describe_image(image, prompt=DEFAULT_PROMPT, *, model=DEFAULT_MODEL, api_key=None, max_tokens=DEFAULT_MAX_TOKENS, markdown=True, budget=None)` | Send one `EditImage` as an inline data URL to `POST /chat/completions`. Append `MARKDOWN_INSTRUCTION` unless `markdown=False`. Return an `ImageDescription` with `text`, `truncated`, and optional `billed_usd` and `billed_diem` fields. `billing_summary()` formats the reported charge. |
 | `main(argv=None)` | Run CLI model listing, cost estimation, or image description and return an exit status. |
 
 `DEFAULT_MODEL` is `venice-uncensored-1-2` and `DEFAULT_MAX_TOKENS` is 1024.

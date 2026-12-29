@@ -46,7 +46,7 @@ class ReferenceToImageWindow(QMainWindow):
         self.new_action = menu.addAction("&New Project…", self.new_project, QKeySequence.New)
         self.open_action = menu.addAction("&Open Project…", self.open_project, QKeySequence.Open)
         self.save_action = menu.addAction("&Save Project", self.save_project, QKeySequence.Save)
-        add_quit_action(self, menu)
+        add_quit_action(self, menu, budget_root=lambda: self.project.root if self.project else None)
         add_theme_menu(self, self.settings)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Reference to Image",

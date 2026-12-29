@@ -57,6 +57,7 @@ from modules.qt_menus import (
 )
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_pricing import image_unit_price, model_pricing
+from modules.venice_budget import ProjectBudget
 from modules.video_project import Character, load_characters, project_asset
 
 
@@ -535,7 +536,7 @@ class ImageGenerationWorker(QObject):
 
     def __init__(
         self, api_key, payload, output_dir, filename_prefix, output_format, description,
-        reference_paths=(), endpoint=IMAGE_GENERATE_URL,
+        reference_paths=(), endpoint=IMAGE_GENERATE_URL, *, budget=None, pricing=None,
     ):
         super().__init__()
         self.api_key = api_key
@@ -546,6 +547,8 @@ class ImageGenerationWorker(QObject):
         self.description = description
         self.reference_paths = reference_paths
         self.endpoint = endpoint
+        self.budget = budget
+        self.pricing = pricing
 
     def _response_images(self, response):
         warnings = []
@@ -553,6 +556,9 @@ class ImageGenerationWorker(QObject):
         if violation in {"true", "1"}:
             warnings.append("Venice flagged a content policy violation in this response.")
         if self.reference_paths:
+            if self.budget:
+                self.budget.image(response, self.endpoint.split("/api/v1/")[-1], self.payload, self.pricing,
+                                  reference_count=len(self.reference_paths))
             content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
             if content_type != f"image/{self.output_format}":
                 raise RuntimeError(f"Unexpected image edit response type: {content_type or 'missing'}")
@@ -560,6 +566,8 @@ class ImageGenerationWorker(QObject):
             requested = 1
         else:
             result = response.json()
+            if self.budget:
+                self.budget.image(response, "image/generate", self.payload, self.pricing, data=result)
             if not isinstance(result, dict):
                 raise ValueError("Venice returned an invalid image generation response.")
             images = result.get("images", [])
@@ -847,7 +855,7 @@ class ImageGenerationWindow(QMainWindow):
                 action.setShortcut(shortcut)
             project_menu.addAction(action)
             self.project_actions.append(action)
-        add_quit_action(self, project_menu)
+        add_quit_action(self, project_menu, budget_root=lambda: self.project_path.parent if self.project_path else None)
         add_full_screen_menu(self)
 
         prompt_menu = self.menuBar().addMenu("Prompt")
@@ -1732,6 +1740,8 @@ class ImageGenerationWindow(QMainWindow):
             description,
             reference_paths,
             endpoint,
+            budget=ProjectBudget(self.project_path.parent, "Image Generator") if self.project_path else None,
+            pricing=option.pricing,
         )
         self.generation_worker.moveToThread(self.generation_thread)
         self.generation_thread.started.connect(self.generation_worker.run)

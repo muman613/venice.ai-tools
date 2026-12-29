@@ -481,7 +481,12 @@ Save and close all three windows. Copy the whole production folder, including `w
 
 ## 11. Recover and deliver
 
-Choose **File → Project Browser…** and select a folder. Check **References**
+Choose **File → Project Browser…** and select a folder. Open **File → Project Budget…**
+to review Venice usage across the project. Select **Refresh** after another
+editor finishes. Check the reported and estimated USD totals, DIEM and any
+unpriced requests. [Project Budget](../README.md#project-budget)
+
+Check **References**
 for missing and external files before moving the project. Open a document
 from **Editors** to repair a reference, then save and press **F5** in the
 browser. Use **Outputs** to find recent exports. See the

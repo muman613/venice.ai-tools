@@ -98,6 +98,7 @@ from modules.venice_credentials import (
     has_venice_credentials, require_venice_api_key,
 )
 from modules.venice_pricing import image_unit_price, model_pricing, usd_amount
+from modules.venice_budget import ProjectBudget
 
 from modules.video_project import (
     CHARACTERS_PATH,
@@ -709,7 +710,7 @@ class ProjectMediaWorker(video.VeniceVideoWorker):
 class ProjectTitleWorker(ProjectMediaWorker):
     """Prepare a missing title without rendering the rest of the project."""
 
-    def __init__(self, api_key, asset):
+    def __init__(self, api_key, asset, *, budget=None):
         request = asset.request
         seconds = int(asset.duration)
         super().__init__(
@@ -717,6 +718,7 @@ class ProjectTitleWorker(ProjectMediaWorker):
             video_model=request["model"], generation_mode=video.TEXT_TO_VIDEO_MODE,
             total_seconds=seconds, segment_durations=[seconds], video_resolution=request.get("resolution"),
             video_aspect_ratio=request.get("aspect_ratio"), reference_files=[], retain_intermediate_files=True,
+            budget=budget,
         )
         self.asset = asset
 
@@ -809,6 +811,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
             video_aspect_ratio=aspect_ratio,
             reference_files=[],
             retain_intermediate_files=True,
+            budget=ProjectBudget(project_paths.root, "Video Project Builder"),
         )
 
     def generate_starting_image(self, path, payload):
@@ -1396,7 +1399,7 @@ class ProjectWindow(QMainWindow):
         self.save_action.triggered.connect(self.save_project_dialog)
         self.organize_action.triggered.connect(self.organize_current_project)
         file_menu.addActions([self.new_action, self.open_action, self.save_action, self.organize_action])
-        add_quit_action(self, file_menu)
+        add_quit_action(self, file_menu, budget_root=lambda: self.project_paths().root if self.current_project_file else None)
         add_full_screen_menu(self)
         tools_menu = self.menuBar().addMenu("&Tools")
         self.refresh_models_action = QAction("&Refresh Models", self)
@@ -3141,7 +3144,8 @@ class ProjectWindow(QMainWindow):
             return
 
         self.title_thread = QThread(self)
-        self.title_worker = ProjectTitleWorker(self.api_key, asset)
+        self.title_worker = ProjectTitleWorker(
+            self.api_key, asset, budget=ProjectBudget(self.project_paths().root, "Video Project Builder"))
         self.title_worker.moveToThread(self.title_thread)
         self.title_thread.started.connect(self.title_worker.run)
         self.title_worker.progress.connect(self.update_progress)
