@@ -365,6 +365,45 @@ class SuiteMenuTests(unittest.TestCase):
                 self.assertFalse(window.slide_preview.pixmap_source.isNull())
             self.assertEqual(manifest.read_bytes(), original)
 
+    def test_slideshow_missing_srt_prompts_before_replacing_slides(self):
+        """Route untimed lyrics to the subtitle editor or explicitly build a timing-only plan."""
+        spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-slideshow-project")
+        with tempfile.TemporaryDirectory() as directory, isolated_window(*spec, Path(directory)) as (window, _):
+            with patch("modules.qt_menus.QInputDialog.getItem", return_value=("Intro", True)):
+                window.new_button.click()
+            window.project.settings["audio_seconds"] = 23.5
+            window.lyrics.setPlainText("A line without timing")
+            window.slide_prompt.setPlainText("A distant lighthouse")
+            window.save_button.click()
+            saved = window.project.file.read_bytes()
+            window.srt.setPlainText("  \n")
+
+            def choose(label):
+                def respond():
+                    dialog = QApplication.activeModalWidget()
+                    for button in dialog.buttons():
+                        if button.text().replace("&&", "&") == label:
+                            button.click()
+                            return
+                    dialog.reject()
+
+                QTimer.singleShot(0, respond)
+                window._build_plan()
+
+            choose("Cancel")
+            self.assertEqual(window.project.file.read_bytes(), saved)
+            choose("Open Lyrics & Subtitles")
+            self.assertIs(window.tabs.currentWidget(), window.music_page)
+            self.assertEqual(window.project.file.read_bytes(), saved)
+            self.assertEqual(window.slide_prompt.toPlainText(), "A distant lighthouse")
+            choose("Build Timing Only")
+            self.assertEqual([slide.duration_seconds for slide in window.project.slides], [10, 10, 3.5])
+            self.assertEqual(window.project.settings["lyrics_text"], "A line without timing")
+            window.srt.setPlainText("1\n00:00:01,000 --> 00:00:03,000\nA line with timing")
+            with patch.object(window, "_confirm_timing_only") as warning:
+                window._build_plan()
+                warning.assert_not_called()
+
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_slideshow_video_title_reopens_with_full_duration(self):
         """Select a local title clip, reopen its first frame and restore still controls on clear."""
