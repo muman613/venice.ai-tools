@@ -1,9 +1,9 @@
 # Suno AI Music Project — User Manual
 
-The [Suno AI Music Project](../suno-ai-music-project.py) combines Venice AI's text
+The [Suno AI Music Project](../suno-ai-music-project.py) combines Venice AI's text and image
 models with Suno's music-generation service in one standalone desktop
 application. You can develop a song from an idea, edit the resulting lyrics and
-music style, generate multiple recorded versions, and keep the inputs and audio
+music style, generate multiple recorded versions, and keep the inputs, artwork and audio
 files together in a reusable project.
 
 The screenshots show the actual application in an offline demonstration, using
@@ -21,7 +21,8 @@ download requirements depend on your account.
 5. Select a target duration and an audio download format.
 6. Submit the song to Suno and wait for the two takes.
 7. Download the MP3 or WAV files and listen to the takes.
-8. Revise the song, generate more versions or reopen the saved project later.
+8. Select a take and generate cover art for its MP3.
+9. Revise the song, generate more versions or reopen the saved project later.
 
 To take a downloaded recording into Audio Post-Processing and NLVE, use
 **Import Suno Take…** in the [Production Project manager](venice-ai-production-user-manual.md).
@@ -31,8 +32,9 @@ It copies the chosen take and the lyrics saved for its generation.
 
 You need Python 3.10 or newer and a desktop environment that supports PySide6.
 To generate music, use an account with access to the [Suno MCP service](https://suno.com/mcp).
-To use Venice for songwriting, you also need a Venice API key and available
-inference credits.
+For Venice songwriting and cover art, you need a Venice API key and available
+inference credits. The suite installs Mutagen for MP3 tags. Converting a WAV to
+MP3 requires FFmpeg with the `libmp3lame` encoder on PATH.
 
 Follow the [suite installation guide](../README.md#installation), then open
 **Suno AI Music Project** from the applications menu or run:
@@ -47,9 +49,9 @@ The Help menu provides **About Suno AI Music Project…**.
 
 ![The initial Suno music project window with the project creation and account controls available](../images/suno-music-project/01-startup.png)
 
-The editor is on the left and the generation history is on the right. The status
-bar at the bottom reports connection, songwriting, generation and download
-progress. Drag the divider between the two panes to adjust their widths.
+Use **Song Draft** to write and submit a song, **Takes** to track downloads and
+listen, and **Cover Art** to create artwork for a downloaded take. The status
+bar at the bottom reports connection, songwriting, generation and download progress.
 Use **File → Theme → Light** or **Dark** to change the appearance instantly.
 The application remembers your selected theme for future launches. On a
 compact display, the complete workspace remains available by scrolling within
@@ -61,7 +63,7 @@ Venice and Suno have separate authentication and billing systems.
 
 | Service | Authentication | Used for |
 | --- | --- | --- |
-| Venice AI | Shared API keyring or `VENICE_API_KEY` | Text model discovery, lyrics and music-style generation |
+| Venice AI | Shared API keyring or `VENICE_API_KEY` | Text model discovery, lyrics, music styles and cover art |
 | Suno | OAuth login with your Suno account | Music model discovery, song creation and audio downloads |
 
 ### Suno account authorization
@@ -112,8 +114,8 @@ library access once it connects.
 ### Venice API key
 
 Configure the shared [Venice AI API Keyring](venice-ai-keyring-user-manual.md)
-for the Venice songwriting credential. The app can request unlock when loading
-Venice models or generating lyrics and style. In environment mode, use your
+for the Venice credential. The app can request unlock when loading
+Venice models or generating lyrics, style or artwork. In environment mode, use your
 existing Venice API key from the same environment where you run other tools.
 
 ```bash
@@ -259,9 +261,9 @@ song also saves the current form, request and a numbered copy of its lyrics.
 ## 8. Generate two takes in Suno
 
 1. Verify that **Suno account: connected** appears in the upper-right corner.
-2. Select **Generate Songs (2 takes)** at the bottom of the editor. This sends the
+2. In **Song Draft**, select **Generate Songs (2 takes)** under **Suno generation**. This sends the
    song request to Suno and uses your Suno generation credits.
-3. A new numbered request appears in **Generation history**. The status bar
+3. The app opens **Takes** and shows the new numbered request. The status bar
    reports submission and then waiting for the songs to finish.
 
 ![New Suno request in generation history while waiting for the two songs](../images/suno-music-project/06-generating-songs.png)
@@ -295,7 +297,7 @@ is `partial` because of the pending WAV files.
 
 To complete a pending download or recover an interrupted request:
 
-1. Select a row for the relevant request in **Generation history**.
+1. Select a row for the relevant request in **Takes**.
 2. Select **Resume / Download**.
 3. Wait for the application to recover the request or check its existing clips.
    Approve any requested download credits if you want those files.
@@ -315,7 +317,7 @@ under the same request number with **Saved** in both format columns.
 
 ![Completed Suno music project with two takes, each saved as MP3 and WAV, and the second take selected](../images/suno-music-project/09-completed-project.png)
 
-1. Select a take in **Generation history**.
+1. Select a row in **Takes**.
 2. Click **Play Audio** or double-click the row to listen to the local output.
    Select the **WAV** column to prefer WAV playback when available. Selecting
    another column normally plays the MP3 first, with the other format as a
@@ -342,8 +344,31 @@ Northern Lights/
     └── Northern-Lights-001-lyrics.txt
 ```
 
-Actual clip IDs are supplied by Suno. The `metadata/` folder is available for
-related files, such as additional lyric drafts, notes, or album artwork.
+Actual clip IDs are supplied by Suno. The `metadata/` folder holds lyric exports.
+
+### Generate cover art
+
+1. Select a take with a saved MP3 or WAV in **Takes** and open **Cover Art**.
+   Use the **Take** list to switch between downloaded performances.
+2. Review the **Venice image prompt**. The app suggests a square cover using the
+   saved song title, idea, music style and a lyric excerpt when available. Edit
+   the prompt to choose what Venice receives.
+3. Choose **Generate Cover** to spend Venice credits on one image. The app
+   saves the JPEG under `images/` and embeds it as the MP3 front cover.
+
+![The Cover Art tab with an editable prompt for the second Harbor Light take](../images/suno-music-project/11-cover-prompt.png)
+
+When a downloaded MP3 is available, the app replaces its front cover and keeps
+the original audio frames. For a WAV-only take, FFmpeg creates an MP3 in
+`audio/` and keeps the WAV. The **MP3** column in **Takes** shows **From WAV**
+for this local conversion. Each take has its own artwork.
+
+![The Cover Art tab showing the saved artwork, JPEG path and Embedded in MP3 status](../images/suno-music-project/12-cover-embedded.png)
+
+Use **Regenerate Cover** to request a new image with Venice. To retry a failed
+conversion or restore the saved artwork, choose **Embed Saved Cover**. This
+works offline. When **Resume / Download** replaces a missing MP3, the app
+automatically reapplies its saved cover.
 
 ### Generate drums from a guitar recording
 
@@ -408,7 +433,7 @@ to export. Opening older projects exports their previously saved custom lyrics.
 
 ## 11. Revise, save and reopen a project
 
-To explore more performances, edit the music style or lyrics, adjust the Suno
+To explore more performances, return to **Song Draft**. Edit the music style or lyrics, adjust the Suno
 model or change the target duration. Select **Generate Songs (2 takes)** for a
 new request. Previous requests and audio files remain in the project under
 their original request numbers.
@@ -419,7 +444,8 @@ output paths when available. Scroll the pane to read the entire record.
 
 The JSON project document saves the current editable draft, the selected models,
 the songwriting source prompt, each Suno request, clip IDs, output formats,
-statuses, and project-relative audio paths. The current draft can be saved
+statuses, and project-relative audio and cover paths. It also records each
+generated cover's prompt, model and embedding status. The current draft can be saved
 independently through **Save Project** and is also saved when the project closes.
 
 To move a project to another location, keep the JSON file and its subdirectories
@@ -446,6 +472,8 @@ moving the entire directory.
 | The Suno model list is empty or outdated. | Select **Connect / Refresh Models** again. The account default is also available. |
 | The request is interrupted or paused. | Select the request and use **Resume / Download**. Check Suno's library first if an unconfirmed submission is more than 24 hours old. |
 | A WAV file shows `requires_credit`. | Use **Resume / Download** and approve the requested credit, or use the available MP3. |
+| **Cover Art** is unavailable. | Download at least one take in **Takes**. |
+| The image was saved but embedding failed. | Check the audio file and, for WAV conversion, FFmpeg on PATH. Use **Embed Saved Cover** to retry locally. |
 | Playback fails. | Verify that the selected audio exists under `audio/` and that the system has a Qt-compatible audio output. You can open the file directly in another media player. |
 | The application is busy while closing. | Wait for Venice or account authorization to finish. For a Suno generation, the application requests a pause. Close it again once the operation has finished. |
 

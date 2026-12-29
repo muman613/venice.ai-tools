@@ -247,7 +247,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Suno Library CLI | [suno-library.py](../suno-library.py) | `suno_mcp`, SQLite, CSV, JSON. |
 | Production Project | [venice-ai-production.py](../venice-ai-production.py) | `production_project`, `production_project_gui`, `suno_music_project`, `audio_post_processing`, `video_editor`. |
 | Non-linear Video Editor | [venice-ai-nlve.py](../venice-ai-nlve.py) | `video_editor`, `video_editor_preview`, `video_editor_gui`, `music_video`, `qt_theme`, `qt_window`. |
-| Suno Music Project | [suno-ai-music-project.py](../suno-ai-music-project.py) | `suno_mcp`, `suno_music_project`, `venice_songwriting`, `tts`, `qt_theme`. |
+| Suno Music Project | [suno-ai-music-project.py](../suno-ai-music-project.py) | `suno_mcp`, `suno_music_project`, `venice_songwriting`, `slideshow_project`, `tts`, `qt_theme`. |
 | Audio Post-Processing | [venice-ai-audio-post-processing.py](../venice-ai-audio-post-processing.py) | `audio_post_processing`, `audio_timeline`, `audio_timeline_gui`, `audio_post_processing_gui`, `music_video`, `qt_theme`. |
 | Classic Video Generator | [venice-ai-video-classic.py](../venice-ai-video-classic.py) | Contains its fixed-length video workflow and worker in the script. |
 | Text Colorizer | [venice-ai-colorizer.py](../venice-ai-colorizer.py) | `colorizer_gui`, `colorizer_project`, `document_queue`, `dictionary_menu`, `colorizer` and `html_text_extractor`. |
@@ -1641,6 +1641,7 @@ Each generation record contains a sequential number, creation/update times, stat
 | `new_generation(draft)` | Validates the draft, assigns a unique idempotency key and sequential generation number, stores the pending record and returns that record. This is a local operation. |
 | `destination(record, index, clip, format)` | Returns a stable audio destination `Path` for a generation, take index, clip ID and file format. |
 | `resolve_output(relative_path)` | Resolves a recorded output and raises `ValueError` when it points outside the project's audio directory. |
+| `resolve_cover(relative_path)` | Resolves a saved cover within the project's `images/` directory or raises `ValueError` for an outside path. |
 
 `_export_lyrics()` is the internal method maintaining the latest draft's lyric export and generation-specific numbered lyrics. The project preserves unrelated or externally edited lyric files with distinct filenames.
 
@@ -1659,6 +1660,10 @@ also restores directories and updates lyric exports as before.
 | `await call_suno(session, name, arguments=None)` | Calls a named MCP tool with arguments and returns decoded data through `result_data()`. |
 | `await account_models(cancel=None)` | Connects to the account, calls the usage tool and returns its allowed model labels. |
 | `valid_audio_file(path, format)` | Checks the MP3 or RIFF/RF64 WAV file signature and returns a boolean. |
+| `cover_prompt(record, clip)` | Returns editable image instructions based on the saved take and its generation request. |
+| `cover_audio(project, clip)` | Returns `(Path, format)` for a valid saved MP3 or WAV, in that order. Raises `FileNotFoundError` if neither is available. |
+| `generate_cover(project, clip, prompt, api_key)` | Requests a square Venice image with the shared default text-to-image model, saves a JPEG and returns the tagged MP3 path. Pass `None` for the configured credential source. |
+| `embed_cover(project, clip)` | Reuses the saved JPEG and returns the tagged MP3 path. Runs locally and raises on conversion or tag failure. |
 | `await request_audio_download(session, clip_id, format, title, cancel, approve)` | Returns a signed Suno download URL or `None` when the user declines a required download credit. |
 | `await fetch_audio(url, destination, format, cancel)` | Streams an HTTPS download to a temporary file, checks cancellation and the audio signature, then atomically installs the completed audio. The destination must be a `Path` whose parent exists. |
 | `await run_generation(project, record, cancel, approve, progress)` | Submits or resumes a saved request, waits for the returned clips and downloads requested audio formats. Updates the project at each stage. |
@@ -1684,6 +1689,32 @@ A resumed request with stored clip IDs continues retrieving those clips. A submi
 | `_check_cancel(cancel)`, `await _wait(cancel, seconds)` | Coordinate cancellation checks and pauses between service requests. |
 | `await _download(session, project, record, index, clip, format, cancel, approve, progress)` | Handles per-take format requests, optional credit approval, download reuse and persisted output state. |
 | `_write_lyrics_export(directory, filename, text, saved_path=None, previous_digest=None)` | Publishes lyric exports while preserving unrelated files and uses the prior content digest to identify an owned previous export. |
+
+### Cover art
+
+The **Song Draft**, **Takes** and **Cover Art** tabs share a project. The artwork
+selector follows the selected downloaded take. The GUI runs the synchronous
+cover functions in a worker thread. For a saved clip, the equivalent calls are
+
+```python
+from modules.suno_music_project import cover_prompt, generate_cover, embed_cover
+
+# With a loaded project and a selected generation record
+clip = record["clips"][0]
+prompt = cover_prompt(record, clip)
+mp3 = generate_cover(project, clip, prompt, api_key=None)  # One Venice image request
+mp3 = embed_cover(project, clip)  # Local retry using the saved JPEG
+```
+
+The optional `clip["cover"]` dictionary stores the project-relative `path`,
+`model`, `prompt`, `embedded` flag and any embedding `error`. The project saves
+the JPEG reference before tagging so a failed operation can be retried. Version-2
+projects without cover data load normally. Mutagen replaces the ID3 front
+picture on a staged copy of the MP3 and preserves its audio frames. For WAV-only
+takes, FFmpeg encodes a local MP3 using `libmp3lame` and the app records
+`source="wav"` in `clip["outputs"]["mp3"]`. A resumed download reapplies a saved
+cover after replacing an MP3. Cover errors are tracked independently of the
+Suno request status.
 
 ### Guitar-to-drums jobs
 
@@ -1929,7 +1960,7 @@ The offscreen Qt platform allows GUI tests to run without a visible display. Med
 | [test_qt_window.py](../tests/test_qt_window.py) | Oversized and off-screen geometry, centered startup placement and preservation of valid saved geometry. |
 | [test_slideshow_project.py](../tests/test_slideshow_project.py) | Slideshow timeline, project resources, cached stills and local rendering. |
 | [test_suno_guitar_drums.py](../tests/test_suno_guitar_drums.py) | Guitar import, resumable cover and stem extraction, credit approval, and WAV alignment with mocked Suno responses. |
-| [test_suno_music_project.py](../tests/test_suno_music_project.py) | Draft validation, music project persistence, lyrics export, songwriting and resumable Suno generation. |
+| [test_suno_music_project.py](../tests/test_suno_music_project.py) | Draft validation, music project persistence, lyrics export, songwriting, cover embedding and resumable Suno generation. |
 
 ### Example — mock an image-edit API request
 

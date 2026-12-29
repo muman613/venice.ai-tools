@@ -76,7 +76,7 @@ short descriptions and links to each user manual.
 | Video Project Builder | `venice-ai-video-project` | Build music videos with reusable scenes, vocal isolation, lyric SRT timing, title cards, previews, and captioned renders. |
 | Music Slideshow | `venice-ai-slideshow-project` | Turn WAV or MP3 soundtracks into still-image videos with reusable character references, FFmpeg transitions, title cards, and timed lyrics. |
 | Non-linear Video Editor (NLVE) | `venice-ai-nlve` | Assemble video, still images, mono and stereo audio, title cards and subtitles on a multitrack timeline, mix tracks with live volume and balance, apply clip fades and reverb, and render MP4. |
-| Suno Music Project | `suno-ai-music-project` | Draft lyrics and music styles with Venice text models, generate songs with Suno, and maintain a portable music project. |
+| Suno Music Project | `suno-ai-music-project` | Draft lyrics and styles with Venice, generate songs with Suno, and embed Venice cover art in MP3s. |
 | Suno Library CLI | `suno-library` | Search your songs, export metadata and lyrics, check download credits, download MP3/WAV files, and play saved tracks. |
 | Audio Post-Processing | `venice-ai-audio-post-processing` | Import and position multiple recordings, isolate stems per recording, edit stereo waveforms, remix tracks and export audio. |
 | Classic Video Generator | `venice-ai-video-classic` | Build a fixed one-minute video from four Wan 2.7 image-to-video clips. |
@@ -241,7 +241,7 @@ From the checkout, use `python <command>.py` for each command below. The keyring
 manager and credential module support Windows and macOS from a source checkout
 with the corresponding Python environment. See the [platform setup instructions](docs/venice-ai-keyring-user-manual.md#install-and-start-the-keyring-manager).
 The shared
-requirements include Suno's MCP client, Demucs for vocal and
+requirements include Suno's MCP client, Mutagen for MP3 cover tags, Demucs for vocal and
 instrument separation, and faster-whisper for transcription.
 
 ## Automated tests
@@ -322,7 +322,7 @@ On Windows PowerShell:
 $env:VENICE_API_KEY = 'your-api-key'
 ```
 
-This method works with every Venice API tool and the Suno Music Project's songwriting feature. Image Browser and Text Colorizer work offline without credentials. The Venice API tools can also read `VENICE_API_KEY` from a local `.env` or `venice.env` file:
+This method works with every Venice API tool and the Suno Music Project's songwriting and cover art features. Image Browser and Text Colorizer work offline without credentials. The Venice API tools can also read `VENICE_API_KEY` from a local `.env` or `venice.env` file:
 
 ```dotenv
 VENICE_API_KEY="your-api-key"
@@ -770,7 +770,7 @@ for track ordering, source-file references, clip placement and export details.
 ## Suno Music Project
 
 <p align="center">
-  <img src="images/suno-music-project/09-completed-project.png" alt="Suno Music Project demonstration with lyrics, music style and two downloaded takes" width="85%">
+  <img src="images/suno-music-project/09-completed-project.png" alt="Suno Music Project Takes tab with two downloaded performances and playback controls" width="85%">
 </p>
 
 See the [Suno AI Music Project User Manual](docs/suno-ai-music-project-user-manual.md)
@@ -793,9 +793,10 @@ directory, outside the projects. For terminal setup, run `suno-library login`.
 If the browser is on another computer, run `suno-library --no-browser login`
 and paste the callback address into the terminal after completing sign-in.
 
-Use **New Project** to enter a name, then enter a description
+Choose **New Project…** and name the project. In **Song Draft**, enter a description
 in Simple mode or lyrics and style in Custom mode. Choose MP3, WAV, or both,
-and select **Generate Songs**. Suno returns two takes per generation request.
+and select **Generate Songs (2 takes)**. The app opens **Takes** to show progress,
+downloads and playback controls.
 Download availability and credits depend on your Suno plan, and the application
 asks for permission if Suno requires a download credit.
 
@@ -803,13 +804,19 @@ To prepare a song with Venice AI, enter the song idea in **Song prompt**. Select
 **Refresh Models** beside **Venice text model**, choose a text model, and select
 **Generate Lyrics and Style**. The application uses the shared [Venice credential](#api-key-configuration) and can prompt to unlock the keyring when needed.
 The lyrics and music style are filled in together and the editor switches to
-Custom mode. Review and edit either field before selecting **Generate Songs**.
+Custom mode. Review and edit either field before selecting **Generate Songs (2 takes)**.
 For an instrumental song, select **Instrumental** and use **Generate Music Style**.
 The project remembers the Venice model and original song prompt along with the
 editable draft and the resulting Suno generation history.
 
+Select a downloaded take and open **Cover Art**. Edit the suggested prompt and
+choose **Generate Cover** to create artwork with Venice. The app saves the JPEG
+under `images/` and embeds it in the MP3. For a WAV-only take, FFmpeg creates a
+local MP3 from the WAV. Use **Embed Saved Cover** to repeat the tagging offline.
+See the [cover art workflow](docs/suno-ai-music-project-user-manual.md#generate-cover-art).
+
 Each project has a portable `<name>.suno-music-project.json` manifest which records
-the draft, requests, clip IDs, statuses, and relative audio paths. Audio files are
+the draft, requests, clip IDs, statuses, and relative audio and cover paths. Audio files are
 stored under `audio/`. Saving a vocal draft exports `metadata/lyrics.txt`, and each
 generation with custom lyrics saves a numbered lyrics file (for example
 `metadata/Northern-Lights-001-lyrics.txt`). These UTF-8 files contain the sung lines

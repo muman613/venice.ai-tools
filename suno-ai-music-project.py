@@ -13,13 +13,13 @@ import threading
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QThread, QUrl, Signal
-from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
+from PySide6.QtCore import QSettings, QSignalBlocker, Qt, QThread, QUrl, Signal
+from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
-    QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QPushButton, QScrollArea, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTextEdit,
+    QGroupBox, QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
+    QPushButton, QScrollArea, QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit,
     QVBoxLayout, QWidget,
 )
 
@@ -35,7 +35,8 @@ from modules.suno_mcp import (
     set_authorization_chrome_profile,
 )
 from modules.suno_music_project import (
-    DEFAULT_DRAFT, PROJECT_SUFFIX, MusicProject, account_models, run_generation, valid_audio_file,
+    DEFAULT_DRAFT, PROJECT_SUFFIX, MusicProject, account_models, cover_audio, cover_prompt, embed_cover,
+    generate_cover, run_generation, valid_audio_file,
 )
 from modules.tts import get_venice_api_key
 from modules.venice_credentials import keyring_enabled
@@ -78,6 +79,32 @@ class SongwritingWorker(QThread):
             self.song_ready.emit(generate_songwriting(self.api_key, self.model, self.draft))
         except Exception as exc:
             self.failed.emit(str(exc).replace(self.api_key, "[redacted]") if self.api_key else str(exc))
+
+
+class CoverWorker(QThread):
+    """Generate or reapply a cover without blocking playback and the project window."""
+
+    failed = Signal(str)
+    saved = Signal(str)
+
+    def __init__(self, project, clip, prompt, api_key, parent=None):
+        super().__init__(parent)
+        self.project = project
+        self.clip = clip
+        self.prompt = prompt
+        self.api_key = api_key
+
+    def run(self):
+        """Return the tagged MP3 filename or a credential-safe error message."""
+        try:
+            if self.prompt:
+                path = generate_cover(self.project, self.clip, self.prompt, self.api_key)
+            else:
+                path = embed_cover(self.project, self.clip)
+            self.saved.emit(path.name)
+        except Exception as exc:
+            error = str(exc)
+            self.failed.emit(error.replace(self.api_key, "[redacted]") if self.api_key else error)
 
 
 class AccountWorker(QThread):
@@ -437,9 +464,24 @@ class MusicProjectWindow(QMainWindow):
         self.project_label.setWordWrap(True)
         layout.addWidget(self.project_label)
 
-        splitter = QSplitter(Qt.Horizontal)
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs, 1)
+        self._build_draft_tab()
+        self._build_takes_tab()
+        self._build_cover_tab()
+        self.tabs.currentChanged.connect(self._tab_changed)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setMinimumSize(0, 0)
+        scroll.setWidget(central)
+        self.setCentralWidget(scroll)
+        self.statusBar().showMessage("Ready")
+
+    def _build_draft_tab(self):
         self.editor = QWidget()
-        form_layout = QVBoxLayout(self.editor)
+        self.tabs.addTab(self.editor, "Song Draft")
+        draft_layout = QHBoxLayout(self.editor)
         self.form = QFormLayout()
         self.mode = QComboBox()
         self.mode.addItem("Simple — describe the song", "simple")
@@ -452,23 +494,9 @@ class MusicProjectWindow(QMainWindow):
         self.description = QTextEdit()
         self.description.setPlaceholderText("Describe the genre, atmosphere, instruments, and song idea…")
         self.form.addRow("Song prompt", self.description)
-        self.venice_model = QComboBox()
-        self.venice_model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.venice_model.setMinimumContentsLength(16)
-        self.venice_model.currentIndexChanged.connect(self._update_songwriting_controls)
-        self.refresh_venice_button = QPushButton("Refresh Models")
-        self.refresh_venice_button.clicked.connect(self.refresh_venice_models)
-        venice_row = QHBoxLayout()
-        venice_row.addWidget(self.venice_model, 1)
-        venice_row.addWidget(self.refresh_venice_button)
-        self.form.addRow("Venice text model", venice_row)
-        self.songwriting_button = QPushButton("Generate Lyrics and Style")
-        self.songwriting_button.clicked.connect(self.generate_song_draft)
-        self.form.addRow("", self.songwriting_button)
-        self.description.textChanged.connect(self._update_songwriting_controls)
         self.style = QTextEdit()
         self.style.setPlaceholderText("Genre, tempo, arrangement, instruments, and vocal style…")
-        self.style.setMaximumHeight(88)
+        self.style.setMaximumHeight(110)
         self.form.addRow("Music style", self.style)
         self.lyrics = QTextEdit()
         self.lyrics.setPlaceholderText("[Verse]\nEnter custom lyrics here…\n\n[Chorus]\n…")
@@ -476,29 +504,55 @@ class MusicProjectWindow(QMainWindow):
         self.instrumental = QCheckBox("Instrumental (no vocals)")
         self.instrumental.toggled.connect(self._mode_changed)
         self.form.addRow("", self.instrumental)
+        draft_layout.addLayout(self.form, 2)
+
+        options = QVBoxLayout()
+        songwriting = QGroupBox("Venice songwriting")
+        venice_layout = QVBoxLayout(songwriting)
+        self.venice_model = QComboBox()
+        self.venice_model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.venice_model.setMinimumContentsLength(16)
+        self.venice_model.currentIndexChanged.connect(self._update_songwriting_controls)
+        self.refresh_venice_button = QPushButton("Refresh Models")
+        self.refresh_venice_button.clicked.connect(self.refresh_venice_models)
+        venice_row = QHBoxLayout()
+        venice_row.addWidget(QLabel("Venice text model"))
+        venice_row.addStretch()
+        venice_row.addWidget(self.refresh_venice_button)
+        venice_layout.addLayout(venice_row)
+        venice_layout.addWidget(self.venice_model)
+        self.songwriting_button = QPushButton("Generate Lyrics and Style")
+        self.songwriting_button.clicked.connect(self.generate_song_draft)
+        venice_layout.addWidget(self.songwriting_button)
+        self.description.textChanged.connect(self._update_songwriting_controls)
+        options.addWidget(songwriting)
+        generation = QGroupBox("Suno generation")
+        settings = QFormLayout(generation)
         self.model = QComboBox()
         self.model.addItem("Account default", "")
-        self.form.addRow("Suno model", self.model)
+        settings.addRow("Suno model", self.model)
         self.duration = QSpinBox()
         self.duration.setRange(0, 360)
         self.duration.setSpecialValueText("Auto")
         self.duration.setSuffix(" seconds")
-        self.form.addRow("Target duration", self.duration)
+        settings.addRow("Target duration", self.duration)
         self.format = QComboBox()
         self.format.addItem("MP3", "mp3")
         self.format.addItem("WAV (plan permitting)", "wav")
         self.format.addItem("MP3 and WAV", "both")
-        self.form.addRow("Download format", self.format)
-        form_layout.addLayout(self.form, 1)
+        settings.addRow("Download format", self.format)
         self.generate_button = QPushButton("Generate Songs (2 takes)")
         self.generate_button.clicked.connect(self.generate)
         self.generate_button.setMinimumHeight(36)
-        form_layout.addWidget(self.generate_button)
-        splitter.addWidget(self.editor)
+        settings.addRow(self.generate_button)
+        options.addWidget(generation)
+        options.addStretch()
+        draft_layout.addLayout(options, 1)
 
-        history_panel = QWidget()
-        history_layout = QVBoxLayout(history_panel)
-        history_layout.addWidget(QLabel("Generation history"))
+    def _build_takes_tab(self):
+        self.takes = QWidget()
+        self.tabs.addTab(self.takes, "Takes")
+        history_layout = QVBoxLayout(self.takes)
         self.history = QTableWidget(0, 6)
         self.history.setHorizontalHeaderLabels(["Request", "Take", "Song / prompt", "Status", "MP3", "WAV"])
         self.history.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -521,23 +575,60 @@ class MusicProjectWindow(QMainWindow):
         self.stop_button.clicked.connect(self.stop_playback)
         for button in (self.resume_button, self.pause_button, self.play_button, self.stop_button):
             controls.addWidget(button)
+        controls.addStretch()
         history_layout.addLayout(controls)
         self.detail = QTextEdit()
         self.detail.setReadOnly(True)
-        self.detail.setMaximumHeight(145)
+        self.detail.setMaximumHeight(225)
         self.detail.setPlaceholderText("Select a generation to view its prompt and output details.")
         self.history.itemSelectionChanged.connect(self._show_detail)
         history_layout.addWidget(self.detail)
-        splitter.addWidget(history_panel)
-        splitter.setSizes([460, 680])
-        layout.addWidget(splitter, 1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.NoFrame)
-        scroll.setMinimumSize(0, 0)
-        scroll.setWidget(central)
-        self.setCentralWidget(scroll)
-        self.statusBar().showMessage("Ready")
+
+    def _build_cover_tab(self):
+        self.artwork = QWidget()
+        self.tabs.addTab(self.artwork, "Cover Art")
+        layout = QVBoxLayout(self.artwork)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Take"))
+        self.cover_take = QComboBox()
+        self.cover_take.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cover_take.currentIndexChanged.connect(self._select_cover_take)
+        row.addWidget(self.cover_take, 1)
+        layout.addLayout(row)
+        content = QHBoxLayout()
+        form = QVBoxLayout()
+        form.addWidget(QLabel("Venice image prompt"))
+        self.cover_prompt = QTextEdit()
+        self.cover_prompt.setAcceptRichText(False)
+        self.cover_prompt.textChanged.connect(self._update_cover_controls)
+        form.addWidget(self.cover_prompt)
+        note = QLabel("Generation uses Venice credits and replaces the MP3 front cover. "
+                      "For a WAV-only take, the app creates an MP3 locally.")
+        note.setWordWrap(True)
+        form.addWidget(note)
+        buttons = QHBoxLayout()
+        self.generate_cover_button = QPushButton("Generate Cover")
+        self.generate_cover_button.clicked.connect(self.generate_cover)
+        self.embed_cover_button = QPushButton("Embed Saved Cover")
+        self.embed_cover_button.clicked.connect(self.embed_saved_cover)
+        buttons.addWidget(self.generate_cover_button)
+        buttons.addWidget(self.embed_cover_button)
+        form.addLayout(buttons)
+        content.addLayout(form, 1)
+        preview = QVBoxLayout()
+        self.cover_preview = QLabel()
+        self.cover_preview.setAlignment(Qt.AlignCenter)
+        self.cover_preview.setFixedSize(360, 360)
+        self.cover_preview.setFrameShape(QLabel.StyledPanel)
+        preview.addWidget(self.cover_preview, alignment=Qt.AlignHCenter)
+        self.cover_status = QLabel()
+        self.cover_status.setWordWrap(True)
+        self.cover_status.setTextFormat(Qt.PlainText)
+        self.cover_status.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        preview.addWidget(self.cover_status)
+        preview.addStretch()
+        content.addLayout(preview)
+        layout.addLayout(content, 1)
 
     def _mode_changed(self, *_args):
         custom = self.mode.currentData() == "custom"
@@ -624,9 +715,53 @@ class MusicProjectWindow(QMainWindow):
         self.resume_button.setEnabled(record is not None and not busy)
         self.pause_button.setEnabled(isinstance(self.worker, GenerationWorker))
         self.play_button.setEnabled(bool(clip and any(output.get("path") for output in clip.get("outputs", {}).values())))
+        self.tabs.setTabEnabled(self.tabs.indexOf(self.artwork), self.cover_take.count() > 0)
+        self.artwork.setEnabled(not busy)
+        self._update_cover_controls()
+        self.history.setEnabled(not isinstance(self.worker, CoverWorker))
+
+    def _update_cover_controls(self):
+        _, clip = self._current_selection()
+        ready = self.cover_take.currentData() == self.history.currentRow() and self.worker is None
+        self.generate_cover_button.setEnabled(ready and bool(self.cover_prompt.toPlainText().strip()))
+        self.embed_cover_button.setEnabled(ready and bool(clip and clip.get("cover")))
+
+    def _tab_changed(self, index):
+        if self.tabs.widget(index) is self.artwork and self.cover_take.currentData() != self.history.currentRow():
+            self._select_cover_take(self.cover_take.currentIndex())
+
+    def _select_cover_take(self, index):
+        if index >= 0:
+            self.history.selectRow(self.cover_take.itemData(index))
+
+    def _show_cover(self, record, clip):
+        index = self.cover_take.findData(self.history.currentRow())
+        if index >= 0:
+            with QSignalBlocker(self.cover_take):
+                self.cover_take.setCurrentIndex(index)
+        cover = (clip or {}).get("cover", {})
+        self.generate_cover_button.setText("Regenerate Cover" if cover else "Generate Cover")
+        self.embed_cover_button.setVisible(bool(cover))
+        self.cover_prompt.setPlainText(cover.get("prompt") or (cover_prompt(record, clip) if clip else ""))
+        self.cover_status.clear()
+        self.cover_preview.setText("No cover yet")
+        if not cover:
+            return
+        status = cover.get("error") or ("Embedded in MP3" if cover.get("embedded") else "Pending embedding")
+        try:
+            preview = QPixmap(str(self.project.resolve_cover(cover["path"])))
+            if preview.isNull():
+                status = "Cover image unavailable"
+            else:
+                self.cover_preview.setPixmap(preview.scaled(self.cover_preview.size(), Qt.KeepAspectRatio,
+                                                            Qt.SmoothTransformation))
+        except ValueError as exc:
+            status = str(exc)
+        self.cover_status.setText(f"{status}\n{cover['path']}")
 
     def _show_detail(self):
         record, clip = self._current_selection()
+        self._show_cover(record, clip)
         if record is None:
             self.detail.clear()
             return
@@ -648,29 +783,38 @@ class MusicProjectWindow(QMainWindow):
                 lines.append(str(clip["moderation_warning"]))
             for format, output in clip.get("outputs", {}).items():
                 lines.append(f"{format.upper()}: {output.get('path') or output.get('error') or output.get('status')}")
+            if cover := clip.get("cover"):
+                lines.insert(1, f"Cover: {cover['path']}")
+                lines.insert(2, cover.get("error") or ("Embedded in MP3" if cover.get("embedded") else "Pending embedding"))
         self.detail.setPlainText("\n\n".join(lines))
 
-    def _refresh_history(self, select_number=None):
+    def _refresh_history(self, select_number=None, select_clip=None):
+        history_signals = QSignalBlocker(self.history)
+        cover_signals = QSignalBlocker(self.cover_take)
+        self.cover_take.clear()
         self.rows = []
         self.history.setRowCount(0)
-        if self.project is None:
-            return
         selected_row = 0
         for record in reversed(self.project.data["generations"]):
             for index, clip in enumerate(record.get("clips") or [None], 1):
                 row = self.history.rowCount()
                 self.history.insertRow(row)
                 self.rows.append((record, clip))
-                if record["number"] == select_number and index == 1:
+                if record["number"] == select_number and (clip is select_clip or (select_clip is None and index == 1)):
                     selected_row = row
                 name = (clip or {}).get("title") or record["request"].get("title") or record["request"].get("description") or record["request"].get("style") or "Untitled song"
+                if clip and any(output.get("path") for output in clip.get("outputs", {}).values()):
+                    self.cover_take.addItem(f"Request {record['number']} · Take {index} · {name}", row)
                 status = (clip or {}).get("status") or record["status"]
                 if record["status"] in ("paused", "interrupted"):
                     status = record["status"]
                 output_values = []
                 for format in ("mp3", "wav"):
                     output = (clip or {}).get("outputs", {}).get(format, {})
-                    output_values.append("Saved" if output.get("path") else output.get("status", ""))
+                    if output.get("source") == "wav":
+                        output_values.append("From WAV")
+                    else:
+                        output_values.append("Saved" if output.get("path") else output.get("status", ""))
                 values = [str(record["number"]), str(index) if clip else "", name, status, *output_values]
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value))
@@ -678,11 +822,14 @@ class MusicProjectWindow(QMainWindow):
                     self.history.setItem(row, column, item)
         if self.rows:
             self.history.selectRow(selected_row)
+        cover_signals.unblock()
+        history_signals.unblock()
         self._show_detail()
         self._update_controls()
 
     def _show_project(self, project):
         self.stop_playback()
+        self.tabs.setCurrentWidget(self.editor)
         self.project = project
         self.setWindowTitle(f"{project.data['project_name']} — Suno AI Music Project")
         self._update_project_label()
@@ -867,7 +1014,42 @@ class MusicProjectWindow(QMainWindow):
         self._update_project_label()
         self.statusBar().showMessage("Venice song draft ready. Review the draft before generating songs.")
 
+    def generate_cover(self):
+        """Generate artwork for the selected take with its edited Venice prompt."""
+        prompt = self.cover_prompt.toPlainText().strip()
+        if prompt and not self.worker and self._ensure_venice_key():
+            self._start_cover(prompt)
+
+    def embed_saved_cover(self):
+        """Apply the selected take's saved artwork without a new image request."""
+        self._start_cover("")
+
+    def _start_cover(self, text):
+        _, clip = self._current_selection()
+        if self.worker or not clip or self.cover_take.currentData() != self.history.currentRow():
+            return
+        try:
+            cover_audio(self.project, clip)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Cover Art", str(exc))
+            return
+        self.stop_playback()
+        self.worker = CoverWorker(self.project, clip, text, self.venice_api_key, self)
+        self.worker.saved.connect(self._cover_saved)
+        self.worker.failed.connect(self._worker_error)
+        self.worker.finished.connect(self._worker_finished)
+        self.statusBar().showMessage("Generating cover with Venice…" if text else "Embedding saved cover…")
+        self._update_controls()
+        self.worker.start()
+
+    def _cover_saved(self, filename):
+        self.statusBar().showMessage(f"Cover embedded in {filename}", 10000)
+
     def _worker_error(self, error):
+        if isinstance(self.worker, CoverWorker):
+            self.statusBar().showMessage("Cover art failed")
+            QMessageBox.warning(self, "Cover art failed", error)
+            return
         if isinstance(self.worker, (VeniceModelsWorker, SongwritingWorker)):
             self.statusBar().showMessage("Venice request failed")
             QMessageBox.warning(self, "Venice request failed", error)
@@ -881,8 +1063,14 @@ class MusicProjectWindow(QMainWindow):
         self.worker = None
         if isinstance(worker, GenerationWorker):
             record = worker.record
-            self._refresh_history(record["number"])
+            selected, clip = self._current_selection()
+            self._refresh_history(record["number"], clip if selected is record else None)
             self.statusBar().showMessage(f"Request {record['number']}: {record['status']}")
+        elif isinstance(worker, CoverWorker):
+            record, _ = self._current_selection()
+            self._refresh_history(record["number"], worker.clip)
+            if worker.prompt:
+                self.cover_prompt.setPlainText(worker.prompt)
         elif isinstance(worker, AccountWorker) and worker.cancel.is_set():
             self.account_label.setText("Suno account: connection cancelled")
             self.statusBar().showMessage("Suno connection cancelled.", 5000)
@@ -890,6 +1078,7 @@ class MusicProjectWindow(QMainWindow):
         self._update_controls()
 
     def _start_generation(self, record):
+        self.tabs.setCurrentWidget(self.takes)
         self.worker = GenerationWorker(self.project, record, self)
         self.worker.progress.connect(self.statusBar().showMessage)
         self.worker.credit_requested.connect(self._ask_download_credit)
@@ -968,6 +1157,8 @@ class MusicProjectWindow(QMainWindow):
         if self.worker:
             if isinstance(self.worker, GenerationWorker):
                 self.pause()
+            elif isinstance(self.worker, CoverWorker):
+                self.statusBar().showMessage("Wait for the cover operation to finish before closing.")
             elif isinstance(self.worker, (VeniceModelsWorker, SongwritingWorker)):
                 self.statusBar().showMessage("Wait for the current Venice request to finish before closing.")
             else:

@@ -262,16 +262,18 @@ venice-ai-image-edit --input harbor-light.png --output dusk.png \
 
 Run `suno-ai-music-project`. Select **Settings → Suno Authorization Browser…** if you need a particular browser profile. Choose **Connect / Refresh Models**, authorize the account in the browser, and wait for **Suno account: connected**. For remote login, see the [OAuth setup guide](suno-oauth-setup.md).
 
-1. Choose **New Project…** and name it *Harbor song*. Enter a **Song title** and describe the idea in **Song prompt**. Try *A keeper finds a boat at dusk. A quiet verse asks who left it. The chorus answers with a promise to return.*
+1. Choose **New Project…** and name it *Harbor song*. In **Song Draft**, enter a **Song title** and describe the idea in **Song prompt**. Try *A keeper finds a boat at dusk. A quiet verse asks who left it. The chorus answers with a promise to return.*
 2. In **Simple** mode you can submit the description directly. For editable lyrics, choose a **Venice text model** and select **Generate Lyrics and Style**. Review the resulting **Custom** draft. You can also enter your own text and style in **Custom** mode.
 3. Keep performance directions in **Music style** and sung words in **Lyrics**. Check that repeated lines are intentional. For an instrumental, check **Instrumental (no vocals)** and use **Generate Music Style**.
 4. Choose the **Suno model**, **Target duration** and **Download format**. A target is a request. Use the actual downloaded length for video planning. Choose WAV for editing if your plan allows it, or MP3 for a smaller file. Save the project.
 
 ![A Custom draft shows separate music style and lyrics fields.](../images/suno-music-project/05-custom-draft.png)
 
-Choose **Generate Songs (2 takes)** once. Watch **Generation history** for both results. If a download requires a credit, review the prompt before approving. Select a saved row and use **Play Audio**. Compare how clearly each performance delivers the last line and how much time it leaves for the final shot.
+Choose **Generate Songs (2 takes)** once. The app opens **Takes** to show both results. If a download requires a credit, review the prompt before approving. Select a saved row and use **Play Audio**. Compare how clearly each performance delivers the last line and how much time it leaves for the final shot.
 
 ![A completed Suno project with saved takes and playback controls.](../images/suno-music-project/09-completed-project.png)
+
+For the take you prefer, open **Cover Art**. Edit the image prompt and choose **Generate Cover**. Venice creates a JPEG in `images/` and the app embeds it in the MP3. A WAV-only take gets a local MP3. See the [cover art workflow](suno-ai-music-project-user-manual.md#generate-cover-art).
 
 Use **Open Folder** to locate `audio/` and `metadata/`. Keep the numbered lyrics export for the selected generation with its take. The general `metadata/lyrics.txt` reflects the editable draft and may change as you revise. The `*.suno-music-project.json` manifest records the generation history.
 
