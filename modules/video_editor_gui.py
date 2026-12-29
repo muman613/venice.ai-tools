@@ -37,6 +37,7 @@ from modules.video_editor import (
 
 
 KIND_NAMES = {"video": "Video", "still": "Stills", "audio": "Audio", "subtitle": "Subtitles"}
+ASSET_FOLDERS = {"video": "video", "still": "images", "audio": "audio"}
 LANE_COLORS = {"video": "#376c9b", "still": "#72539a", "audio": "#307e6c", "subtitle": "#a17636"}
 RESOLUTIONS = [(1920, 1080), (1280, 720), (3840, 2160), (1080, 1920), (1080, 1080)]
 
@@ -1077,7 +1078,7 @@ class VideoEditorWindow(QMainWindow):
             path = new_project_file(name, ".nlve.json")
             candidate = copy.deepcopy(project or self.project)
             candidate.assets = [
-                replace(asset, path=str(project_asset(path.parent, asset.path, "media")))
+                replace(asset, path=str(project_asset(path.parent, asset.path, ASSET_FOLDERS[asset.kind])))
                 for asset in candidate.assets
             ]
             candidate.save(path)
@@ -1122,7 +1123,9 @@ class VideoEditorWindow(QMainWindow):
         if kind is not None and asset.kind != kind:
             raise ValueError("The replacement must have the same media type.")
         if self.project_file:
-            asset = replace(asset, path=str(project_asset(self.project_file.parent, asset.path, "media")))
+            root = self.project_file.parent
+            folder = ASSET_FOLDERS[asset.kind] if (root / "video").is_dir() else "media"
+            asset = replace(asset, path=str(project_asset(root, asset.path, folder)))
         return asset
 
     def _import(self):
@@ -1460,6 +1463,8 @@ class VideoEditorWindow(QMainWindow):
         else:
             suggested = (self.project_file.with_suffix(".mp4") if self.project_file
                          else output_directory("video") / "output.mp4")
+            if self.project_file and (self.project_file.parent / "video").is_dir():
+                suggested = self.project_file.parent / "video" / suggested.name
             if self.production_root is not None and self.project_file is not None:
                 name = self.project_file.name.removesuffix(".nlve.json")
                 suggested = self.production_root / "exports" / f"{name}.mp4"

@@ -140,5 +140,5 @@ class ReferenceProjectTests(unittest.TestCase):
             stale.save()
         moved = self.project.root.rename(self.root / "Renamed")
         reopened = ReferenceProject.load(moved)
-        self.assertEqual(reopened.output_dir, moved / "output")
-        self.assertEqual(reopened.references[0].value, str(moved / "output" / "base.png"))
+        self.assertEqual(reopened.output_dir, moved / "images")
+        self.assertEqual(reopened.references[0].value, str(moved / "images" / "base.png"))

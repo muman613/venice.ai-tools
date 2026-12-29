@@ -71,7 +71,7 @@ class ColorizerProject:
     @classmethod
     def create(cls, parent, name, *, copy_sources=False):
         """Create a named project with an output folder and return it and its manifest path."""
-        return create_project(cls, parent, name, "output", PROJECT_FILE, copy_sources=copy_sources)
+        return create_project(cls, parent, name, "html", PROJECT_FILE, copy_sources=copy_sources)
 
     def add_files(self, files):
         """Append supported documents once, excluding the output folder, and return the count."""
@@ -98,6 +98,7 @@ class ColorizerProject:
             "version": 1,
             "dictionary_uuid": self.dictionary_uuid,
             "include_frequencies": self.include_frequencies,
+            "output_dir": self.output_dir.name,
             "copy_sources": self.source_root is not None,
             "directories": [stored_path(folder, path.parent) for folder in self.directories],
             "files": [
@@ -121,7 +122,10 @@ class ColorizerProject:
                 or not isinstance(data.get("dictionary_uuid"), str)
                 or str(UUID(data["dictionary_uuid"])) != data["dictionary_uuid"]):
             raise ValueError("Choose a version 1 Text Colorizer project.")
-        project = cls(path.parent / "output", data["dictionary_uuid"], data["include_frequencies"],
+        folder = data.get("output_dir", "output")
+        if folder not in ("html", "output"):
+            raise ValueError("Invalid Text Colorizer output directory.")
+        project = cls(path.parent / folder, data["dictionary_uuid"], data["include_frequencies"],
                       directories=read_directories(data, path.parent))
         if project.output_dir.is_symlink():
             raise ValueError("The output directory must be local to the project.")
@@ -136,8 +140,12 @@ class ColorizerProject:
             source = read_path(row.get("source"), path.parent)
             name = row["output"]
             output = project.output_dir / name
+            source_path = source.resolve()
+            in_reports = source_path.is_relative_to(project.output_dir) and not (
+                folder == "html" and source_path.parent == project.output_dir / "sources"
+            )
             if (source.suffix.lower() not in SOURCE_SUFFIXES or source in sources
-                    or source.resolve().is_relative_to(project.output_dir)
+                    or in_reports
                     or Path(name).name != name or not name.lower().endswith(".html")
                     or "\\" in name or "\0" in name or name.casefold() in outputs
                     or output.is_symlink()):

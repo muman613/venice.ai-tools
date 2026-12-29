@@ -26,8 +26,8 @@ View menu toggles full-screen mode with `F11`. The
 File menu also provides Light and Dark themes, with the selected appearance
 remembered for each application. The project editors use the File menu to
 create and open their native projects. **File → Storage Settings…** configures
-one shared project directory. Standalone defaults follow it under `Standalone/`.
-New projects include `images/`, `videos/`, `audio/`, `text/` and `output/`, with assets stored
+one shared project directory. Saving the setting creates no project folders.
+A new named project gets `video/`, `audio/`, `images/`, `markdown/`, `html/` and `text/`, with assets stored
 beside their manifests. See the [storage guide](../README.md#project-storage).
 
 The tools can share one Venice API credential through a dedicated,
@@ -205,14 +205,14 @@ area. A movable divider lets you adjust the space for the request and response.
 Story projects keep submitted prompts, responses, the current draft and the
 export directory. Reopen a project to continue the conversation. Each response
 has a number and a Markdown file, an HTML file or both in the project's
-`output/` folder. Export writing in TXT, Markdown, or HTML, save an entire session for reference,
+`markdown/` and `html/` folders. Export writing in TXT, Markdown, or HTML, save an entire session for reference,
 or turn the latest response into an MP3 narration. This is particularly useful
 for creators who want to work in both written and spoken formats.
 
 **Illustrated Story** opens a Markdown draft beside its page preview.
 A project stores a JSON manifest, original Markdown inputs and the editable
-`text/<projectname>.md` file. **Import Markdown…** copies sources into
-`text/` and their illustrations into `images/`. **Add Image** inserts
+`markdown/<projectname>.md` file. **Import Markdown…** copies sources into
+`markdown/` and their illustrations into `images/`. **Add Image** inserts
 an illustration at the cursor with the selected size, alignment and wrapping.
 **Open Project…** restores the draft from the project folder.
 Use `# Title {align="center"}` to center a heading. Each heading can align
@@ -291,7 +291,7 @@ caption, alt text, or transcription. Choose from available Venice vision
 models, edit the instructions, and compare estimated costs before sending the
 image. The tool starts with Venice Uncensored 1.2 and supports both desktop
 and command-line use. The desktop app remembers the image source folder,
-uses `Standalone/output/` for standalone exports, preselects the current image in the file picker,
+starts standalone exports in the shared Projects directory when available, preselects the current image in the file picker,
 and lets you save and reuse named custom prompts. An optional project copies
 successfully described images under numbered project filenames starting at
 revision `r01` and records every generated description. New projects create a

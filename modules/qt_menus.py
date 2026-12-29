@@ -12,46 +12,31 @@ from modules import suite_storage
 
 
 class StorageDialog(QDialog):
-    """Choose a Projects root and preview its standalone output paths."""
+    """Choose the shared parent for named projects."""
 
     saved = Signal()
 
     def __init__(self, parent):
         super().__init__(parent)
         self.setWindowTitle("Storage Settings")
-        self.resize(720, 0)
+        self.resize(620, 0)
         layout = QFormLayout(self)
-        self.fields = {}
-        for key, path in suite_storage.directories().items():
-            label = suite_storage.DIRECTORIES[key]
-            field = self.fields[key] = QLineEdit(str(path))
-            if key != "projects":
-                field.setReadOnly(True)
-                layout.addRow(f"Standalone {label}", field)
-                continue
-            browse = QPushButton("Browse…")
-            browse.clicked.connect(lambda _, edit=field, title=label: self._browse(edit, title))
-            row = QHBoxLayout()
-            row.addWidget(field)
-            row.addWidget(browse)
-            layout.addRow(label, row)
-        self.fields["projects"].textChanged.connect(self._preview_paths)
+        field = QLineEdit(str(suite_storage.project_directory()))
+        self.fields = {"projects": field}
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self._browse)
+        row = QHBoxLayout()
+        row.addWidget(field)
+        row.addWidget(browse)
+        layout.addRow("Projects", row)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addRow(buttons)
 
-    def _preview_paths(self, value):
-        try:
-            paths = suite_storage.directories(value.strip())
-        except (OSError, ValueError, RuntimeError):
-            paths = {}
-        for key, field in self.fields.items():
-            if key != "projects":
-                field.setText(str(paths.get(key, "")))
-
-    def _browse(self, field, title):
-        directory = QFileDialog.getExistingDirectory(self, title, field.text())
+    def _browse(self):
+        field = self.fields["projects"]
+        directory = QFileDialog.getExistingDirectory(self, "Projects", field.text())
         if directory:
             field.setText(directory)
 

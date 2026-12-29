@@ -35,7 +35,7 @@ class TtsProjectTests(unittest.TestCase):
         project.save(manifest)
         saved = json.loads(manifest.read_text(encoding="utf-8"))
         self.assertEqual(saved["output_dir"], "audio")
-        self.assertEqual(saved["files"][0]["source"], "documents/chapter.md")
+        self.assertEqual(saved["files"][0]["source"], "markdown/chapter.md")
         self.assertEqual(saved["files"][0]["output"], "chapter.mp3")
         moved = self.root / "moved"
         manifest.parent.rename(moved)
@@ -43,7 +43,7 @@ class TtsProjectTests(unittest.TestCase):
         self.assertEqual(restored.add_directory(source, **self.settings), 0)
         self.assertEqual([job.source.name for job in restored.jobs], ["chapter.md", "chapter-2.md"])
         for job in restored.jobs:
-            self.assertEqual(job.source.parent, moved / "documents")
+            self.assertEqual(job.source.parent, moved / "markdown")
             job.origin.unlink()
             self.assertEqual(job.source.read_text(), "Same text")
 

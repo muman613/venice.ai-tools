@@ -64,8 +64,8 @@ MKV, WebM, WAV, MP3, FLAC, M4A and Ogg) and still images readable by Pillow
 FFmpeg build supports them. Mono and stereo audio sources both use the same
 audio tracks and mix to stereo in the output.
 
-The standalone editor copies imported media into a saved project's `media/`
-folder. Importing and trimming clips leaves the originals intact. Choose **Media → Relink
+The standalone editor copies imported media into a new project's `video/`, `audio/` and `images/`
+folders. Importing and trimming clips leaves the originals intact. Choose **Media → Relink
 selected asset…** if a file has moved. The replacement must have the same
 media type and support all the source intervals already on the timeline.
 Use **Media → Remove unused asset** to remove a bin entry after its clips

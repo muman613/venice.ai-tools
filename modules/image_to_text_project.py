@@ -9,7 +9,8 @@ from pathlib import Path
 from PySide6.QtCore import QLockFile
 
 from modules.colorizer import story_html
-from modules.document_queue import create_project_root, remove_empty_project, write_new_file as _write_new_file
+from modules.document_queue import RESOURCE_FOLDERS, create_project_root, remove_empty_project
+from modules.document_queue import write_new_file as _write_new_file
 from modules.image_to_text import ImageDescription, load_image
 from modules.video_project import save_project
 
@@ -76,12 +77,15 @@ def _source_matches(source, data):
 class ImageToTextProject:
     """Manage a directory of archived images, generated descriptions, and named exports."""
 
-    def __init__(self, root, name, images=(), descriptions=(), settings=None):
+    def __init__(self, root, name, images=(), descriptions=(), settings=None, *, description_dir="html"):
         self.root = Path(root)
         self.name = name
         self.images = tuple(images)
         self.descriptions = tuple(descriptions)
         self.settings = settings
+        if description_dir not in ("html", "descriptions"):
+            raise ValueError("Invalid description directory.")
+        self.description_dir = description_dir
 
     @property
     def file(self):
@@ -120,13 +124,6 @@ class ImageToTextProject:
                 raise FileExistsError(f"Project folder already exists: {root}. Choose another name or open the existing project.") from exc
         return root, name
 
-    @staticmethod
-    def _remove_empty_directories(root):
-        descriptions = root / "descriptions"
-        if descriptions.is_dir() and not any(descriptions.iterdir()):
-            descriptions.rmdir()
-        remove_empty_project(root)
-
     @classmethod
     def create(cls, directory, name=None, *, settings=None):
         """Create a named project beneath a parent directory, or initialize an existing directory."""
@@ -135,13 +132,13 @@ class ImageToTextProject:
         try:
             if project.file.exists() or project.file.is_symlink():
                 raise FileExistsError("This directory already contains an Image to Text project. Open it instead.")
-            for asset_directory in ("images", "descriptions"):
+            for asset_directory in RESOURCE_FOLDERS:
                 project._directory(asset_directory).mkdir(exist_ok=True)
             _write_new_file(project.file, json.dumps(project._payload(), indent=2).encode("utf-8"))
         except BaseException:
             if name is not None:
                 # Only remove empty directories created for this attempt.
-                cls._remove_empty_directories(root)
+                remove_empty_project(root)
             raise
         return project
 
@@ -168,7 +165,8 @@ class ImageToTextProject:
                 if generated:
                     latest = max(generated, key=lambda item: item.number)
                     settings = ProjectSettings(latest.model, latest.max_tokens, latest.prompt)
-            project = cls(root, data["name"], images, descriptions, settings)
+            project = cls(root, data["name"], images, descriptions, settings,
+                          description_dir=data.get("description_dir", "descriptions"))
             image_numbers = {image.number for image in images}
             exports = [item.export_path for item in descriptions if item.export_path]
             if (len(image_numbers) != len(images) or len({item.path for item in images}) != len(images)
@@ -186,13 +184,14 @@ class ImageToTextProject:
                         or not isinstance(item.result.text, str) or not isinstance(item.export_path, str)):
                     raise ValueError("Invalid project description reference.")
                 if item.export_path:
-                    project._asset(item.export_path, "descriptions")
+                    project._asset(item.export_path, project.description_dir)
         except (KeyError, TypeError) as exc:
             raise ValueError("Invalid Image to Text project records.") from exc
         return project
 
     def _payload(self):
         return {"project_type": PROJECT_TYPE, "version": 1, "name": self.name,
+                "description_dir": self.description_dir,
                 "settings": asdict(self.settings) if self.settings is not None else None,
                 "images": [asdict(image) for image in self.images],
                 "descriptions": [asdict(item) for item in self.descriptions]}
@@ -232,8 +231,6 @@ class ImageToTextProject:
             duplicate = ImageToTextProject(root, project_name, settings=settings or current.settings)
             created_files = []
             try:
-                for folder in ("images", "descriptions"):
-                    duplicate._directory(folder).mkdir(exist_ok=True)
                 for image in current.images:
                     source = current.image_path(image)
                     prefix = f"{current.name}-{image.number:03d}"
@@ -248,14 +245,14 @@ class ImageToTextProject:
                     number = description.number
                     data = None
                     if description.export_path:
-                        source = current._asset(description.export_path, "descriptions")
+                        source = current._asset(description.export_path, current.description_dir)
                         number_text = source.stem.removeprefix(f"{current.name}-")
                         number = int(number_text) if number_text.isdecimal() and int(number_text) > 0 else description.number
                         if source.suffix.lower() == ".html" and source.is_file():
                             data = source.read_bytes()
                     if data is None:
                         data = render_story(description.result.text).encode("utf-8")
-                    _, target = duplicate._next_file("descriptions", number, ".html")
+                    _, target = duplicate._next_file(duplicate.description_dir, number, ".html")
                     _write_new_file(target, data)
                     created_files.append(target)
                     duplicate.descriptions += (replace(description, export_path=target.relative_to(root).as_posix()),)
@@ -264,7 +261,7 @@ class ImageToTextProject:
             except BaseException:
                 for path in reversed(created_files):
                     path.unlink(missing_ok=True)
-                self._remove_empty_directories(root)
+                remove_empty_project(root)
                 raise
         return duplicate
 
@@ -309,7 +306,7 @@ class ImageToTextProject:
         """Write the assets and manifest together while holding the project lock."""
         description_number = max((item.number for item in self.descriptions), default=0) + 1
         reserved = {Path(item.export_path).name for item in self.descriptions if item.export_path}
-        description_number, export_path = self._next_file("descriptions", description_number, ".html", reserved)
+        description_number, export_path = self._next_file(self.description_dir, description_number, ".html", reserved)
         data = render_story(result.text).encode("utf-8")
         created_files = []
         try:
@@ -360,23 +357,23 @@ class ImageToTextProject:
         return archived, description, warning
 
     def _needs_export(self, description):
-        return not description.export_path or not self._asset(description.export_path, "descriptions").is_file()
+        return not description.export_path or not self._asset(description.export_path, self.description_dir).is_file()
 
     def _write_description_file(self, description, render_story=story_html):
         data = render_story(description.result.text).encode("utf-8")
         if description.export_path and Path(description.export_path).suffix.lower() == ".html":
-            path = self._asset(description.export_path, "descriptions")
+            path = self._asset(description.export_path, self.description_dir)
             if path.is_file() and path.read_bytes() == data:
                 return path, description, False
         else:
             # Leave legacy text files on disk and create a separate HTML export.
-            path = self._directory("descriptions") / f"{self.name}-{description.number:03d}.html"
-        self._directory("descriptions").mkdir(exist_ok=True)
+            path = self._directory(self.description_dir) / f"{self.name}-{description.number:03d}.html"
+        self._directory(self.description_dir).mkdir(exist_ok=True)
         reserved = {Path(item.export_path).name for item in self.descriptions
                     if item.export_path and item.number != description.number}
         if path.exists() or path.is_symlink() or path.name in reserved:
             next_number = max(item.number for item in self.descriptions) + 1
-            _, path = self._next_file("descriptions", next_number, ".html", reserved)
+            _, path = self._next_file(self.description_dir, next_number, ".html", reserved)
         _write_new_file(path, data)
         return path, replace(description, export_path=path.relative_to(self.root).as_posix()), True
 

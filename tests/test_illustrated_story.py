@@ -126,14 +126,33 @@ class IllustratedStoryProjectTests(unittest.TestCase):
             self.assertEqual(reopened.draft.read_text(), "Original\n\nNew text")
             self.assertFalse((root / "Story.json").exists())
 
+    def test_version_two_keeps_text_and_output_folders(self):
+        """Keep the layout of stories created before the six resource folders."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "Story"
+            root.mkdir()
+            for folder in ("text", "images", "videos", "audio", "output"):
+                (root / folder).mkdir()
+            (root / "text/Story.md").write_text("Original")
+            (root / "Story.json").write_text(json.dumps({
+                "project_type": "venice-illustrated-story", "version": 2, "name": "Story",
+                "draft": "text/Story.md", "inputs": [], "images": [],
+            }))
+            project = IllustratedStoryProject.load(root)
+            project.save("New draft")
+            reopened = IllustratedStoryProject.load(root)
+            self.assertEqual(reopened.draft.read_text(), "New draft")
+            self.assertEqual(reopened.output_dir, root / "output")
+            self.assertFalse((root / "markdown").exists())
+
     def test_import_and_reopen(self):
         """A relocated project restores the draft and renders its images independently."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             project = IllustratedStoryProject.create(root, "Harbor Light")
             self.assertEqual(project.file, project.root / "Harbor Light.json")
-            self.assertEqual(project.output_dir, project.root / "output")
-            for folder in ("images", "videos", "audio", "text", "output"):
+            self.assertEqual(project.output_dir, project.root / "text")
+            for folder in ("video", "audio", "images", "markdown", "html", "text"):
                 self.assertTrue((project.root / folder).is_dir())
             source = root / "Harbor Light.md"
             original = '# Story {align="center"}\n\n![Boat](boat.png){width="40%" align="left" wrap="true"}\n\nThe tide.'
@@ -143,7 +162,7 @@ class IllustratedStoryProjectTests(unittest.TestCase):
             text = project.import_markdown(source, "")
             self.assertEqual(source.read_text(), original)
             self.assertEqual((project.root / "images/boat.png").read_bytes(), image.read_bytes())
-            self.assertEqual((project.root / "text/Harbor Light-2.md").read_text(), original)
+            self.assertEqual((project.root / "markdown/Harbor Light-2.md").read_text(), original)
             self.assertEqual(text, original.replace("boat.png", "../images/boat.png"))
             Image.new("RGB", (100, 100), "blue").save(image)
             reference = project.add_image(image, height="2in")
@@ -153,9 +172,9 @@ class IllustratedStoryProjectTests(unittest.TestCase):
             self.assertFalse(image.samefile(project.root / "images/boat-2.png"))
             project.save(text + "\n\n" + reference)
             data = json.loads(project.file.read_bytes())
-            self.assertEqual(data["inputs"], ["text/Harbor Light-2.md"])
+            self.assertEqual(data["inputs"], ["markdown/Harbor Light-2.md"])
             self.assertEqual(data["images"], ["images/boat.png", "images/boat-2.png"])
-            self.assertEqual(data["draft"], "text/Harbor Light.md")
+            self.assertEqual(data["draft"], "markdown/Harbor Light.md")
             moved = project.root.rename(root / "moved")
             reopened = IllustratedStoryProject.load(moved)
             self.assertEqual(reopened.draft.read_text(), text + "\n\n" + reference)
@@ -181,7 +200,7 @@ class IllustratedStoryProjectTests(unittest.TestCase):
             self.assertEqual(project.inputs, [])
             self.assertEqual(project.images, [])
             self.assertEqual(list((project.root / "images").iterdir()), [])
-            self.assertEqual(list((project.root / "text").iterdir()), [project.draft])
+            self.assertEqual(list((project.root / "markdown").iterdir()), [project.draft])
             project.import_markdown(source, "Earlier text")
             self.assertTrue(project.draft.read_text().startswith("Earlier text\n\n"))
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 SOURCE_SUFFIXES = {".txt", ".md", ".html", ".htm"}
-RESOURCE_FOLDERS = ("images", "videos", "audio", "text", "output")
+RESOURCE_FOLDERS = ("video", "audio", "images", "markdown", "html", "text")
 
 
 def write_new_file(path, data):
@@ -133,6 +133,16 @@ def _sources(project):
     return {path for job in project.jobs for path in (job.source, job.origin) if path}
 
 
+def document_folder(source, *, html_reports=False):
+    """Choose a folder for a local document copy, separating HTML inputs from reports."""
+    suffix = Path(source).suffix.lower()
+    if suffix == ".md":
+        return "markdown"
+    if suffix in (".html", ".htm"):
+        return "html/sources" if html_reports else "html"
+    return "text"
+
+
 def add_documents(project, files, extension, make_job, *, exclude_output=False):
     """Append distinct documents with stable, collision-free output names."""
     sources = _sources(project)
@@ -160,7 +170,8 @@ def add_documents(project, files, extension, make_job, *, exclude_output=False):
             from modules.video_project import project_asset
 
             origin = source
-            source = project_asset(project.source_root, origin, "documents", reuse=False)
+            folder = document_folder(origin, html_reports=exclude_output)
+            source = project_asset(project.source_root, origin, folder, reuse=False)
         name = f"{source.stem}{extension}"
         number = 2
         while name.casefold() in reserved:

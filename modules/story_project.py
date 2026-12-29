@@ -71,7 +71,7 @@ class StoryProject:
     @classmethod
     def create(cls, parent, name):
         """Create a named folder under parent with an empty manifest and output folder."""
-        project, _ = create_project(cls, parent, name, "output", PROJECT_FILE)
+        project, _ = create_project(cls, parent, name, "markdown", PROJECT_FILE)
         return project
 
     @classmethod
@@ -87,8 +87,11 @@ class StoryProject:
                 or data.get("version") != 1):
             raise ValueError("Choose a Story Writer project directory.")
         try:
+            folder = data.get("output_dir", "output")
+            if folder not in ("output", "markdown"):
+                raise ValueError("Invalid story output folder.")
             project = cls(
-                root / "output", name=data["name"], export_directory=read_path(data["export_directory"], root),
+                root / folder, name=data["name"], export_directory=read_path(data["export_directory"], root),
                 formats=data["formats"], draft=data["draft"], context_start=data["context_start"],
             )
             for record in data["entries"]:
@@ -114,7 +117,8 @@ class StoryProject:
         return project
 
     def _output_path(self, number, suffix):
-        return self.output_dir / f"{self.name}-{number}.{suffix}"
+        folder = self.root / "html" if self.output_dir.name == "markdown" and suffix == "html" else self.output_dir
+        return folder / f"{self.name}-{number}.{suffix}"
 
     def _allocate_number(self, number):
         while True:
@@ -147,6 +151,7 @@ class StoryProject:
                 entry.formats = self.formats
             payload = {
                 "project_type": PROJECT_TYPE, "version": 1, "name": self.name,
+                "output_dir": self.output_dir.name,
                 "export_directory": stored_path(self.export_directory, self.root),
                 "formats": self.formats, "draft": self.draft, "context_start": self.context_start,
                 "entries": [asdict(entry) for entry in self.entries],
@@ -164,12 +169,12 @@ class StoryProject:
             lock.unlock()
 
     def _export_responses(self, render_html):
-        self.output_dir.mkdir(exist_ok=True)
         for entry in self.entries:
             for suffix in entry.formats:
                 path = self._output_path(entry.number, suffix)
-                if path.is_symlink():
+                if path.parent.is_symlink() or path.is_symlink():
                     raise ValueError(f"Cannot export to a symbolic link: {path}")
+                path.parent.mkdir(exist_ok=True)
                 if path.is_file():
                     continue
                 content = entry.response if suffix == "md" else render_html(entry.response)

@@ -130,7 +130,7 @@ importing it again.
 
 1. Click **New Project…** or choose it from **File**. Enter the **Project name**
    and click **OK**. The app creates a folder under the shared **Projects** directory,
-   the project manifest, and the `images/` and `descriptions/` directories.
+   the project manifest, and the `images/` and `html/` directories.
    For example, setting **Projects** to `Documents/Projects` and naming the project
    `Cedar Lake` creates `Documents/Projects/Cedar Lake/`.
 
@@ -148,7 +148,7 @@ importing it again.
    The source file stays in its original location. If it changes while a request
    is running, the app archives the described snapshot and keeps the changed file.
 3. After each successful description, the app automatically saves a numbered
-   story such as `Cedar Lake-001.html` in the project's `descriptions/` directory.
+   story such as `Cedar Lake-001.html` in the project's `html/` directory.
    Each new description gets its own number. **Save HTML** can save a copy again
    or restore a missing file. It reuses the existing file when the contents match.
 4. Continue opening images from your source directory. The app copies and names
@@ -217,7 +217,7 @@ restarting the app, the picker opens in the remembered source directory.
 ![Open Image dialog with the loaded cedar-lake-poster.png selected](../images/image-to-text-open-dialog.png)
 
 Outside a project, **Save HTML…** suggests the current image's name with an
-`.html` extension in `Standalone/output/` under **Projects**. Change the root in **File → Storage Settings…**.
+`.html` extension in **Projects** when that directory exists. Change the root in **File → Storage Settings…**.
 You can choose a different location for a single export.
 
 ![Save Description dialog using the HTML directory and suggesting forest-trail.html](../images/image-to-text-save-dialog.png)
@@ -311,7 +311,7 @@ the estimate is unavailable. Requests can still run with the selected model.
    image from an earlier scan.
 
    The app checks the image fingerprint, copies the image into `images/`,
-   writes the approved description as a numbered HTML file in `descriptions/`,
+   writes the approved description as a numbered HTML file in `html/`,
    and saves the project manifest. It then switches to **Describe** and shows
    the project copy and description. The original stays in the catalog folder.
    Use **Highlight words** to review the copied description and its word counts.
