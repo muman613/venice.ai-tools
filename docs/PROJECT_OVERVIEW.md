@@ -218,8 +218,9 @@ an illustration at the cursor with the selected size, alignment and wrapping.
 Use `# Title {align="center"}` to center a heading. Each heading can align
 left, center or right. Check **Colorize** to apply the shared dictionary to
 the story text before pagination. The preview and PDF omit frequency tables.
-WeasyPrint lays out Letter or A4 pages offline. Review the pages, refresh
-after editing the source and export the preview as a PDF. See the
+WeasyPrint lays out Letter or A4 pages offline. Refreshing the preview keeps
+the current page number or shows the last page if the draft is shorter.
+Review the pages and export the preview as a PDF. See the
 [Illustrated Story manual](venice-ai-illustrated-story-user-manual.md).
 
 ### Highlight documents in batches

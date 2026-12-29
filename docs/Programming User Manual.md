@@ -3038,8 +3038,11 @@ size pair, a printable width and height in points, and optional Markdown
 dimension strings. It returns a fitted width and height in points. The
 desktop window runs `render_story` in a worker thread and loads the temporary
 PDF into `QPdfView`. The completion handler waits for the preview thread
-to exit before releasing the worker and enabling further edits. Export
-copies that PDF to the chosen destination.
+to exit before releasing the worker and enabling further edits. Before
+closing the previous PDF, the window records the navigator's zero-based
+page index. After rendering, it restores that index up to the last page
+of the new PDF. Opening a story or project resets the index to zero.
+Export copies the preview PDF to the chosen destination.
 
 ## 27. Reference to Image projects
 

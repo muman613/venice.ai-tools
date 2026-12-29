@@ -104,7 +104,8 @@ Select **Letter** or **A4** under **Page size**. Check the
 text beside the picture and use **Next** to inspect subsequent pages.
 For colored words, choose **Dictionary → Use Dictionary** and check **Colorize**.
 The preview and PDF include the colors and omit word frequency tables.
-If you change the draft, choose **Refresh Preview**. Use **Export PDF…**
+If you change the draft, choose **Refresh Preview** to review the same page
+or the last page if the draft is shorter. Use **Export PDF…**
 to save the reviewed pages as `exports/keeper.pdf`. The
 [Illustrated Story manual](venice-ai-illustrated-story-user-manual.md)
 covers sizing and page breaks.

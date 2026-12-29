@@ -191,6 +191,9 @@ itself with blank lines on both sides.
 - Use **Previous**, **Next** or the **Page** field to move through the story.
   Choose **Fit page**, **Fit width**, **−** or **+** to adjust the preview.
 - Use **Refresh Preview** after typing changes or replacing an image.
+  The preview stays on the same page number. If the story has fewer pages
+  after refresh, the preview shows the last page. Opening a story or project
+  starts on page 1.
   With unsaved edits, the preview uses the editor text. With a clean
   editor, refresh also picks up external changes to the Markdown file.
   If the preview fails, check the indicated image path or attribute.
