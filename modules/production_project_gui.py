@@ -36,7 +36,7 @@ class ProductionWindow(QMainWindow):
         menu = self.menuBar().addMenu("&File")
         self.new_action = menu.addAction("New Production…", self._new, "Ctrl+N")
         self.open_action = menu.addAction("Open Production…", self._open, "Ctrl+O")
-        add_quit_action(self, menu)
+        add_quit_action(self, menu, budget_root=lambda: self.project.root if self.project else None)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Production Project",
                        "Organize Suno recordings, editable audio mixes, and portable non-linear video timelines.")

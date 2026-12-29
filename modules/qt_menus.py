@@ -87,8 +87,8 @@ class StorageDialog(QDialog):
         super().accept()
 
 
-def add_quit_action(window, file_menu=None):
-    """Add Quit with the platform shortcut through the window's close handler."""
+def add_quit_action(window, file_menu=None, *, budget_root=None):
+    """Add shared File actions, including the budget for windows with a project root getter."""
     if file_menu is None:
         file_menu = window.menuBar().addMenu("&File")
     actions = file_menu.actions()
@@ -105,6 +105,19 @@ def add_quit_action(window, file_menu=None):
                 QMessageBox.warning(window, "Project Browser", str(exc))
 
         window.browser_action.triggered.connect(browse_projects)
+    if budget_root:
+        from modules.venice_budget_gui import BudgetDialog
+
+        def show_budget():
+            root = budget_root()
+            if root is None:
+                QMessageBox.information(window, "Project Budget", "Open or select a project first.")
+                return
+            dialog = BudgetDialog(root, window)
+            dialog.exec()
+            dialog.deleteLater()
+
+        window.budget_action = file_menu.addAction("Project Budget…", show_budget)
     window.storage_action = file_menu.addAction("Storage Settings…")
 
     def edit_storage():

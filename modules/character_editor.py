@@ -118,12 +118,14 @@ def _check_generated_view(view, image):
     return image
 
 
-def _edit_character_view(reference, prompt, edit_model, api_key, aspect_ratio, safe_mode):
+def _edit_character_view(reference, prompt, edit_model, api_key, aspect_ratio, safe_mode, budget):
     ratio = aspect_ratio if aspect_ratio in edit_model.aspect_ratios else None
-    return edit_image(reference, prompt, model=edit_model, api_key=api_key, aspect_ratio=ratio, safe_mode=safe_mode)
+    return edit_image(reference, prompt, model=edit_model, api_key=api_key, aspect_ratio=ratio,
+                      safe_mode=safe_mode, budget=budget)
 
 
-def generate_character_view(character, view, reference, edit_model, api_key, *, aspect_ratio="9:16", safe_mode=False):
+def generate_character_view(character, view, reference, edit_model, api_key, *, aspect_ratio="9:16",
+                            safe_mode=False, budget=None):
     """Generate one front, side or back view from a decoded reference image or image path.
 
     Character identity text is optional. The request includes the required viewing
@@ -137,13 +139,13 @@ def generate_character_view(character, view, reference, edit_model, api_key, *, 
     if not character_image_has_detail(reference):
         raise ValueError("The reference image has no visible detail. Choose a different image.")
     prompt = view_prompt(character, view, use_reference=True)
-    image = _edit_character_view(reference, prompt, edit_model, api_key, aspect_ratio, safe_mode)
+    image = _edit_character_view(reference, prompt, edit_model, api_key, aspect_ratio, safe_mode, budget)
     return _check_generated_view(view, image)
 
 
 def generate_character_views(character, text_model, edit_model, api_key, *, aspect_ratio="9:16",
                              existing=None, on_view=None, front_only=False, resolution=None,
-                             safe_mode=False, front_prompt=None):
+                             safe_mode=False, front_prompt=None, budget=None):
     """Generate a front, side and back view, using the same front reference for both edits.
 
     With front_only=True, request just the front and return only that view.
@@ -178,9 +180,10 @@ def generate_character_views(character, text_model, edit_model, api_key, *, aspe
         if view in images:
             continue
         if view == "Front":
-            image = generate_text_image(settings, prompts[view], text_model, api_key)
+            image = generate_text_image(settings, prompts[view], text_model, api_key, budget=budget)
         else:
-            image = _edit_character_view(images["Front"], prompts[view], edit_model, api_key, aspect_ratio, safe_mode)
+            image = _edit_character_view(images["Front"], prompts[view], edit_model, api_key, aspect_ratio,
+                                         safe_mode, budget)
         images[view] = _check_generated_view(view, image)
         if on_view:
             on_view(view, image)

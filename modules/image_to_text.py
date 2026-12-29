@@ -68,7 +68,7 @@ def _get_key(api_key):
     return key
 
 
-def _request_json(method, endpoint, key, timeout, **kwargs):
+def _request_json(method, endpoint, key, timeout, *, budget=None, **kwargs):
     try:
         response = method(
             f"{API_BASE_URL}/{endpoint}", headers={"Authorization": f"Bearer {key}"},
@@ -89,6 +89,8 @@ def _request_json(method, endpoint, key, timeout, **kwargs):
         raise ImageToTextError("Venice returned invalid JSON.") from exc
     if not isinstance(data, dict):
         raise ImageToTextError("Venice returned an unexpected response.")
+    if budget:
+        budget.record(response, endpoint, kwargs["json"]["model"], data=data)
     return data
 
 
@@ -167,7 +169,7 @@ def format_estimate(estimate, max_tokens):
 
 
 def describe_image(image, prompt=DEFAULT_PROMPT, *, model=DEFAULT_MODEL, api_key=None,
-                   max_tokens=DEFAULT_MAX_TOKENS, markdown=True):
+                   max_tokens=DEFAULT_MAX_TOKENS, markdown=True, budget=None):
     """Request a Markdown story, or send a structured prompt unchanged when markdown is false."""
     prompt = prompt.strip()
     model = model.strip()
@@ -183,7 +185,7 @@ def describe_image(image, prompt=DEFAULT_PROMPT, *, model=DEFAULT_MODEL, api_key
     key = _get_key(api_key)
     encoded_image = base64.b64encode(image.data).decode("ascii")
     data = _request_json(
-        requests.post, "chat/completions", key, (10, 120),
+        requests.post, "chat/completions", key, (10, 120), budget=budget,
         json={
             "model": model,
             "messages": [{

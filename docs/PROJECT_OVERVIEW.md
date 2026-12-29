@@ -37,6 +37,11 @@ moving a folder. The browser can reopen a saved production cut with its take’s
 lyrics. Each editor uses its usual loading behavior when launched.
 See the [Project Browser user manual](venice-ai-project-browser-user-manual.md).
 
+**File → Project Budget…** shows Venice request history across editors in
+one folder. It separates reported charges from estimates, displays DIEM
+independently and identifies unpriced requests. The record travels with the
+project in `metadata/venice-budget.sqlite3`. [Project Budget](../README.md#project-budget)
+
 The tools can share one Venice API credential through a dedicated,
 password-protected native credential store. The **Venice AI API Keyring** manager
 handles storing, migration, replacement, locking and unlocking through GNOME

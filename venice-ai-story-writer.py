@@ -51,6 +51,7 @@ from modules.tts import (
 from modules.qt_credentials import api_key_field
 from modules.story_project import ChatEntry, StoryProject
 from modules.venice_credentials import has_venice_credentials, require_venice_api_key, CredentialError
+from modules.venice_budget import ProjectBudget
 from modules.suite_storage import project_directory, output_directory
 from modules.qt_menus import (
     add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
@@ -490,7 +491,7 @@ class VeniceChatWorker(QObject):
     finished = Signal(str, str, object)
     failed = Signal(str)
 
-    def __init__(self, api_key, model, prompt, history, max_tokens, system_prompt=SYSTEM_PROMPT):
+    def __init__(self, api_key, model, prompt, history, max_tokens, system_prompt=SYSTEM_PROMPT, *, budget=None):
         super().__init__()
         self.api_key = api_key
         self.model = model
@@ -498,6 +499,7 @@ class VeniceChatWorker(QObject):
         self.history = history
         self.max_tokens = max_tokens
         self.system_prompt = system_prompt
+        self.budget = budget
 
     def run(self):
         """Send a chat completion request and emit the generated response."""
@@ -518,6 +520,8 @@ class VeniceChatWorker(QObject):
             )
             response.raise_for_status()
             data = response.json()
+            if self.budget:
+                self.budget.record(response, "chat/completions", self.model, data=data)
             choice = data["choices"][0]
             content = choice["message"]["content"].strip()
             finish_reason = choice.get("finish_reason") or "unknown"
@@ -568,13 +572,14 @@ class StorySpeechWorker(QObject):
     finished = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, text, output_path, api_key, model, voice_id):
+    def __init__(self, text, output_path, api_key, model, voice_id, *, budget=None):
         super().__init__()
         self.text = text
         self.output_path = Path(output_path)
         self.api_key = api_key
         self.model = model
         self.voice_id = voice_id
+        self.budget = budget
 
     def run(self):
         """Convert the captured story text and report completion."""
@@ -587,6 +592,7 @@ class StorySpeechWorker(QObject):
                 model=self.model,
                 progress_callback=self.progress_changed.emit,
                 source_description="story response",
+                budget=self.budget,
             )
         except (OSError, TextToSpeechError, CredentialError) as exc:
             self.failed.emit(str(exc))
@@ -708,7 +714,7 @@ class StoryWriterWindow(QMainWindow):
         self.close_project_action = file_menu.addAction("Close Project", self.close_project)
         file_menu.addSeparator()
         self.save_story_action = file_menu.addAction("Save Story…", self.save_story, "Ctrl+S")
-        add_quit_action(self, file_menu)
+        add_quit_action(self, file_menu, budget_root=lambda: self.project.root if self.project else None)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Story Writer",
                        "Write and revise stories with Venice text models, export documents and create narration.")
@@ -1313,6 +1319,7 @@ class StoryWriterWindow(QMainWindow):
             list(self.conversation_history),
             self.max_tokens_spin.value(),
             build_system_prompt(self.selected_genre()),
+            budget=ProjectBudget(self.project.root, "Story Writer") if self.project else None,
         )
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
@@ -1811,6 +1818,7 @@ class StoryWriterWindow(QMainWindow):
             api_key,
             self.current_tts_model(),
             self.tts_voice_combo.currentText(),
+            budget=ProjectBudget(self.project.root, "Story Writer") if self.project else None,
         )
         self.speech_worker.moveToThread(self.speech_thread)
         self.speech_thread.started.connect(self.speech_worker.run)

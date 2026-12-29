@@ -71,6 +71,7 @@ from modules.qt_menus import (
     add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
 )
 from modules.qt_theme import add_theme_menu, theme_stylesheet
+from modules.venice_budget import ProjectBudget
 from modules.venice_credentials import (
     VeniceRequestAuth, get_environment_api_key, has_venice_credentials, keyring_enabled, require_venice_api_key,
 )
@@ -920,6 +921,7 @@ class VeniceVideoWorker(QObject):
         model_settings=None,
         character_prompt="",
         manual_plan=None,
+        budget=None,
     ):
         super().__init__()
 
@@ -927,6 +929,8 @@ class VeniceVideoWorker(QObject):
         self.prompt = prompt
         self.character_prompt = character_prompt
         self.manual_plan = manual_plan
+        self.budget = budget
+        self.video_quotes = {}
         self.source_file = Path(source_file) if source_file else None
         self.output_file = Path(output_file)
         self.video_model = video_model
@@ -1295,10 +1299,8 @@ class VeniceVideoWorker(QObject):
 
         try:
             for duration_seconds in durations or self.segment_durations:
-                data = self.post_json(
-                    VIDEO_QUOTE_URL,
-                    self.quote_payload(duration_seconds),
-                )
+                fields = self.quote_payload(duration_seconds)
+                data = self.post_json(VIDEO_QUOTE_URL, fields)
                 quote = self.find_first_value(
                     data,
                     {"quote", "cost", "price", "amount"},
@@ -1310,6 +1312,7 @@ class VeniceVideoWorker(QObject):
                     )
 
                 total += float(quote)
+                self.video_quotes[self._price_key(fields)] = quote
 
         except (
             VeniceAPIError,
@@ -1375,6 +1378,11 @@ class VeniceVideoWorker(QObject):
         except ValueError:
             return response.text[:6000]
 
+    @staticmethod
+    def _price_key(fields):
+        keys = ("model", "duration", "resolution", "aspect_ratio", "audio", "hdr", "draft", "draft_task_id")
+        return tuple(fields.get(key) for key in keys)
+
     def post_json(self, url, payload):
         """POST JSON and return the decoded response."""
         try:
@@ -1401,13 +1409,23 @@ class VeniceVideoWorker(QObject):
             )
 
         try:
-            return response.json()
+            data = response.json()
         except ValueError as exc:
             raise RuntimeError(
                 f"Venice returned a non-JSON response from:\n"
                 f"{url}\n\n"
                 f"{diagnostic}"
             ) from exc
+
+        if self.budget:
+            if url == CHAT_URL:
+                self.budget.record(response, "chat/completions", payload["model"], data=data)
+            elif url == VIDEO_QUEUE_URL:
+                quote = self.video_quotes.get(self._price_key(payload))
+                self.budget.record(response, "video/queue", payload["model"], data=data, estimate=quote)
+            elif url.endswith("/image/generate"):
+                self.budget.image(response, "image/generate", payload, data=data)
+        return data
 
     @staticmethod
     def describe_payload(payload):
@@ -3332,7 +3350,7 @@ class VideoWindow(QMainWindow):
         self.retry_upload_action = file_menu.addAction("Retry MediaMan Upload", self.retry_upload)
         self.retry_upload_action.setEnabled(False)
         file_menu.addSeparator()
-        add_quit_action(self, file_menu)
+        add_quit_action(self, file_menu, budget_root=lambda: self.project_path.parent if self.project_path else None)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Video Generator",
                        "Create variable-length image-to-video and text-to-video productions with Venice models.")
@@ -5246,6 +5264,7 @@ class VideoWindow(QMainWindow):
             model_settings=settings,
             character_prompt=character_prompt,
             manual_plan=manual_plan,
+            budget=ProjectBudget(self.project_path.parent, "Video Generator") if self.project_path else None,
         )
 
         self.worker.moveToThread(

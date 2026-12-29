@@ -162,6 +162,9 @@ class MusicProjectTests(unittest.IsolatedAsyncioTestCase):
 
     def setUp(self):
         """Prepare a temporary project and a realistic simple-mode form."""
+        catalog = patch("modules.venice_budget._catalog", return_value={})
+        catalog.start()
+        self.addCleanup(catalog.stop)
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.project = MusicProject.create(self.directory.name, "Northern Lights")

@@ -237,7 +237,7 @@ class SlideshowWindow(QMainWindow):
             action = menu.addAction(label, callback)
             action.setShortcut(shortcut)
             self.file_actions.append(action)
-        add_quit_action(self, menu)
+        add_quit_action(self, menu, budget_root=lambda: self.project.paths.root if self.project else None)
         add_full_screen_menu(self)
         settings_menu = self.menuBar().addMenu("Settings")
         self.key_action = settings_menu.addAction("Venice API Key…", self._change_key)

@@ -24,6 +24,7 @@ from modules.document_queue import project_creation, write_new_file
 from modules.image_edit import EditImage
 from modules.music_video import OperationCancelled, ProjectPaths, run_cancellable, stored_project_path
 from modules.slideshow_project import DEFAULT_TEXT_MODEL, TextImageModel, generate_text_image
+from modules.venice_budget import ProjectBudget
 from modules.suno_library import download_state, metadata, row_of, track_duration
 from modules.suno_mcp import connect_suno, describe_error
 from modules.video_project import project_slug, save_project
@@ -464,7 +465,8 @@ def generate_cover(project, clip, prompt, api_key):
     """Generate a square Venice cover, save it for local retries and return the tagged MP3 path."""
     source, _ = cover_audio(project, clip)
     model = TextImageModel(DEFAULT_TEXT_MODEL, DEFAULT_TEXT_MODEL)
-    image = generate_text_image({"image_sizing": "auto", "aspect_ratio": "1:1"}, prompt, model, api_key)
+    image = generate_text_image({"image_sizing": "auto", "aspect_ratio": "1:1"}, prompt, model, api_key,
+                                budget=ProjectBudget(project.paths.root, "Suno Music Project"))
     path = project.paths.images / f"{source.stem}-cover-{uuid.uuid4().hex[:8]}.jpg"
     image.save(path)
     clip["cover"] = {"path": stored_project_path(path, project.paths.root), "model": model.model_id,

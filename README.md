@@ -349,6 +349,32 @@ files. Discovery runs offline and reads the existing project files.
 
 See the [Project Browser user manual](docs/venice-ai-project-browser-user-manual.md).
 
+## Project Budget
+
+With a project open, choose **File → Project Budget…**. You can also select
+a folder in **Project Browser** and open the same menu. Select **Refresh**
+to see requests completed in other apps. The history shows the app, model,
+timestamp, reported tokens and cost for each request.
+
+Project editors share `metadata/venice-budget.sqlite3` in the project folder.
+The record covers Story Writer, Text to Speech, Image Generator, Image Editor,
+Image to Text, Reference to Image, Character Editor, Video Generator, Video
+Project Builder, Music Slideshow and the Venice features of Suno Music Project.
+Image Editor uses the nearest project containing the opened image. Character
+Editor records requests for the project library.
+
+The record starts with the first successful Venice inference response after
+the update. Keep the database with the folder when moving the project.
+The app records no prompts, media, API keys or account balances.
+
+**Reported** shows USD amounts returned by Venice. **Estimated** uses model
+prices or matching video quotes when a response lacks a charge. **Combined**
+adds those USD amounts. DIEM is shown separately. Requests with no available
+price appear as **Unknown** and count toward **unpriced**. Standalone requests,
+Suno charges, cached media, quotes and status checks stay outside the record.
+
+![Project Budget showing five requests from four applications](images/project-browser/project-budget.png)
+
 ## Production Project
 
 Start the production manager with `venice-ai-production`. Choose

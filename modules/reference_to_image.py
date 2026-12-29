@@ -11,6 +11,7 @@ from modules import mediaman
 from modules.document_queue import create_project, read_path, stored_path, write_new_file
 from modules.image_edit import DEFAULT_MODEL, edit_images
 from modules.music_video import ProjectPaths
+from modules.venice_budget import ProjectBudget
 from modules.video_project import load_project_characters, publish_new_file
 
 
@@ -168,7 +169,8 @@ class ReferenceProject:
         self.output_dir.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=self.output_dir) as directory:
             prompt, paths = self.request_inputs(directory)
-            image = edit_images(paths, prompt, model=model, api_key=api_key)
+            image = edit_images(paths, prompt, model=model, api_key=api_key,
+                                budget=ProjectBudget(self.root, "Reference to Image"))
             if image.blurred:
                 raise ValueError("Venice returned a blurred image.")
             staged = image.save(Path(directory) / "result.png")

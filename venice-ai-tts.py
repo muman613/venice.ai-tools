@@ -47,6 +47,7 @@ from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_acti
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.tts_project import TtsProject
 from modules.video_project import project_asset
+from modules.venice_budget import ProjectBudget
 from modules.venice_credentials import CredentialError
 from modules.tts import (
     API_BASE_URL,
@@ -100,10 +101,11 @@ class TtsWorker(QObject):
     finished = Signal(int, str)
     cancelled = Signal(int)
 
-    def __init__(self, queue_index, job, *, stop_requested=None):
+    def __init__(self, queue_index, job, *, stop_requested=None, budget=None):
         super().__init__()
         self.queue_index = queue_index
         self.job = job
+        self.budget = budget
         self.stop_requested = stop_requested if stop_requested is not None else Event()
 
     def run(self):
@@ -122,7 +124,7 @@ class TtsWorker(QObject):
                     output = text_file_to_mp3(
                         text_file, Path(staging) / job.output.name, job.voice,
                         model=job.model, response_format=job.response_format,
-                        progress_callback=self.emit_progress,
+                        progress_callback=self.emit_progress, budget=self.budget,
                     )
                     self._check_stop()
                     output.replace(job.output)
@@ -244,7 +246,7 @@ class TextToSpeechWindow(QMainWindow):
             file_menu.addAction("Add Files…", self.choose_source_files, "Ctrl+I"),
             file_menu.addAction("Add Directory…", self.choose_directory),
         ])
-        add_quit_action(self, file_menu)
+        add_quit_action(self, file_menu, budget_root=lambda: self.project_path.parent if self.project_path else None)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Text to Speech",
                        "Convert text and HTML documents to narrated MP3 audio with Venice speech models.")
@@ -1028,7 +1030,8 @@ class TextToSpeechWindow(QMainWindow):
             self.progress.setRange(0, 0)
             self.status_label.setText(f"Starting {job.source.name}…")
             self.thread = QThread(self)
-            self.worker = TtsWorker(index, job, stop_requested=self._stop_requested)
+            budget = ProjectBudget(self.project_path.parent, "Text to Speech") if self.project_path else None
+            self.worker = TtsWorker(index, job, stop_requested=self._stop_requested, budget=budget)
             self.worker.moveToThread(self.thread)
             self.thread.started.connect(self.worker.run)
             self.worker.progress_changed.connect(self.update_progress)

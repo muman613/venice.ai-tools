@@ -543,6 +543,14 @@ def _is_project_document(candidate):
     )
 
 
+def project_root_for_asset(path):
+    """Find the nearest project manifest above an asset opened without an editor project."""
+    for directory in Path(path).resolve().parents:
+        if any(_is_project_document(file) for file in directory.glob("*.json") if file.is_file()):
+            return directory
+    return None
+
+
 def loose_project_assets(paths):
     """Find top-level project media and sidecars by their recognizable file types."""
     if not paths.root.is_dir():

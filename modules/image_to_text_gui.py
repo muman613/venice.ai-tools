@@ -33,6 +33,7 @@ from modules.qt_menus import (
 )
 from modules.qt_theme import add_theme_menu
 from modules.tts import get_venice_api_key
+from modules.venice_budget import ProjectBudget
 
 
 _DEFAULT_PROMPT_NAME = "Default instructions"
@@ -59,7 +60,7 @@ class ImageToTextWindow(QMainWindow):
         self.scan_directory_action = file_menu.addAction("Scan Directory…", self._scan_directory)
         self.save_action = file_menu.addAction("Save HTML…", self._save_html, "Ctrl+S")
         self.save_prompt_action = file_menu.addAction("Save Prompt…", self._save_prompt)
-        add_quit_action(self, file_menu)
+        add_quit_action(self, file_menu, budget_root=lambda: self.project.root if self.project else None)
         self.edit_menu = self.menuBar().addMenu("&Edit")
         add_full_screen_menu(self)
         self.settings_menu = self.menuBar().addMenu("&Settings")
@@ -270,7 +271,8 @@ class ImageToTextWindow(QMainWindow):
 
     def _catalog_generation_settings(self):
         return {"model": self.model_combo.currentData().model_id,
-                "api_key": self.key_edit.text().strip(), "max_tokens": self.max_tokens.value()}
+                "api_key": self.key_edit.text().strip(), "max_tokens": self.max_tokens.value(),
+                "budget": ProjectBudget(self.project.root, "Image to Text") if self.project else None}
 
     def _update_copy_action(self):
         self.copy_to_project_action.setEnabled(
@@ -861,7 +863,7 @@ class ImageToTextWindow(QMainWindow):
         max_tokens = self.max_tokens.value()
         operation = partial(
             describe_image, self.image, prompt, model=model, api_key=self.key_edit.text().strip(),
-            max_tokens=max_tokens,
+            max_tokens=max_tokens, budget=ProjectBudget(self.project.root, "Image to Text") if self.project else None,
         )
         on_result = self._show_description
         if self.project:

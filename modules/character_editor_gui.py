@@ -26,6 +26,7 @@ from modules.image_edit_gui import (
 )
 from modules.qt_credentials import api_key_field
 from modules.venice_credentials import has_venice_credentials
+from modules.venice_budget import ProjectBudget
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
@@ -57,6 +58,7 @@ class CharacterViewEditor(ImageEditorWindow):
         self.save_button.setText("Use This View")
         self.save_action.setText("Use This View")
         self.load_image(path)
+        self.budget = parent._budget()
 
     def save_image(self):
         """Return the selected revision to the character draft and close the editor."""
@@ -111,7 +113,7 @@ class CharacterEditorWindow(QMainWindow):
         self.new_action = file_menu.addAction("New Character…", self._new_character, "Ctrl+N")
         self.open_action = file_menu.addAction("Open Project…", self._open_project, "Ctrl+O")
         self.save_action = file_menu.addAction("Save Character", self._save, "Ctrl+S")
-        add_quit_action(self, file_menu)
+        add_quit_action(self, file_menu, budget_root=lambda: self.project_paths.root if self.project_paths else None)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Character Editor",
                        "Create, edit and manage reusable character reference images in global and project libraries.")
@@ -313,6 +315,11 @@ class CharacterEditorWindow(QMainWindow):
     def library_path(self):
         """Return the selected global or project-local character definitions path."""
         return self.project_paths.character_library if self.scope == "project" else self.global_library
+
+    def _budget(self):
+        if self.scope == "project":
+            return ProjectBudget(self.project_paths.root, "Character Editor")
+        return None
 
     def _draft(self):
         return Character(self.name_edit.text().strip(), self.description_edit.toPlainText().strip(),
@@ -648,7 +655,8 @@ class CharacterEditorWindow(QMainWindow):
             return
         operation = partial(generate_character_view, self._draft(), view, reference,
                             selected_image_model(self.edit_model, EditModel), self.api_key_edit.text().strip(),
-                            aspect_ratio=self.aspect.currentText(), safe_mode=self.safe_mode.isChecked())
+                            aspect_ratio=self.aspect.currentText(), safe_mode=self.safe_mode.isChecked(),
+                            budget=self._budget())
         self._start_request(operation, partial(self._single_view_finished, view),
                             f"Generating {view.lower()} view from reference image…")
 
@@ -740,7 +748,7 @@ class CharacterEditorWindow(QMainWindow):
         operation = partial(generate_character_views, self._draft(), text_model, edit_model, self.api_key_edit.text().strip(),
                             aspect_ratio=self.aspect.currentText(), existing=existing, front_only=front_only,
                             resolution=self.resolution.currentData(), safe_mode=self.safe_mode.isChecked(),
-                            front_prompt=front_prompt, on_view=self.generated_view.emit)
+                            front_prompt=front_prompt, on_view=self.generated_view.emit, budget=self._budget())
         message = "Generating front view…" if front_only else "Generating character views…"
         self._start_request(operation, self._generation_finished, message)
 
