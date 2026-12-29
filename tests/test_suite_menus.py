@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QFileDialog, QLi
 import install
 from modules import suite_storage
 from modules.character_editor import character_project_paths
+from modules.dictionary_library import DictionaryLibrary
 from modules.qt_menus import StorageDialog
 from modules.qt_theme import theme_palette
 from modules.video_project import Character, load_project_characters, save_characters
@@ -87,6 +88,8 @@ def isolated_window(command, module, window_class, root, handlers=None):
             stack.enter_context(patch.object(module, "load_characters", return_value=[]))
         if hasattr(module, "load_project_characters"):
             stack.enter_context(patch.object(module, "load_project_characters", return_value=[]))
+        if command == "venice-ai-illustrated-story":
+            stack.enter_context(patch.dict(os.environ, {"XDG_DATA_HOME": str(root)}))
         if command == "venice-ai-keyring":
             stack.enter_context(patch.object(window_class, "refresh_status"))
         if command == "venice-ai-audio-post-processing":
@@ -999,6 +1002,53 @@ class SuiteMenuTests(unittest.TestCase):
                 window.editor.undo()
                 self.assertEqual(window.editor.toPlainText(), original)
                 self.assertFalse(window.editor.document().isModified())
+
+    def test_illustrated_story_colorize(self):
+        """Toggle dictionary styling on an unsaved draft and export the reviewed pages."""
+        command, module, window_class, _ = next(
+            spec for spec in self.specs if spec[0] == "venice-ai-illustrated-story")
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(QMessageBox, "question", return_value=QMessageBox.Discard), \
+                ExitStack() as stack:
+            root = Path(directory)
+            source = root / "story.md"
+            source.write_text("The boat.", encoding="utf-8")
+            library = DictionaryLibrary(root / "venice-ai-tools" / "dictionaries")
+            library.store("Harbor", "", json.dumps({"groups": [{
+                "name": "Water", "patterns": ["boat"], "style": {"color": "blue"},
+            }]}))
+            window, _ = stack.enter_context(isolated_window(command, module, window_class, root))
+            menu = window.dictionary_menu
+            self.assertEqual(menu.active.name, "Harbor")
+            with patch.object(QFileDialog, "getOpenFileName", return_value=(str(source), "")):
+                window.open_button.click()
+            window._worker.wait()
+            QApplication.processEvents()
+            self.assertFalse(window.colorize_checkbox.isChecked())
+            window.editor.insertPlainText("A boat. ")
+            draft = window.editor.toPlainText()
+            window.colorize_checkbox.click()
+            self.assertFalse(window.export_action.isEnabled())
+            window._worker.wait()
+            QApplication.processEvents()
+            self.assertEqual(window._preview_groups, menu.groups)
+            self.assertEqual(window.document.getAllText(0).text().strip(), draft)
+            self.assertTrue(window.editor.document().isModified())
+            output = root / "story.pdf"
+            with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")):
+                window.export_button.click()
+            self.assertEqual(output.read_bytes(), window._preview.read_bytes())
+            menu.use_menu.actions()[0].trigger()
+            self.assertEqual(menu.active.name, "Sample")
+            window._worker.wait()
+            QApplication.processEvents()
+            self.assertEqual(window._preview_groups, menu.groups)
+            window.colorize_checkbox.click()
+            window._worker.wait()
+            QApplication.processEvents()
+            self.assertIsNone(window._preview_groups)
+            self.assertEqual(window.editor.toPlainText(), draft)
+            self.assertEqual(source.read_text(encoding="utf-8"), "The boat.")
 
     def test_illustrated_story_finishes_preview_before_releasing_worker(self):
         """Insert a project image and wait for thread cleanup before enabling the editor."""
