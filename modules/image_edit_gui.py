@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (
 )
 
 from modules.image_edit import DEFAULT_MODEL, EditImage, EditModel, EditSession, edit_image, fetch_edit_models
+from modules.image_project import load_revision, save_revision
+from modules.shared_project import manifest_path, read_manifest
 from modules.qt_credentials import api_key_field
 from modules.venice_credentials import has_venice_credentials
 from modules.qt_worker import RequestWorker
@@ -117,6 +119,8 @@ class ImageEditorWindow(QMainWindow):
         self.session = None
         self.source_path = None
         self.saved_revisions = set()
+        self.production = None
+        self.revision_ids = {}
         self.worker = None
         self.request_callback = None
 
@@ -361,6 +365,7 @@ class ImageEditorWindow(QMainWindow):
         if not self.confirm_discard():
             return
         self.source_path = Path(filename).resolve()
+        self.revision_ids = {}
         self.settings.setValue("paths/input", str(self.source_path.parent))
         self.session = EditSession(original)
         self.saved_revisions = {0}
@@ -371,6 +376,25 @@ class ImageEditorWindow(QMainWindow):
         self.prompt_edit.clear()
         self.show_current_revision()
         self.statusBar().showMessage(f"Opened {self.source_path.name}.")
+
+    def open_production(self, file, key=None):
+        """Open a production, optionally restoring an image and its saved edit history."""
+        file = manifest_path(file)
+        read_manifest(file)
+        self.production = file
+        self.save_button.setText("Save Image")
+        self.setWindowTitle(f"Venice AI Image Editor — {file.parent.name}")
+        if key is None:
+            return
+        self.source_path, self.session, self.revision_ids = load_revision(file, key)
+        self.saved_revisions = set(self.revision_ids)
+        self.history_list.blockSignals(True)
+        self.history_list.clear()
+        self.history_list.addItem(f"Original — {self.source_path.name}")
+        for index in range(1, len(self.session.revisions)):
+            self._add_history_item(index)
+        self.history_list.blockSignals(False)
+        self.show_current_revision()
 
     def show_current_revision(self):
         """Synchronize the history selection and both previews with the active revision."""
@@ -442,24 +466,38 @@ class ImageEditorWindow(QMainWindow):
             return
         self.session.add(image, prompt, model)
         index = self.session.current_index
-        parent = self.session.current.parent
-        parent_label = "Original" if parent == 0 else f"Edit {parent}"
-        preview = " ".join(prompt.split())
-        item = QListWidgetItem(f"Edit {index} ← {parent_label}: {preview[:75]}")
-        item.setToolTip(f"Model: {model}\nFrom: {parent_label}\n\n{prompt}")
-        if image.blurred:
-            item.setText(f"{item.text()} (blurred by Venice)")
-        self.history_list.addItem(item)
+        self._add_history_item(index)
         self.show_current_revision()
-        self.history_list.scrollToItem(item)
+        self.history_list.scrollToItem(self.history_list.item(index))
         message = f"Edit {index} completed."
         if image.blurred:
             message += " Venice reported that this result was blurred."
         self.statusBar().showMessage(message)
 
+    def _add_history_item(self, index):
+        revision = self.session.revisions[index]
+        parent = revision.parent
+        prompt, model = revision.prompt, revision.model
+        parent_label = "Original" if parent == 0 else f"Edit {parent}"
+        preview = " ".join(prompt.split())
+        item = QListWidgetItem(f"Edit {index} ← {parent_label}: {preview[:75]}")
+        item.setToolTip(f"Model: {model}\nFrom: {parent_label}\n\n{prompt}")
+        if revision.image.blurred:
+            item.setText(f"{item.text()} (blurred by Venice)")
+        self.history_list.addItem(item)
+
     def save_image(self):
-        """Export the selected revision to a user-chosen file."""
+        """Save a production revision or export a standalone image to a chosen file."""
         index = self.session.current_index
+        if self.production:
+            try:
+                self.revision_ids = save_revision(self.production, self.session, self.source_path, self.revision_ids)
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Save failed", str(exc))
+                return
+            self.saved_revisions.update(self.revision_ids)
+            self.statusBar().showMessage(f"Saved {self.revision_ids[index]}.")
+            return
         filename = f"{self.source_path.stem}-edit-{index:02d}.png" if index else f"{self.source_path.stem}-original.png"
         directory = output_directory("images")
         path, selected_filter = QFileDialog.getSaveFileName(self, "Save Image", str(Path(directory) / filename), SAVE_FILTER)
@@ -534,9 +572,17 @@ class ImageEditorWindow(QMainWindow):
         super().closeEvent(event)
 
 
-def main():
-    """Launch the standalone Venice AI Image Editor."""
-    app = QApplication(sys.argv)
+def main(production=None):
+    """Launch the editor, optionally with a production JSON and image ID."""
+    app = QApplication(sys.argv[:1])
     window = ImageEditorWindow()
+    if production is not None:
+        try:
+            if len(production) not in (1, 2):
+                raise ValueError("Choose a production JSON and optionally an image ID.")
+            window.open_production(*production)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(window, "Open production", str(exc))
+            return 1
     window.show()
     return app.exec()

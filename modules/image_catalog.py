@@ -16,7 +16,8 @@ from modules.image_edit import IMAGE_FORMATS, MAX_IMAGE_BYTES
 from modules.image_to_text import (
     DEFAULT_MAX_TOKENS, DEFAULT_MODEL, DEFAULT_PROMPT, ImageToTextError, describe_image, load_image,
 )
-from modules.image_to_text_project import PROJECT_FILE
+from modules.image_to_text_project import PROJECT_FILE, ImageToTextProject
+from modules import shared_project as shared
 
 
 DATABASE_NAME = "image-descriptions.sqlite3"
@@ -72,6 +73,31 @@ def catalog_image_file(directory, image_path):
     return path
 
 
+def read_production_catalog(file):
+    """Project registered images and their latest descriptions into read-only browser records."""
+    file = shared.manifest_path(file)
+    project = ImageToTextProject.load_production(file)
+    sources = {image.number: image for image in project.images}
+    resources = shared.available_resources(file)
+    descriptions = {}
+    for item in sorted(project.descriptions, key=lambda entry: entry.number):
+        image = sources[item.image_number]
+        key = image.source_id
+        if key not in resources:
+            key = (project.root / image.path).relative_to(file.parent).as_posix()
+        descriptions[key] = (image, item)
+    records = []
+    for key, resource in resources.items():
+        if resource["type"] != "image":
+            continue
+        if key in descriptions:
+            image, item = descriptions[key]
+            records.append(CatalogRecord(key, image.original_name, item.result.text, item.model, image.sha256, ""))
+        else:
+            records.append(CatalogRecord(key, Path(key).name, "", "", "", ""))
+    return file, tuple(records)
+
+
 def read_catalog(database):
     """Read a catalog in read-only mode and return its resolved path and records.
 
@@ -100,6 +126,8 @@ def _directory(directory):
         raise ValueError("Choose an existing image directory.")
     if any((parent / PROJECT_FILE).is_file() for parent in (root, *root.parents)):
         raise ValueError("Choose a directory outside Image to Text projects to protect their archived image links.")
+    if any((parent / shared.PROJECT_FILE).is_file() for parent in (root, *root.parents)):
+        raise ValueError("Open the production in Image Browser to preserve its image links.")
     return root
 
 
@@ -110,7 +138,7 @@ def scan_directory(directory):
     images = []
     while pending:
         folder = pending.pop()
-        if (folder / PROJECT_FILE).is_file():
+        if (folder / PROJECT_FILE).is_file() or (folder / shared.PROJECT_FILE).is_file():
             continue
         with os.scandir(folder) as entries:
             for entry in entries:

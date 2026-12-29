@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QSplitter, QStackedWidget, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
+from modules import shared_project as shared
 from modules.colorizer import story_html
 from modules.dictionary_menu import DictionaryMenu
 from modules.image_edit import IMAGE_FORMATS
@@ -1042,10 +1043,23 @@ class ImageToTextWindow(QMainWindow):
         super().closeEvent(event)
 
 
-def main():
-    """Start the Image to Text desktop application."""
-    app = QApplication(sys.argv)
+def main(production=None):
+    """Start the desktop application, optionally opening a production and image ID."""
+    app = QApplication(sys.argv if production is None else sys.argv[:1])
     window = ImageToTextWindow()
-    open_startup_project(app, window._open_project)
+    if production is not None:
+        try:
+            if len(production) not in (1, 2):
+                raise ValueError("Choose a production JSON and optionally an image ID.")
+            project = ImageToTextProject.load_production(production[0])
+            window._set_project(project)
+            if len(production) == 2:
+                window.tabs.setCurrentIndex(0)
+                window.open_image(shared.image_resource(project.file, production[1]), remember_source=False)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(window, "Open production", str(exc))
+            return 1
+    else:
+        open_startup_project(app, window._open_project)
     window.show()
     return app.exec()

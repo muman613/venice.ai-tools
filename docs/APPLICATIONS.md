@@ -21,21 +21,21 @@ Image to Text also accept [command-line options](#command-line-applications-cli)
 | Character Editor | `venice-ai-character-editor.py` | Create front, side and back views of a character and save them for use in one project or across projects. | [Character Editor](venice-ai-character-editor-user-manual.md) |
 | Classic Video Generator | `venice-ai-video-classic.py` | Turn a starting image into a one-minute video by joining four 15-second Wan 2.7 clips. | [Classic video workflow](../README.md#classic-one-minute-video-generator) |
 | Illustrated Story | `venice-ai-illustrated-story.py` | Import Markdown and images, preview wrapped text with optional dictionary colors and export a PDF offline. | [Illustrated Story](venice-ai-illustrated-story-user-manual.md) |
-| Image Browser | `venice-ai-image-browser.py` | Search a local image catalog offline and view colorized HTML descriptions. | [Image Browser](venice-ai-image-browser-user-manual.md) |
+| Image Browser | `venice-ai-image-browser.py` | Search a local image catalog or production offline and view colorized HTML descriptions. | [Image Browser](venice-ai-image-browser-user-manual.md) |
 | Image Editor | `venice-ai-image-edit.py` | Apply successive edits with text prompts, compare revisions with the original and export a selected version. | [Image Editor](venice-ai-image-edit-user-manual.md) |
 | Image Generator | `venice-ai-image.py` | Generate image variants from a prompt or reference image with a chosen model, style and size. | [Image Generator](../README.md#image-generator) |
 | Image to Text | `venice-ai-image-to-text.py` | Describe images in Markdown and save colorized HTML stories. Review suggested filenames and descriptions for a folder of images. | [Image to Text](venice-ai-image-to-text-user-manual.md) |
 | Music Slideshow | `venice-ai-slideshow-project.py` | Build a slideshow around a WAV or MP3 soundtrack using still images, MP4 clips, transitions and timed lyrics. | [Music Slideshow](../README.md#music-slideshow) |
 | Non-linear Video Editor (NLVE) | `venice-ai-nlve.py` | Arrange video, stills, audio and subtitles on a multitrack timeline, mix the audio and export an MP4. | [Non-linear Video Editor](venice-ai-nlve-user-manual.md) |
 | Project Browser | `venice-ai-project-browser.py` | Inspect saved projects, outputs and file references offline and launch the editors. | [Project Browser](venice-ai-project-browser-user-manual.md) |
-| Production Project | `venice-ai-production.py` | Keep a Suno take, its lyrics and saved mixes together. Open a separate editable video timeline for each published mix. | [Production Project](venice-ai-production-user-manual.md) |
+| Production Project | `venice-ai-production.py` | Share stories, narration, images and video projects in one production. Keep Suno takes, lyrics, mixes and editable video timelines together. | [Production Project](venice-ai-production-user-manual.md) |
 | Reference to Image | `venice-ai-reference-to-image.py` | Generate PNGs using character views, local images and a prompt. Save the request and output paths in a project. | [Reference to Image](venice-ai-reference-to-image-user-manual.md) |
 | Story Writer | `venice-ai-story-writer.py` | Resume a story project, save numbered Markdown and HTML responses, or create an MP3 narration. | [Story Writer](../README.md#story-writer) |
 | Suno AI Music Project | `suno-ai-music-project.py` | Draft lyrics and styles, generate Suno takes and embed Venice artwork in MP3s. | [Suno AI Music Project](suno-ai-music-project-user-manual.md) |
 | Text Colorizer | `venice-ai-colorizer.py` | Rescan saved folders and regenerate dictionary-highlighted HTML reports offline. | [Text Colorizer](venice-ai-colorizer-user-manual.md) |
 | Text to Speech | `venice-ai-tts.py` | Rescan saved folders and regenerate MP3s with a model and voice per document or across the queue. | [Text to Speech](../README.md#text-to-speech) |
 | Video Generator | `venice-ai-video.py` | Generate clips with reusable characters from text or an image and join them into numbered MP4 renders. | [Video Generator](../README.md#video-generator) |
-| Video Project Builder | `venice-ai-video-project.py` | Plan scenes around a song, align lyrics with vocals, preview the sequence and render a captioned music video. | [Video Project Builder](venice-ai-video-project-user-manual.md) |
+| Video Project Builder | `venice-ai-video-project.py` | Plan scenes around a soundtrack, reuse generator renders, align lyrics and render a captioned video. | [Video Project Builder](venice-ai-video-project-user-manual.md) |
 
 ## Command-line applications (CLI)
 

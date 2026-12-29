@@ -126,7 +126,17 @@ Styles can include named or hex colors and the Boolean flags `bold`,
 problem and retains the previous selection. Correct the source file before
 importing it again.
 
-### Work with a project
+### Use a shared production
+
+Choose **Open Project…** and select the production folder, or choose
+**Image to Text** and **Open with image** in [Production Project](venice-ai-production-user-manual.md#create-edit-and-describe-images).
+The app preserves the original, archives a copy in `image-to-text/images/`
+and saves the HTML in `image-to-text/descriptions/`. The description history
+and settings go into `project.venice-suite.json`. Use Image Browser to search
+the production. Directory Catalog skips production folders to preserve the
+links between apps.
+
+### Work with a standalone project
 
 1. Click **New Project…** or choose it from **File**. Type the **Project name**
    or select a folder and click **OK**. The app creates or reuses a folder under **Projects**.

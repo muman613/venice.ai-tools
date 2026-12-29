@@ -56,7 +56,10 @@ from modules.qt_menus import (
 )
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_pricing import image_unit_price, model_pricing
-from modules.video_project import Character, load_characters, project_asset
+from modules.video_project import Character, load_characters, load_project_characters, project_asset
+from modules.music_video import ProjectPaths
+from modules import shared_project as shared
+from modules.image_project import generator_settings, save_generation
 
 
 API_BASE_URL = "https://api.venice.ai/api/v1"
@@ -633,7 +636,15 @@ class ImageGenerationWorker(QObject):
                 output_path = self.output_dir / f"{self.filename_prefix}-{timestamp}{suffix}.{extension}"
                 if extension == "png" and self.description:
                     image_bytes = add_png_description(image_bytes, self.description)
-                output_path.write_bytes(image_bytes)
+                # Preserve earlier generations, including requests in the same second.
+                number = 1
+                while True:
+                    try:
+                        write_new_file(output_path, image_bytes)
+                        break
+                    except FileExistsError:
+                        number += 1
+                        output_path = self.output_dir / f"{self.filename_prefix}-{timestamp}{suffix}-{number}.{extension}"
                 paths.append(str(output_path))
 
             enhanced_prompt = response.headers.get("x-venice-enhanced-prompt", "")
@@ -653,6 +664,8 @@ class ImageGenerationWindow(QMainWindow):
         self.generation_worker = None
         self.active_generation_log = None
         self.generated_paths = []
+        self.production = False
+        self.generator_section = None
         self.project_path = None
         self.standalone_output = None
         self.settings = QSettings(SETTINGS_ORG, SETTINGS_APP)
@@ -1271,9 +1284,21 @@ class ImageGenerationWindow(QMainWindow):
             return
         if not self.confirm_project_change():
             return
-        path = Path(filename)
+        self.load_project(filename)
+
+    def load_project(self, filename):
+        """Restore a standalone project or the generator section of a production."""
+        path = shared.manifest_path(filename)
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
+            production = isinstance(data, dict) and data.get("project_type") == shared.PROJECT_TYPE
+            section = None
+            if production:
+                section, directory = generator_settings(path)
+                data = {"version": 1, "output_dir": str(directory),
+                        "filename_prefix": (section or {}).get("filename_prefix", "venice-image")}
+                generated = [str(path.parent / key) for key, row in shared.available_resources(path).items()
+                             if row["app"] == shared.GENERATOR]
             if not isinstance(data, dict) or data.get("version") != 1:
                 raise ValueError("Expected a version 1 image project.")
             directory = data.get("output_dir")
@@ -1286,7 +1311,13 @@ class ImageGenerationWindow(QMainWindow):
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, "Open project failed", str(exc))
             return
-        self.activate_project(path, output)
+        self.activate_project(path, output, production=production, section=section)
+        if production:
+            self.generated_paths = generated
+            self.output_list.clear()
+            self.output_list.addItems(generated)
+            if generated:
+                self.output_list.setCurrentRow(len(generated) - 1)
 
     def new_project(self):
         """Create a named image project with its own output directory."""
@@ -1294,16 +1325,24 @@ class ImageGenerationWindow(QMainWindow):
             return False
         return self.save_project_as()
 
-    def activate_project(self, path, output):
+    def activate_project(self, path, output, *, production=False, section=None):
         """Apply project output settings and remember the standalone defaults."""
         if self.project_path is None:
             self.standalone_output = self.project_output()
+        if self.project_path != path and (production or self.production):
+            self.reference_list.clear()
+            self.output_list.clear()
+            self.generated_paths = []
         self.project_path = path
+        self.production = production
+        self.generator_section = section
+        self.output_dir_button.setEnabled(not production)
         self.saved_project_output = output
         directory, prefix = output
         self.output_dir_edit.setText(directory)
         self.filename_prefix_edit.setText(prefix)
-        self.setWindowTitle(f"Venice AI Image Generator — {path.stem.removesuffix('.venice-image-project')}")
+        title = path.parent.name if production else path.stem.removesuffix(".venice-image-project")
+        self.setWindowTitle(f"Venice AI Image Generator — {title}")
 
     def save_project(self):
         """Save the active project or prompt for its filename."""
@@ -1330,6 +1369,20 @@ class ImageGenerationWindow(QMainWindow):
         directory, prefix = self.project_output() if output is None else output
         if not directory or "/" in prefix or chr(92) in prefix:
             QMessageBox.warning(self, "Invalid project settings", "Choose a directory and enter a filename prefix without path separators.")
+            return False
+        if self.production and path == self.project_path:
+            try:
+                if Path(directory) != shared.output_directory(path, shared.GENERATOR):
+                    raise ValueError("Use the production image directory.")
+                self.generator_section = save_generation(path, self.generator_section, prefix)
+            except (OSError, ValueError) as exc:
+                QMessageBox.critical(self, "Save project failed", str(exc))
+                return False
+            self.saved_project_output = (directory, prefix)
+            self.status_label.setText(f"Saved project: {path}")
+            return True
+        if path.name == shared.PROJECT_FILE:
+            QMessageBox.warning(self, "Save project failed", "Open the production before saving its settings.")
             return False
         stored = stored_project_path(directory, path.parent)
         data = json.dumps({"version": 1, "output_dir": stored, "filename_prefix": prefix}, indent=2)
@@ -1358,6 +1411,13 @@ class ImageGenerationWindow(QMainWindow):
         if self.project_path is None or not self.confirm_project_change():
             return
         directory, prefix = self.standalone_output
+        if self.production:
+            self.reference_list.clear()
+            self.output_list.clear()
+            self.generated_paths = []
+        self.production = False
+        self.generator_section = None
+        self.output_dir_button.setEnabled(True)
         self.project_path = None
         self.standalone_output = None
         self.output_dir_edit.setText(directory)
@@ -1367,7 +1427,8 @@ class ImageGenerationWindow(QMainWindow):
     def add_character(self):
         """Select a character from the video project's reusable library."""
         try:
-            characters = load_characters()
+            characters = (load_project_characters(ProjectPaths(self.project_path.parent))
+                          if self.production else load_characters())
         except (OSError, RuntimeError, ValueError) as exc:
             QMessageBox.warning(self, "Character library", str(exc))
             return
@@ -1375,13 +1436,13 @@ class ImageGenerationWindow(QMainWindow):
             QMessageBox.information(self, "Character library", "Add characters in the Venice AI Video Project app first.")
             return
         name, accepted = QInputDialog.getItem(
-            self, "Add character", "Character", [character.name for character in characters], editable=False,
+            self, "Add character", "Character", [character.display_name for character in characters], editable=False,
         )
         if accepted:
-            character = next(character for character in characters if character.name == name)
+            character = next(character for character in characters if character.display_name == name)
             views = character.reference_views
             tooltip = str(views[0][1]) if views else character.description
-            self.add_reference_item(character.name, character, tooltip)
+            self.add_reference_item(character.display_name, character, tooltip)
 
     def add_reference_images(self):
         """Append local reference images in the order selected."""
@@ -1698,6 +1759,8 @@ class ImageGenerationWindow(QMainWindow):
                 return
             endpoint = IMAGE_EDIT_URL if len(reference_paths) == 1 else IMAGE_MULTI_EDIT_URL
 
+        if self.production and not self.save_project():
+            return
         parameters = dict(payload)
         if editing:
             if self.project_path:
@@ -1761,6 +1824,12 @@ class ImageGenerationWindow(QMainWindow):
             self.output_list.setCurrentRow(first_new_row)
             self.output_list.scrollToItem(self.output_list.item(first_new_row))
 
+        if self.production and new_paths:
+            try:
+                self.generator_section = save_generation(
+                    self.project_path, self.generator_section, self.saved_project_output[1], new_paths)
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Project update failed", f"Images saved. Could not register them: {exc}")
         log_path = None
         log_error = None
         if self.active_generation_log and new_paths:
@@ -2001,7 +2070,16 @@ def main():
     """Run the Venice AI image-generation GUI."""
     app = QApplication(sys.argv)
     window = ImageGenerationWindow()
-    open_startup_project(app, window.open_project)
+    if sys.argv[1:2] == ["--project"]:
+        open_startup_project(app, window.open_project)
+    elif len(sys.argv) > 1:
+        window.load_project(sys.argv[1])
+        if window.production and len(sys.argv) > 2:
+            try:
+                image = shared.image_resource(window.project_path, sys.argv[2])
+                window.add_reference_item(image.name, str(image), str(image))
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(window, "Open image", str(exc))
     if window.settings.value(WINDOW_MAXIMIZED_SETTING, True, bool):
         window.showMaximized()
     else:

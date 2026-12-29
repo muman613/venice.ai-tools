@@ -18,8 +18,9 @@ from PySide6.QtWidgets import (
 from modules import mediaman
 from modules.character_editor import (
     VIEWS, character_image_has_detail, character_project_paths, estimate_character_costs,
-    generate_character_view, generate_character_views,
+    generate_character_view, generate_character_views, index_production_characters,
 )
+from modules import shared_project as shared
 from modules.image_edit import EditImage, EditModel
 from modules.image_edit_gui import (
     IMAGE_FILTER, ImageEditorWindow, ImagePreview, RequestWorker, populate_image_models, selected_image_model,
@@ -81,6 +82,7 @@ class CharacterEditorWindow(QMainWindow):
         self.preferences = QSettings("VeniceAI", "CharacterEditor")
         self.global_library = Path(global_library).expanduser().resolve()
         self.project_file = None
+        self.production = False
         self.project_paths = None
         self.scope = "global"
         self.characters = []
@@ -352,6 +354,12 @@ class CharacterEditorWindow(QMainWindow):
         except (OSError, ValueError, RuntimeError) as exc:
             QMessageBox.warning(self, "Character library error", str(exc))
             self.characters = []
+        else:
+            if self.production and self.scope == "project":
+                try:
+                    index_production_characters(self.project_file, self.characters)
+                except (OSError, ValueError) as exc:
+                    QMessageBox.warning(self, "Production references", str(exc))
         self.library_location.setText(str(self.library_path))
         with QSignalBlocker(self.character_list):
             self.character_list.clear()
@@ -378,11 +386,18 @@ class CharacterEditorWindow(QMainWindow):
 
     def _new_character(self):
         if not self._confirm_leave():
-            return
+            return False
         with QSignalBlocker(self.character_list):
             self.character_list.setCurrentRow(-1)
         self._show_draft(Character("", scope=self.scope), new=True)
         self.name_edit.setFocus()
+        return True
+
+    def use_production_image(self, key):
+        """Start a new project character with a registered image as its front view."""
+        image = EditImage.from_file(shared.image_resource(self.project_file, key))
+        if self._new_character():
+            self._stage_image("Front", image)
 
     def _show_destination(self):
         """Display the base name used for new and revised views."""
@@ -497,6 +512,7 @@ class CharacterEditorWindow(QMainWindow):
     def _set_project(self, filename):
         paths = character_project_paths(filename)
         self.project_file = Path(filename).resolve()
+        self.production = self.project_file.name == shared.PROJECT_FILE
         self.project_paths = paths
         with QSignalBlocker(self.library_combo):
             self.library_combo.clear()
@@ -867,11 +883,16 @@ class CharacterEditorWindow(QMainWindow):
 def main(argv=None):
     """Start the standalone character editor, optionally opening a project's local library."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("project", nargs="?", help="Existing video, slideshow or Suno project JSON file")
+    parser.add_argument("project", nargs="?", help="Existing production, video, slideshow, Suno or Reference to Image project JSON file")
+    parser.add_argument("image", nargs="?", help="Production image ID for a new front view")
     args = parser.parse_args(argv)
     app = QApplication(sys.argv[:1])
     try:
         window = CharacterEditorWindow(args.project)
+        if args.image:
+            if not window.production:
+                raise ValueError("Choose a production to load an image ID.")
+            window.use_production_image(args.image)
     except (OSError, ValueError, RuntimeError) as exc:
         QMessageBox.critical(None, "Could not open character editor", str(exc))
         return 1

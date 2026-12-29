@@ -1,4 +1,4 @@
-"""Desktop launcher for importing Suno takes, publishing mixes and opening NLVE."""
+"""Launch desktop tools with a shared production manifest and selected resources."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from modules.audio_post_processing_gui import AudioWorker
 from modules.production_project import PROJECT_FILE, ProductionProject, read_suno_takes
+from modules.shared_project import VIDEO_GENERATOR, available_resources
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import project_directory
@@ -23,7 +24,7 @@ from modules.suno_music_project import PROJECT_SUFFIX
 
 
 class ProductionWindow(QMainWindow):
-    """Open and manage a production through the existing audio and video tools."""
+    """Manage a production and launch tools for its text, images, audio and video."""
 
     def __init__(self, project=None):
         super().__init__()
@@ -39,7 +40,7 @@ class ProductionWindow(QMainWindow):
         add_quit_action(self, menu)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Production Project",
-                       "Organize Suno recordings, editable audio mixes, and portable non-linear video timelines.")
+                       "Share text, images, narration, music and video in a portable production folder.")
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -80,6 +81,44 @@ class ProductionWindow(QMainWindow):
         self.editor_button.clicked.connect(self._open_editor)
         form.addRow(self.editor_button)
         layout.addLayout(form)
+
+        self.resource = QComboBox()
+        self.resource.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.resource.currentIndexChanged.connect(self._update_controls)
+        form.addRow("Resource", self.resource)
+        self.story_button = QPushButton("Open Story Writer")
+        self.story_button.clicked.connect(self._open_story)
+        self.speech_button = QPushButton("Open Text to Speech")
+        self.speech_button.clicked.connect(self._open_speech)
+        self.refresh_button = QPushButton("Refresh Resources")
+        self.refresh_button.clicked.connect(self._refresh_resources)
+        actions = QHBoxLayout()
+        for button in (self.story_button, self.speech_button, self.refresh_button):
+            actions.addWidget(button)
+        form.addRow(actions)
+        self._resources = {}
+        self.image_tools = QComboBox()
+        self.image_tools.addItem("Image Generator", "venice-ai-image.py")
+        self.image_tools.addItem("Image Editor", "venice-ai-image-edit.py")
+        self.image_tools.addItem("Image to Text", "venice-ai-image-to-text.py")
+        self.image_tools.addItem("Image Browser", "venice-ai-image-browser.py")
+        self.image_tools.addItem("Character Editor", "venice-ai-character-editor.py")
+        self.image_button = QPushButton("Open")
+        self.image_button.clicked.connect(self._open_image_tool)
+        image_actions = QHBoxLayout()
+        image_actions.addWidget(self.image_tools, 1)
+        image_actions.addWidget(self.image_button)
+        form.addRow("Image tools", image_actions)
+        self.video_tools = QComboBox()
+        self.video_tools.addItem("Video Generator", "venice-ai-video.py")
+        self.video_tools.addItem("Video Project Builder", "venice-ai-video-project.py")
+        self.video_tools.currentIndexChanged.connect(self._update_controls)
+        self.video_button = QPushButton("Open")
+        self.video_button.clicked.connect(self._open_video_tool)
+        video_actions = QHBoxLayout()
+        video_actions.addWidget(self.video_tools, 1)
+        video_actions.addWidget(self.video_button)
+        form.addRow("Video tools", video_actions)
 
         lyrics_label = QLabel("Lyrics from the selected Suno generation")
         self.lyrics = QPlainTextEdit()
@@ -128,6 +167,60 @@ class ProductionWindow(QMainWindow):
         self.title.setText(project.name)
         self._refresh_takes()
         self.statusBar().showMessage(f"Opened {project.name}.")
+        self._refresh_resources()
+
+    def _refresh_resources(self):
+        try:
+            resources = available_resources(self.project.file)
+        except (OSError, ValueError) as exc:
+            self._error(exc)
+            resources = {}
+        selected = self.resource.currentData()
+        self._resources = resources
+        with QSignalBlocker(self.resource):
+            self.resource.clear()
+            self.resource.addItem("Open the project queue", None)
+            for key, record in resources.items():
+                self.resource.addItem(f"{key}  ·  {record['type'].upper()}", key)
+            self.resource.setCurrentIndex(max(0, self.resource.findData(selected)))
+        self._update_controls()
+
+    def _open_story(self):
+        self._open_app("venice-ai-story-writer.py")
+
+    def _open_speech(self):
+        key = self.resource.currentData()
+        if key:
+            self._open_app("venice-ai-tts.py", key)
+        else:
+            self._open_app("venice-ai-tts.py")
+
+    def _open_image_tool(self):
+        script = self.image_tools.currentData()
+        key = self.resource.currentData()
+        options = []
+        if self._resources.get(key, {}).get("type") == "image":
+            options.append(key)
+        self._open_app(script, *options)
+
+    def _builder_input(self, key):
+        resource = self._resources.get(key, {})
+        return resource.get("type") == "mp3" or resource.get("app") == VIDEO_GENERATOR
+
+    def _open_video_tool(self):
+        script = self.video_tools.currentData()
+        key = self.resource.currentData()
+        kind = self._resources.get(key, {}).get("type")
+        if kind == "image" or (script == "venice-ai-video-project.py" and self._builder_input(key)):
+            self._open_app(script, key)
+        else:
+            self._open_app(script)
+
+    def _open_app(self, script, *options):
+        try:
+            self._launch(script, self.project.file, *options)
+        except (OSError, RuntimeError) as exc:
+            self._error(exc)
 
     def _refresh_takes(self, take_id=None):
         with QSignalBlocker(self.take):
@@ -162,7 +255,27 @@ class ProductionWindow(QMainWindow):
         has_take = self.take.currentIndex() >= 0
         self.new_action.setEnabled(not busy)
         self.open_action.setEnabled(not busy)
-        self.import_button.setEnabled(self.project is not None and not busy)
+        enabled = self.project is not None and not busy
+        self.import_button.setEnabled(enabled)
+        self.resource.setEnabled(enabled)
+        self.refresh_button.setEnabled(enabled)
+        self.story_button.setEnabled(enabled)
+        key = self.resource.currentData()
+        kind = self._resources.get(key, {}).get("type")
+        self.speech_button.setEnabled(enabled and kind not in ("image", "video"))
+        self.image_tools.setEnabled(enabled)
+        self.image_button.setEnabled(enabled)
+        self.image_button.setText("Open with image" if kind == "image" else "Open")
+        self.video_tools.setEnabled(enabled)
+        self.video_button.setEnabled(enabled)
+        if kind == "image":
+            self.video_button.setText("Open with image")
+        elif self.video_tools.currentData() == "venice-ai-video-project.py" and self._builder_input(key):
+            self.video_button.setText("Add as scene" if kind == "video" else "Open with soundtrack")
+        else:
+            self.video_button.setText("Open")
+        self.speech_button.setText("Add to Text to Speech" if kind in ("markdown", "html")
+                                   else "Open Text to Speech")
         self.take.setEnabled(has_take and not busy)
         self.audio_button.setEnabled(has_take and not busy)
         self.publish_button.setEnabled(has_take and not busy)
@@ -224,7 +337,10 @@ class ProductionWindow(QMainWindow):
     def _launch(self, script, path, *options):
         if not path.is_file():
             raise FileNotFoundError(f"The project document is missing: {path}")
-        launch_app(script.removesuffix(".py"), path, *options)
+        if script in ("venice-ai-image-edit.py", "venice-ai-image-to-text.py"):
+            launch_app(script.removesuffix(".py"), "--production", path, *options)
+        else:
+            launch_app(script.removesuffix(".py"), path, *options)
 
     def _start(self, status, operation, on_success):
         self.worker = AudioWorker(operation, self)

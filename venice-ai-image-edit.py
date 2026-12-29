@@ -6,6 +6,10 @@ import sys
 
 def main():
     """Start the desktop editor with no arguments, or dispatch to the CLI."""
+    if sys.argv[1:2] == ["--production"]:
+        from modules.image_edit_gui import main as gui_main
+
+        return gui_main(sys.argv[2:])
     if len(sys.argv) > 1:
         from modules.image_edit import main as cli_main
 

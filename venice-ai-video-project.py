@@ -23,7 +23,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import requests
-from PySide6.QtCore import QObject, QProcess, QSettings, QSignalBlocker, Qt, QThread, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QLockFile, QObject, QProcess, QSettings, QSignalBlocker, Qt, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QAction, QDesktopServices, QImageReader, QKeySequence
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
@@ -58,6 +58,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from modules import shared_project as shared
+from modules.video_production import VideoSection
 from modules.music_video import (
     DEFAULT_TITLE_ALIGNMENT,
     OperationCancelled,
@@ -392,11 +394,24 @@ class ImageSceneClips:
         return self.directory / f"{self.slug}-scene-{scene.number}-{digest}.mp4"
 
 
+def imported_clip(scene):
+    """Validate a linked scene without trimming or replacing the original movie."""
+    path = Path(scene.clip_path)
+    duration = probe_video_duration(path)
+    if not scene_duration_matches(duration, scene.duration_seconds):
+        raise ValueError(f"Scene {scene.number} does not match the duration of {path.name}.")
+    return path, duration
+
+
 def inventory_scene_clips(paths, slug, scenes, framing, image_clips=None, prompts=None):
     """Validate cached scene files, stopping at the first gap in a chained sequence."""
     reusable, missing, invalid = {}, [], []
     previous_clip = None
     for scene in scenes:
+        if scene.clip_path:
+            path, _ = imported_clip(scene)
+            reusable[scene.number] = previous_clip = path
+            continue
         if image_clips:
             path = image_clips.path_for(scene, prompts[scene.number], previous_clip)
         else:
@@ -432,8 +447,10 @@ def render_quote_requests(paths, slug, scenes, characters, style, model_data, fr
     prompts = {scene.number: project_scene_prompt(style, scene, characters, option.model_id, kind)
                for scene in scenes}
     source = None
-    if kind == "image":
-        if starting_image:
+    if kind == "image" and not all(scene.clip_path for scene in scenes):
+        if scenes[0].clip_path:
+            source = "imported"
+        elif starting_image:
             source = starting_image_data_url(starting_image)
         else:
             path, payload = opening_image_request(paths, slug, scenes[0], characters, style, aspect_ratio)
@@ -448,7 +465,7 @@ def render_quote_requests(paths, slug, scenes, characters, style, model_data, fr
     else:
         reusable, _, _ = inventory_scene_clips(paths, slug, scenes, cache_framing)
 
-    pending = [scene for scene in scenes if scene.number not in reusable]
+    pending = [scene for scene in scenes if scene.number not in reusable and not scene.clip_path]
     if pending:
         validate_video_framing(option, resolution, aspect_ratio)
         template = {"model": option.model_id}
@@ -456,7 +473,7 @@ def render_quote_requests(paths, slug, scenes, characters, style, model_data, fr
             template["resolution"] = resolution
         if aspect_ratio:
             template["aspect_ratio"] = aspect_ratio
-        if aspect_ratio == "auto" and source:
+        if aspect_ratio == "auto" and source and source != "imported":
             template["image_url"] = source
         for scene in pending:
             if scene.duration_seconds not in durations:
@@ -772,6 +789,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
         title_video_request=None,
         title_still_request=None,
         title_alignment=DEFAULT_TITLE_ALIGNMENT,
+        production=None,
     ):
         self.scenes = scenes
         self.characters = characters
@@ -784,6 +802,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
         self.model_kind_value = model_kind_value
         self.project_file = project_file
         self.project_data = project_data
+        self.production = production
         self.framing = (video_option.model_id, resolution, aspect_ratio) if (project_data or {}).get("render_settings") else None
         self.title_duration = float(title_duration)
         self.title_asset = project_title_asset(
@@ -810,6 +829,13 @@ class ProjectGenerationWorker(ProjectMediaWorker):
             reference_files=[],
             retain_intermediate_files=True,
         )
+
+    def _save_document(self):
+        if self.production:
+            self.production.save(self.project_data)
+        else:
+            save_project(self.project_file, self.project_data)
+        self.project_saved.emit(str(self.project_file))
 
     def generate_starting_image(self, path, payload):
         """Generate and persist the opening image for a new Image-to-video chain."""
@@ -898,6 +924,11 @@ class ProjectGenerationWorker(ProjectMediaWorker):
         previous_clip = None
         for index, scene in enumerate(self.scenes):
             self.check_cancelled()
+            if scene.clip_path:
+                path, duration = imported_clip(scene)
+                reusable[scene.number] = previous_clip = path
+                self.scene_ready.emit(scene.number, str(path), True, duration)
+                continue
             if image_clips:
                 path = image_clips.path_for(scene, prompts[scene.number], previous_clip)
             else:
@@ -919,7 +950,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
                                      f"(duration is {duration:.2f}s; expected {scene.duration_seconds}s).")
             if image_clips:
                 # The new final frame will determine the rest of the chain.
-                return reusable, self.scenes[index:]
+                return reusable, [item for item in self.scenes[index:] if not item.clip_path]
             pending.append(scene)
         return reusable, pending
 
@@ -932,7 +963,13 @@ class ProjectGenerationWorker(ProjectMediaWorker):
     def run(self):
         """Reuse or generate the scene queue, then render the final project video."""
         workspace = None
+        lock = None
         try:
+            if self.production:
+                self.production.builder_paths()
+                lock = QLockFile(str(self.production.file) + ".video-builder.lock")
+                if not lock.tryLock(0):
+                    raise RuntimeError("Another window is rendering this production.")
             if not self.scenes:
                 raise ValueError("Add at least one scene to the queue.")
             self.project_paths.create()
@@ -947,8 +984,11 @@ class ProjectGenerationWorker(ProjectMediaWorker):
             }
             source_data_url = None
             opening_request = None
-            if self.is_image_to_video:
-                if self.source_file:
+            if self.is_image_to_video and not all(scene.clip_path for scene in self.scenes):
+                if self.scenes[0].clip_path:
+                    # The next generated scene will take its frame from the imported clip.
+                    source_data_url = "imported"
+                elif self.source_file:
                     source_data_url = starting_image_data_url(self.source_file)
                 else:
                     path, payload = opening_image_request(
@@ -968,14 +1008,13 @@ class ProjectGenerationWorker(ProjectMediaWorker):
                     self.video_model, self.video_resolution, self.video_aspect_ratio,
                 )
             if opening_request:
-                segment_files, scenes_to_generate = {}, self.scenes
+                segment_files, scenes_to_generate = {}, [scene for scene in self.scenes if not scene.clip_path]
             else:
                 segment_files, scenes_to_generate = self.scan_reusable_scenes(prompts, image_clips)
             self.check_cancelled()
             character_references = self.validate_pending_scenes(scenes_to_generate, prompts, temp_dir)
             if self.project_file is not None:
-                save_project(self.project_file, self.project_data)
-                self.project_saved.emit(str(self.project_file))
+                self._save_document()
             if opening_request:
                 source_data_url = self.generate_starting_image(*opening_request)
                 image_clips = ImageSceneClips(
@@ -984,7 +1023,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
                 )
             if image_clips:
                 image_clips.directory.mkdir(parents=True, exist_ok=True)
-            previous_clip = next(reversed(segment_files.values()), None)
+            previous_clip = None
             self.check_cancelled()
 
             self.segment_durations = [scene.duration_seconds for scene in scenes_to_generate]
@@ -993,8 +1032,16 @@ class ProjectGenerationWorker(ProjectMediaWorker):
             else:
                 self.progress.emit(0, "All scene clips are reusable.")
 
-            for scene in scenes_to_generate:
+            for scene in self.scenes:
                 self.check_cancelled()
+                if scene.number in segment_files:
+                    previous_clip = segment_files[scene.number]
+                    continue
+                if scene.clip_path:
+                    path, duration = imported_clip(scene)
+                    self.scene_ready.emit(scene.number, str(path), True, duration)
+                    segment_files[scene.number] = previous_clip = path
+                    continue
                 self.progress.emit(scene.number - 1, f"Preparing scene {scene.number} of {len(self.scenes)}...")
                 if image_clips:
                     output_path = image_clips.path_for(scene, prompts[scene.number], previous_clip)
@@ -1066,8 +1113,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
                     if self.project_file is not None:
                         field = "title_video_path" if self.title_asset.video else "title_image_path"
                         self.project_data["music_video"][field] = stored_project_path(title_media, self.project_paths.root)
-                        save_project(self.project_file, self.project_data)
-                        self.project_saved.emit(str(self.project_file))
+                        self._save_document()
                     self.title_ready.emit(str(title_media))
                 self.progress.emit(len(self.scenes), "Prepending the title card...")
                 visual_input = temp_dir / "title-and-scenes.mp4"
@@ -1123,6 +1169,9 @@ class ProjectGenerationWorker(ProjectMediaWorker):
                     self.cancel_event,
                 )
                 final_output = captioned
+            if self.production:
+                outputs = [self.output_file, final_output] if self.burn_srt else [final_output]
+                self.production.save(self.project_data, outputs)
             self.finished.emit(str(final_output))
 
         except (video.GenerationCancelled, OperationCancelled) as exc:
@@ -1134,6 +1183,8 @@ class ProjectGenerationWorker(ProjectMediaWorker):
             self.session.close()
             if workspace is not None:
                 workspace.cleanup()
+            if lock is not None and lock.isLocked():
+                lock.unlock()
 
 
 class MusicPreparationWorker(QObject):
@@ -1321,6 +1372,7 @@ class ProjectWindow(QMainWindow):
         self.characters = []
         self.scenes = []
         self.current_project_file = None
+        self.production = None
         self.ready_scene_paths = {}
         self.current_scene_index = -1
         self.thread = None
@@ -1356,10 +1408,10 @@ class ProjectWindow(QMainWindow):
         self._reset_project()
         fit_window_to_available_screen(self, center=True)
 
-    def startup_project(self, project_path=None):
+    def startup_project(self, project_path=None, resource_id=None):
         """Keep the editor behind the startup choice until a project is ready."""
         if project_path:
-            self.load_project(project_path)
+            self.load_project(project_path, resource_id=resource_id)
         while self.current_project_file is None:
             dialog = QMessageBox(self)
             dialog.setWindowTitle("Video Project Builder")
@@ -1932,6 +1984,10 @@ class ProjectWindow(QMainWindow):
         if not root_text:
             raise ValueError("Choose a project directory.")
         paths = ProjectPaths(Path(root_text).expanduser().resolve())
+        if self.production:
+            if paths.root != self.production.root:
+                raise ValueError("Use the production’s video directory.")
+            paths = self.production.builder_paths()
         return paths.create() if create else paths
 
     def prepare_project_assets(self):
@@ -1940,7 +1996,7 @@ class ProjectWindow(QMainWindow):
         resources = [(self.audio_edit, paths.audio, "")]
         if self.title_image_path():
             resources.append((self.title_image_edit, paths.images, "title"))
-        if self.uses_image_model():
+        if self.uses_image_model() or self.production:
             resources.append((self.starting_image_edit, paths.images, "starting-image"))
         for field, directory, prefix in resources:
             if not field.text().strip():
@@ -1949,7 +2005,9 @@ class ProjectWindow(QMainWindow):
             if not source.is_file():
                 raise FileNotFoundError(source)
             # Preserve destinations chosen in the organizer for project-owned resources.
-            if not any(source.is_relative_to(folder) for folder in paths.resource_directories):
+            if self.production:
+                source = self.production.import_input(source, directory)
+            elif not any(source.is_relative_to(folder) for folder in paths.resource_directories):
                 name = prefix + source.suffix.lower() if prefix else source.name
                 source = copy_project_asset(source, directory, name)
             field.setText(str(source))
@@ -2242,7 +2300,9 @@ class ProjectWindow(QMainWindow):
             QMessageBox.warning(self, "Cannot preview", str(exc))
             return
         scene_number = self.scenes[row].number
-        if self.uses_image_model():
+        if self.scenes[row].clip_path:
+            clip = Path(self.scenes[row].clip_path)
+        elif self.uses_image_model():
             self.scan_existing_scene_clips(log_results=False)
             clip = self.ready_scene_paths.get(scene_number)
         else:
@@ -2314,7 +2374,7 @@ class ProjectWindow(QMainWindow):
         if project_file is None:
             return
         try:
-            data = json.loads(project_file.read_text(encoding="utf-8"))
+            data = self._read_document()
             root = project_document_root(project_file, data)
             relative_to = root if int(data.get("version", 1)) >= 2 else project_file.parent
             stored = stored_project_path(srt_path, relative_to)
@@ -2323,7 +2383,7 @@ class ProjectWindow(QMainWindow):
                 music = data["music_video"] = {}
             if music.get("srt_path") != stored:
                 music["srt_path"] = stored
-                save_project(project_file, data)
+                self._save_document(project_file, data)
             self.saved_project_data["music_video"]["srt_path"] = stored_project_path(srt_path, root)
         except (OSError, ValueError, TypeError) as exc:
             self.append_log(f"Subtitles were saved, but the project could not record their path: {exc}")
@@ -2424,7 +2484,10 @@ class ProjectWindow(QMainWindow):
                 marker = "✓"
             else:
                 marker = "•" if scene.prompt.strip() else "○"
-            self.scene_list.addItem(f"{marker} Scene {scene.number} — {scene.duration_seconds}s")
+            label = f"{marker} Scene {scene.number} — {scene.duration_seconds}s"
+            if scene.clip_path:
+                label += f" · {Path(scene.clip_path).name}"
+            self.scene_list.addItem(label)
         self.scene_list.blockSignals(False)
 
     def clear_scene_file_status(self, *_args):
@@ -2469,15 +2532,17 @@ class ProjectWindow(QMainWindow):
         paths = self.project_paths()
         image_clips = None
         prompts = None
-        if self.model_combo.currentData() is None and self.uses_image_model():
-            self.clear_scene_file_status()
-            return list(self.scenes)
-        if self.uses_image_model():
+        if self.uses_image_model() and not all(scene.clip_path for scene in self.scenes):
+            if self.model_combo.currentData() is None:
+                self.clear_scene_file_status()
+                return list(self.scenes)
             option, _kind = self.model_combo.currentData()
             resolution, aspect_ratio = self.renderer_framing()
             starting_image = self.starting_image_edit.text().strip()
             try:
-                if starting_image:
+                if self.scenes[0].clip_path:
+                    source_data_url = "imported"
+                elif starting_image:
                     source_data_url = starting_image_data_url(starting_image)
                 else:
                     source_data_url = self.cached_project_opening_image(aspect_ratio)
@@ -2549,6 +2614,8 @@ class ProjectWindow(QMainWindow):
                 self.ready_scene_paths.pop(affected.number, None)
         elif duration != scene.duration_seconds:
             self.ready_scene_paths.pop(scene.number, None)
+        if duration != scene.duration_seconds:
+            scene.clip_path = ""
         scene.duration_seconds = duration
         scene.prompt = prompt
         scene.character_names = characters
@@ -2580,7 +2647,8 @@ class ProjectWindow(QMainWindow):
         try:
             characters = load_characters()
             if self.current_project_file:
-                characters = load_project_characters(self.project_paths(), characters)
+                paths = ProjectPaths(self.production.file.parent) if self.production else self.project_paths()
+                characters = load_project_characters(paths, characters)
             self.characters = characters
         except Exception as exc:
             QMessageBox.critical(self, "Character library error", str(exc))
@@ -2644,7 +2712,8 @@ class ProjectWindow(QMainWindow):
         """Save one change in the appropriate library and report conflicts."""
         try:
             character = updated if updated is not None else original
-            path = self.project_paths().character_library if character.scope == "project" else CHARACTERS_PATH
+            paths = ProjectPaths(self.production.file.parent) if self.production else self.project_paths()
+            path = paths.character_library if character.scope == "project" else CHARACTERS_PATH
             update_character(original, updated, path)
         except (OSError, RuntimeError, ValueError) as exc:
             QMessageBox.critical(self, "Character library error", str(exc))
@@ -2856,6 +2925,7 @@ class ProjectWindow(QMainWindow):
     def _reset_project(self):
         """Reset project data and show the same editor used at startup."""
         self.current_project_file = None
+        self.production = None
         self.pending_title_document = None
         self.render_settings = None
         self.saved_model_kind = ""
@@ -2936,10 +3006,13 @@ class ProjectWindow(QMainWindow):
         if lyrics_text.strip():
             lyrics_path = stored_project_path(self.lyrics_path, root) or "metadata/lyrics.txt"
 
+        directory = str(root) if self.production else "."
+        if self.current_project_file and not self.production:
+            directory = stored_project_path(root, self.current_project_file.parent)
         data = {
             "version": 2,
             "project_name": self.project_name_edit.text().strip(),
-            "output_directory": stored_project_path(root, self.current_project_file.parent) if self.current_project_file else ".",
+            "output_directory": directory,
             "audio_path": stored_project_path(self.audio_edit.text(), root),
             "audio_seconds": self.audio_seconds,
             "remove_generated_audio": self.remove_audio_checkbox.isChecked(),
@@ -2968,6 +3041,9 @@ class ProjectWindow(QMainWindow):
                 "title_caption_alignment": self.title_alignment_combo.currentData(),
             },
         }
+        for scene in data["scenes"]:
+            if not scene["clip_path"]:
+                del scene["clip_path"]
         if self.render_settings is not None:
             data["render_settings"] = self.render_settings.copy()
         model_data = self.model_combo.currentData()
@@ -2975,6 +3051,17 @@ class ProjectWindow(QMainWindow):
         if kind:
             data["video_model_kind"] = kind
         return data
+
+    def _read_document(self):
+        if self.production:
+            return self.production.load() or self.project_payload()
+        return json.loads(self.current_project_file.read_text(encoding="utf-8"))
+
+    def _save_document(self, file, data):
+        if self.production:
+            self.production.save(data)
+        else:
+            save_project(file, data)
 
     def save_project_dialog(self):
         """Save to the active project file or create one in the shared directory."""
@@ -2985,7 +3072,7 @@ class ProjectWindow(QMainWindow):
                 self.output_dir_edit.setText(str(paths.root))
             self.prepare_project_assets()
             payload = self.project_payload()
-            save_project(project_file, payload)
+            self._save_document(project_file, payload)
         except Exception as exc:
             QMessageBox.warning(self, "Cannot save project", str(exc))
             return
@@ -3023,7 +3110,8 @@ class ProjectWindow(QMainWindow):
 
     def organize_current_project(self):
         """Organize the open project's files while retaining unsaved editor changes."""
-        if self.current_project_file is None or any(t is not None for t in (self.thread, self.music_thread, self.title_thread)):
+        if self.production or self.current_project_file is None or any(
+                t is not None for t in (self.thread, self.music_thread, self.title_thread)):
             return
         try:
             project_file = self.current_project_file
@@ -3070,26 +3158,71 @@ class ProjectWindow(QMainWindow):
         if path:
             self.load_project(path)
 
-    def load_project(self, path):
-        """Restore the project at the specified path, its assets, and model selection."""
+    def _production_data(self, production, resource_id):
+        data = production.load()
+        if data is None:
+            data = {
+                "version": 2, "project_name": production.name, "output_directory": str(production.root),
+                "video_model": DEFAULT_PROJECT_MODEL, "video_model_kind": "reference",
+                "scenes": [{"number": 1, "duration_seconds": max(TAIL_DURATIONS)}],
+                "music_video": {"title_source": "none"},
+            }
+        if resource_id:
+            source = shared.resource_path(production.file, resource_id, ("image", "mp3", "video"))
+            if source.suffix.lower() == ".mp3":
+                data["audio_path"] = str(source)
+                data["audio_seconds"] = probe_audio_duration(source)
+            elif source.suffix.lower() == ".mp4":
+                if shared.available_resources(production.file)[resource_id]["app"] != shared.VIDEO_GENERATOR:
+                    raise ValueError("Choose a render from Video Generator.")
+                scenes = data["scenes"]
+                if len(scenes) == 1 and not any(
+                        scenes[0].get(key) for key in ("prompt", "character_names", "clip_path")):
+                    scenes.clear()
+                scenes.append({"number": len(scenes) + 1, "clip_path": str(source),
+                               "duration_seconds": max(1, round(probe_video_duration(source)))})
+            else:
+                data["starting_image_path"] = str(source)
+                if data.get("video_model_kind") != "image":
+                    data["video_model"] = video.DEFAULT_IMAGE_VIDEO_MODEL
+                    data["video_model_kind"] = "image"
+                    data.pop("render_settings", None)
+        return data
+
+    def load_project(self, path, *, resource_id=None):
+        """Open a native video project or a production with an optional image or soundtrack."""
         try:
-            project_file = Path(path).expanduser().resolve()
-            data = json.loads(project_file.read_text(encoding="utf-8"))
+            project_file = shared.manifest_path(path)
+            production = None
+            if project_file.name == shared.PROJECT_FILE:
+                production = VideoSection(project_file, shared.VIDEO_BUILDER)
+                data = self._production_data(production, resource_id)
+            else:
+                data = json.loads(project_file.read_text(encoding="utf-8"))
             scenes = [Scene.from_dict(item) for item in data.get("scenes", [])]
+            if not production and any(scene.clip_path for scene in scenes):
+                raise ValueError("Linked video scenes require a production project.")
             if not scenes:
                 raise ValueError("The project contains no scenes.")
-            if self._confirm_replace_project():
-                result = None
+            if not self._confirm_replace_project():
+                return
+            result = None
+            if not production:
                 try:
                     result = self.review_project_organization(project_file, data)
                 except Exception as exc:
                     QMessageBox.warning(self, "Could not organize project", str(exc))
                 if result is not None:
                     data, moved, remaining = result
-                self._apply_project(project_file, data, scenes)
-                if result is not None:
-                    self.report_project_organization(moved, remaining)
-                self.pending_title_document = data
+            self._apply_project(project_file, data, scenes, production=production)
+            if result is not None:
+                self.report_project_organization(moved, remaining)
+            if production and resource_id and resource_id.lower().endswith(".mp3"):
+                self.rebuild_from_audio()
+            if production and resource_id and resource_id.lower().endswith(".mp4"):
+                self.scene_list.setCurrentRow(len(self.scenes) - 1)
+            self.pending_title_document = None if production else data
+            if not production:
                 if self.api_key and not self.live_models:
                     self.load_models()
                 self.prepare_loaded_title()
@@ -3175,7 +3308,7 @@ class ProjectWindow(QMainWindow):
         if original is None:
             return
         try:
-            data = json.loads(self.current_project_file.read_text(encoding="utf-8"))
+            data = self._read_document()
             if data != original:
                 self.append_log("The project file changed on disk. Use Save Project to record the title file.")
                 return
@@ -3185,7 +3318,7 @@ class ProjectWindow(QMainWindow):
                       "title_video_path": stored if source == "generate" else "",
                       "title_image_model": self.title_image_model.selection()[0] if source == "generate_image" else ""}
             data.setdefault("music_video", {}).update(fields)
-            save_project(self.current_project_file, data)
+            self._save_document(self.current_project_file, data)
             self.saved_project_data = self.project_payload()
         except (OSError, ValueError) as exc:
             self.append_log(f"Could not save the title path in the project: {exc}")
@@ -3210,7 +3343,7 @@ class ProjectWindow(QMainWindow):
         if self.rendered_title_edit.text() and self.tabs.currentWidget() is self.status_tab:
             self.tabs.setCurrentWidget(self.render_tab)
 
-    def _apply_project(self, project_file, data, scenes):
+    def _apply_project(self, project_file, data, scenes, *, production=None):
         """Populate the editor from either a newly created or an existing document."""
         self.pending_title_document = None
         version = int(data.get("version", 1))
@@ -3229,6 +3362,8 @@ class ProjectWindow(QMainWindow):
         self.ready_scene_paths.clear()
         self.current_scene_index = -1
         self.current_project_file = project_file
+        self.production = production
+        self.output_dir_edit.setReadOnly(True)
         renderer = data.get("render_settings")
         self.render_settings = renderer.copy() if isinstance(renderer, dict) else None
         self.saved_model_kind = str(data.get("video_model_kind", ""))
@@ -3346,12 +3481,15 @@ class ProjectWindow(QMainWindow):
         if missing:
             raise ValueError("Missing characters: " + ", ".join(sorted(missing)))
         model_data = self.model_combo.currentData()
+        if not model_data and all(scene.clip_path for scene in self.scenes):
+            return slug, audio_path, video.VideoModelOption(DEFAULT_PROJECT_MODEL, DEFAULT_PROJECT_MODEL), "reference"
         if not model_data:
             raise ValueError("Refresh and select a current video model.")
         option, kind = model_data
         self.validate_renderer_framing(option)
         durations = self.scene_duration_choices()
-        if self.render_settings and any(scene.duration_seconds not in durations for scene in self.scenes):
+        if self.render_settings and any(not scene.clip_path and scene.duration_seconds not in durations
+                                        for scene in self.scenes):
             raise ValueError("Adjust the scene lengths to fit the selected model and maximum segment length.")
         return slug, audio_path, option, kind
 
@@ -3374,7 +3512,7 @@ class ProjectWindow(QMainWindow):
         unsupported = [
             scene.duration_seconds
             for scene in target_scenes
-            if scene.duration_seconds not in supported
+            if not scene.clip_path and scene.duration_seconds not in supported
         ]
         if unsupported:
             raise ValueError(f"Adjust the model or segment limit for {unsupported[0]}-second scenes.")
@@ -3492,7 +3630,9 @@ class ProjectWindow(QMainWindow):
         """Start the project renderer using the validated scene plan."""
         if self.thread is not None or self.title_thread is not None or self.cost_is_manual:
             return
-        if not self.ensure_api_key():
+        local_only = (self.scenes and all(scene.clip_path for scene in self.scenes)
+                      and self.title_source() in ("none", "image"))
+        if not local_only and not self.ensure_api_key():
             return
         try:
             paths = self.prepare_project_assets()
@@ -3565,6 +3705,7 @@ class ProjectWindow(QMainWindow):
             starting_image=self.starting_image_edit.text().strip(),
             project_file=project_file,
             project_data=project_data,
+            production=self.production,
             title_caption=self.title_caption_edit.toPlainText(),
             title_video_request=title_request,
             title_still_request=title_still_request,
@@ -3699,7 +3840,7 @@ class ProjectWindow(QMainWindow):
         self.new_action.setDisabled(busy)
         self.open_action.setDisabled(busy)
         self.save_action.setDisabled(generating)
-        self.organize_action.setEnabled(not busy and self.current_project_file is not None)
+        self.organize_action.setEnabled(not busy and self.current_project_file is not None and not self.production)
         self.refresh_models_action.setDisabled(generating or self.model_thread is not None)
         self.generate_button.setDisabled(busy)
         self.estimate_button.setDisabled(busy or self.cost_thread is not None)
@@ -3749,6 +3890,7 @@ def main():
     """Launch the editor and require a project before editing."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", nargs="?", type=Path, help="Optional video project JSON file to open")
+    parser.add_argument("resource", nargs="?", help="Production image, narration or video ID")
     if sys.argv[1:] in (["-h"], ["--help"]):
         parser.print_help()
         return
@@ -3756,7 +3898,7 @@ def main():
     args = parser.parse_args(app.arguments()[1:])
     window = ProjectWindow()
     window.show()
-    QTimer.singleShot(0, partial(window.startup_project, args.project))
+    QTimer.singleShot(0, partial(window.startup_project, args.project, args.resource))
     sys.exit(app.exec())
 
 

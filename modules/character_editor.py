@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 
+from modules import shared_project as shared
 from modules.image_edit import EditImage, edit_image
 from modules.music_video import ProjectPaths
 from modules.slideshow_project import generate_text_image, text_image_payload
@@ -26,10 +27,17 @@ VIEW_DIRECTIONS = {
 
 def character_project_paths(project_file):
     """Resolve a supported project document to its character-library root."""
-    file = Path(project_file).expanduser().resolve(strict=True)
+    file = shared.manifest_path(project_file)
     data = json.loads(file.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError("Choose an existing Venice or Suno project JSON file.")
+    if data.get("project_type") == shared.PROJECT_TYPE:
+        shared.read_manifest(file)
+        shared.output_directory(file, shared.CHARACTERS)
+        paths = ProjectPaths(file.parent)
+        if paths.character_library.is_symlink():
+            raise ValueError("The project character library cannot be a symbolic link.")
+        return paths
     if isinstance(data.get("scenes"), list) and ("project_name" in data or "video_model" in data):
         return ProjectPaths(project_document_root(file, data))
     # Generator projects keep their cast beside the JSON even when exports move.
@@ -38,7 +46,32 @@ def character_project_paths(project_file):
         return ProjectPaths(file.parent)
     if data.get("project_type") in ("venice-slideshow", "suno-music", "venice-reference-to-image"):
         return ProjectPaths(file.parent)
-    raise ValueError("Choose a video, slideshow, Suno music or Reference to Image project JSON file.")
+    raise ValueError("Choose a production, video, slideshow, Suno music or Reference to Image project JSON file.")
+
+
+def index_production_characters(file, characters):
+    """Index the production's local cast and its reference images after a library save."""
+    file = shared.manifest_path(file)
+    with shared.locked_manifest(file) as data:
+        cast = {}
+        references = set()
+        for character in characters:
+            views = {}
+            for view, path in character.reference_views:
+                if isinstance(path, Path) and path.is_relative_to(file.parent) and path.is_file():
+                    shared.register_output(data, file, shared.CHARACTERS, path)
+                    key = path.relative_to(file.parent).as_posix()
+                    references.add(key)
+                    views[view] = key
+            cast[character.name] = views
+        if not cast and shared.CHARACTERS not in data["apps"]:
+            return
+        data["apps"][shared.CHARACTERS] = {
+            "version": 1, "library": "characters/characters.json", "characters": cast,
+        }
+        for key, row in list(data["resources"].items()):
+            if row.get("app") == shared.CHARACTERS and key not in references:
+                del data["resources"][key]
 
 
 def view_prompt(character, view, *, use_reference=None):

@@ -145,6 +145,11 @@ The app joins long passages into one MP3 per document. Reopen `project.venice-tt
 
 ## 3. Create and revise artwork
 
+You can also keep this artwork in a production. In Production Project choose
+**Image Generator** under **Image tools** and select **Open**. After generating,
+use **Refresh Resources**, select a file and choose **Open with image** in
+Image Editor or Character Editor. See the [shared image workflow](venice-ai-production-user-manual.md#create-edit-and-describe-images).
+
 ### Image Generator
 
 Run `venice-ai-image`. Choose **Refresh** to load the current catalog, prices and styles. Select a text-to-image model, an output folder and a filename prefix such as `harbor`. For a variation based on an existing still, choose a model marked **[Image-to-image]** and provide the reference.
@@ -230,6 +235,11 @@ Work on a separate copy of the artwork folder outside any Image to Text project.
 ![The directory queue shows original paths, suggested filenames and review status.](../images/image-to-text-directory-catalog.png)
 
 ### Image Browser
+
+For images in a production, use **Open Catalog…** and select
+`project.venice-suite.json`. Search the filenames and the latest descriptions
+saved by Image to Text. To create a separate directory catalog, follow the
+steps below.
 
 Run `venice-ai-image-browser` and choose **Open Catalog…**. Select the database. Type *boat* into **Filter filenames and descriptions**. Select a result, then use **Open in Image Viewer** to see it at full size.
 
@@ -409,6 +419,12 @@ The MP4 is in `video/output/`. The editable `metadata/slideshow-song.srt` starts
 
 ### Video Project Builder
 
+To combine a narrated story with a Video Generator render, choose the MP3
+in Production Project and select **Video Project Builder** under **Video tools**.
+Choose **Open with soundtrack** and save the scene plan. Then select the
+generator MP4 and choose **Add as scene**. Save again to keep the link.
+[Shared video workflow](venice-ai-production-user-manual.md#build-a-video-from-production-resources)
+
 Run `venice-ai-video-project` and choose **New Project**. Select the project name, soundtrack, aspect ratio, resolution, model and maximum segment length. Enter an overall visual style such as *Indigo and amber linocut, steady camera, dusk on a rocky coast*.
 
 Choose **Image-to-video** for continuity from the preceding frame, **Reference-to-video** for character images, or **Text-to-video** for descriptions. For image mode, select the cover as your starting image. Add a title card if desired. Keep **Remove audio from generated clips** enabled for a clean soundtrack. Select **Create Project**.
@@ -454,6 +470,12 @@ New timelines keep imported files in the project's `media/` folder. If a referen
 
 ### Production Project
 
+To keep a story and its narration together, create a production and choose
+**Open Story Writer**. Save a response, then choose **Refresh Resources** in
+Production Project. Select the Markdown or HTML file and choose **Add to Text
+to Speech**. Check the voice and model before converting. Both apps save to
+`project.venice-suite.json`. See the [Production Project guide](venice-ai-production-user-manual.md#write-and-narrate-a-story).
+
 Run `venice-ai-production` when you want to manage multiple mixes and edits of a downloaded Suno take in one portable folder.
 
 1. Choose **File → New Production…** and name it *Harbor Light film*. Select **Import Suno Take…** and open the Suno manifest. Choose the generation and take by number. The app copies the recording and available lyrics, preferring WAV when both formats are present.
@@ -461,7 +483,7 @@ Run `venice-ai-production` when you want to manage multiple mixes and edits of a
 3. Return to Production Project and choose **Publish Saved Mix**. This renders a numbered stereo WAV from the saved settings. For a second version, save new audio edits and publish again.
 4. Select a revision under **Published mix** and choose **Open NLVE Timeline**. The first opening creates a timeline with the mix at zero. Subsequent openings restore that revision's timeline.
 
-![Production Project displays the imported take, lyrics and published mixes.](../images/production-project/workspace.png)
+![Production Project displays the imported take, lyrics, published mix and an image ready for Video Project Builder.](../images/production-project/workspace.png)
 
 Add visuals as in chapter 9. NLVE copies external imports into the production. Choose **Clips → View Production Lyrics…** for the words. Add timed subtitle clips or import an SRT. Check timing against the selected mix, especially after a ripple cut.
 

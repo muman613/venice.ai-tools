@@ -6,6 +6,10 @@ import sys
 
 def main():
     """Open the desktop app with no arguments, or dispatch to the CLI."""
+    if sys.argv[1:2] == ["--production"]:
+        from modules.image_to_text_gui import main as gui_main
+
+        return gui_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] != "--project":
         from modules.image_to_text import main as cli_main
 

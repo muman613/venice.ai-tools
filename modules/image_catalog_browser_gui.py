@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from modules.colorizer import story_html
 from modules.dictionary_menu import DictionaryMenu
-from modules.image_catalog import DATABASE_NAME, read_catalog
+from modules.image_catalog import DATABASE_NAME, read_catalog, read_production_catalog
 from modules.image_edit_gui import ImagePreview
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
@@ -48,6 +48,7 @@ class ImageCatalogBrowserWindow(QMainWindow):
         self.settings = QSettings("VeniceAI", "ImageCatalogBrowser")
         self.database = None
         self.records = ()
+        self._initial_image = None
         self._catalog_worker = None
         self._preview_worker = None
         self._preview_target = None
@@ -190,7 +191,7 @@ class ImageCatalogBrowserWindow(QMainWindow):
         start = str(self.database) if self.database else self.settings.value("paths/catalog_directory", "", str)
         if not start:
             start = QSettings("VeniceAI", "ImageToText").value("paths/catalog", "", str)
-        path, _ = QFileDialog.getOpenFileName(self, "Open Image Catalog", start, "SQLite databases (*.sqlite3 *.db)")
+        path, _ = QFileDialog.getOpenFileName(self, "Open Image Catalog", start, "Image catalogs (*.sqlite3 *.db *.venice-suite.json)")
         if path:
             self.open_catalog(path)
 
@@ -202,7 +203,8 @@ class ImageCatalogBrowserWindow(QMainWindow):
         """Load a catalog file or folder in a worker and keep the previous view on error."""
         if self._catalog_worker is not None or self._close_requested:
             return
-        self._catalog_worker = RequestWorker(partial(read_catalog, path), self)
+        reader = read_production_catalog if Path(path).suffix.lower() == ".json" else read_catalog
+        self._catalog_worker = RequestWorker(partial(reader, path), self)
         self._catalog_worker.result_ready.connect(self._catalog_ready)
         self._catalog_worker.failed.connect(self._catalog_failed)
         self._catalog_worker.finished.connect(self._catalog_finished)
@@ -218,7 +220,8 @@ class ImageCatalogBrowserWindow(QMainWindow):
         previous = self._selected_record() if reloading else None
         self.database, self.records = database, records
         self.catalog_label.setText(str(database))
-        self.settings.setValue("paths/catalog_directory", str(database.parent))
+        if database.suffix.lower() != ".json":
+            self.settings.setValue("paths/catalog_directory", str(database.parent))
         with QSignalBlocker(self.image_list.selectionModel()), QSignalBlocker(self.search_edit):
             if not reloading:
                 self.search_edit.clear()
@@ -230,8 +233,9 @@ class ImageCatalogBrowserWindow(QMainWindow):
                 item.setEditable(False)
                 item.setData("\n".join((record.image_path, record.original_name, record.description)), _SEARCH_ROLE)
                 self._records_model.appendRow(item)
-                if previous and previous.image_path == record.image_path:
+                if record.image_path == self._initial_image or (previous and previous.image_path == record.image_path):
                     previous_index = item.index()
+            self._initial_image = None
             self._select_visible(previous_index)
         self._selection_changed(force=True)
         self.statusBar().clearMessage()
@@ -384,11 +388,13 @@ class ImageCatalogBrowserWindow(QMainWindow):
 def main(argv=None):
     """Start the browser with an optional catalog database or directory path."""
     parser = argparse.ArgumentParser(description="Browse images and descriptions saved by the Directory Catalog.")
-    parser.add_argument("catalog", nargs="?", type=Path, help=f"SQLite file or directory containing {DATABASE_NAME}")
+    parser.add_argument("catalog", nargs="?", type=Path, help=f"Production JSON, SQLite file or directory containing {DATABASE_NAME}")
+    parser.add_argument("image", nargs="?", help="Image ID in the production")
     args = parser.parse_args(argv)
     app = QApplication([sys.argv[0]])
     window = ImageCatalogBrowserWindow()
     window.show()
     if args.catalog:
+        window._initial_image = args.image
         window.open_catalog(args.catalog)
     return app.exec()

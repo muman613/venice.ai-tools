@@ -75,6 +75,26 @@ The app asks before discarding unsaved edits when you start or open a project.
 The application fits the window to the active display; scroll the tab workspace
 when a compact screen cannot show an entire editor page at once.
 
+### Open a shared production
+
+Choose **File → Open Project…** and select `project.venice-suite.json`. You
+can also open the builder from [Production Project](venice-ai-production-user-manual.md#build-a-video-from-production-resources).
+Choose **Open with image** for the starting frame or **Open with soundtrack**
+for a narration MP3. The builder uses `video-builder/` for its media and
+shares the production’s `characters/` library. Use **Tools → Refresh Models**
+before generating new scenes. The production manages its own directories.
+
+Select a Video Generator MP4 and choose **Add as scene** in Production
+Project. The builder links the original video and fills its duration from
+FFprobe. It uses a blank initial scene or appends a new one. Use **File →
+Save Project** to retain the link. A duration change clears the link. Choose
+the soundtrack first because rebuilding the scene plan clears linked clips.
+
+**Start Generation** can assemble a queue of linked clips locally with a
+still title or no title. FFmpeg renders the final MP4 in
+`video-builder/video/output/`. Use **Refresh Resources** in Production
+Project to see the result.
+
 ## 3. Quick-start workflow
 
 1. Choose **New Project**, enter a project name.
@@ -412,7 +432,7 @@ character selections against the global library and the project-local library
 in `characters/`. Move the whole project directory to retain its local characters.
 Keep the global library available as well for scenes that use global characters.
 
-If the project has missing resource folders or recognized files outside their
+If a standalone project has missing resource folders or recognized files outside their
 expected folders, the **Organize Project Files** dialog opens. Review the
 destination dropdown for each file, or select **Leave in place**. Audio belongs
 in `audio/`, images in `images/`, scene clips in `video/scenes/`, other videos in

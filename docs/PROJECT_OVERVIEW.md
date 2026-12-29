@@ -90,9 +90,25 @@ files so alignment can be revised without repeating generation. See the
 *The Suno Music Project keeps songwriting, alternate performances, and file
 downloads together. Screenshot from the application's offline demonstration.*
 
-## Keep a music video production together
+## Keep a production together
 
-The **Production Project** manager brings a downloaded Suno take and its
+The **Production Project** manager shares `project.venice-suite.json` between
+Story Writer and Text to Speech. Each app saves its own section. Use
+**Refresh Resources** to find responses in `story/output/` and queue them for
+narration. External documents are copied into `tts/documents/`. Completed MP3s appear in `tts/audio/`.
+
+The same project connects Image Generator, Image Editor, Image to Text,
+Image Browser and Character Editor. Select a registered image and choose
+**Open with image** to use it in another app. Saved edits keep their history
+and descriptions link back to the source. The browser reads the shared file
+locally. [Shared image workflow](venice-ai-production-user-manual.md#create-edit-and-describe-images)
+
+**Video tools** opens Video Generator and Video Project Builder with the
+same production file. Start both from a shared image, use narration as a
+soundtrack and add a completed generator MP4 to the builder's scene queue.
+[Shared video workflow](venice-ai-production-user-manual.md#build-a-video-from-production-resources)
+
+The manager also brings a downloaded Suno take and its
 generation lyrics into one portable folder. Open the recording in Audio
 Post-Processing and publish successive mixes, then build an editable
 NLVE timeline from the mix you choose. The timeline keeps that WAV and

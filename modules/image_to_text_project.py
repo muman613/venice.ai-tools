@@ -8,6 +8,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QLockFile
 
+from modules import shared_project as shared
 from modules.colorizer import story_html
 from modules.document_queue import project_creation
 from modules.document_queue import write_new_file as _write_new_file
@@ -28,6 +29,7 @@ class ProjectImage:
     path: str
     original_name: str
     sha256: str
+    source_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -86,15 +88,17 @@ class ImageToTextProject:
         if description_dir not in ("html", "descriptions"):
             raise ValueError("Invalid description directory.")
         self.description_dir = description_dir
+        self.production = None
+        self._snapshot = None
 
     @property
     def file(self):
         """Return the project's JSON manifest."""
-        return self.root / PROJECT_FILE
+        return self.production or self.root / PROJECT_FILE
 
     def _directory(self, name):
         directory = self.root / name
-        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+        if directory.resolve() != directory or (directory.exists() and not directory.is_dir()):
             raise ValueError(f"The project directory cannot be used: {directory}")
         return directory
 
@@ -125,9 +129,28 @@ class ImageToTextProject:
         """Read a project directory and validate the manifest's internal references."""
         root = Path(directory).expanduser().resolve(strict=True)
         file = root / PROJECT_FILE
+        if not file.exists() and not file.is_symlink() and (root / shared.PROJECT_FILE).exists():
+            return cls.load_production(root / shared.PROJECT_FILE)
         if file.is_symlink():
             raise ValueError("The project manifest cannot be a symbolic link.")
-        data = json.loads(file.read_text(encoding="utf-8"))
+        return cls._restore(root, json.loads(file.read_text(encoding="utf-8")))
+
+    @classmethod
+    def load_production(cls, file):
+        """Open the description history and settings inside a production."""
+        file = shared.manifest_path(file)
+        manifest = shared.read_manifest(file)
+        root = shared.output_directory(file, shared.DESCRIBER).parent
+        if Path(manifest["name"]).name != manifest["name"] or manifest["name"] in (".", ".."):
+            raise ValueError("Invalid production name.")
+        section = manifest["apps"].get(shared.DESCRIBER)
+        project = cls._restore(root, section) if section is not None else cls(root, manifest["name"], description_dir="descriptions")
+        project.production = file
+        project._snapshot = section
+        return project
+
+    @classmethod
+    def _restore(cls, root, data):
         if (not isinstance(data, dict) or data.get("project_type") != PROJECT_TYPE or data.get("version") != 1
                 or not isinstance(data.get("name"), str) or not data["name"]
                 or Path(data["name"]).name != data["name"] or data["name"] in (".", "..")):
@@ -153,7 +176,7 @@ class ImageToTextProject:
                 raise ValueError("Duplicate project image or description numbers.")
             for image in images:
                 if (type(image.number) is not int or image.number < 1 or not isinstance(image.original_name, str)
-                        or not isinstance(image.sha256, str)):
+                        or not isinstance(image.sha256, str) or not isinstance(image.source_id, str)):
                     raise ValueError("Invalid project image number.")
                 project.image_path(image)
             for item in descriptions:
@@ -168,14 +191,27 @@ class ImageToTextProject:
         return project
 
     def _payload(self):
+        images = [asdict(image) for image in self.images]
+        for image in images:
+            if not image["source_id"]:
+                del image["source_id"]
         return {"project_type": PROJECT_TYPE, "version": 1, "name": self.name,
                 "description_dir": self.description_dir,
                 "settings": asdict(self.settings) if self.settings is not None else None,
-                "images": [asdict(image) for image in self.images],
+                "images": images,
                 "descriptions": [asdict(item) for item in self.descriptions]}
 
     @contextmanager
     def _locked(self):
+        if self.production:
+            with shared.manifest_lock(self.file):
+                current = self.load_production(self.file)
+                if current._snapshot != self._snapshot:
+                    raise OSError("Image to Text changed in another window. Reopen the project before saving.")
+                yield current
+                self.images, self.descriptions, self.settings = current.images, current.descriptions, current.settings
+                self._snapshot = current._snapshot
+            return
         lock = QLockFile(str(self.root / ".image-to-text.lock"))
         if not lock.tryLock(3000):
             raise RuntimeError("Another window is updating this project. Try again.")
@@ -185,6 +221,27 @@ class ImageToTextProject:
             self.images, self.descriptions, self.settings = current.images, current.descriptions, current.settings
         finally:
             lock.unlock()
+
+    def _commit(self):
+        if not self.production:
+            save_project(self.file, self._payload())
+            return
+        data = shared.read_manifest(self.file)
+        section = shared.update_section(data, shared.DESCRIBER, self._snapshot, self._payload())
+        sources = {}
+        for image in self.images:
+            source = image.source_id
+            if source not in data["resources"]:
+                archived = self.image_path(image)
+                shared.register_output(data, self.file, shared.DESCRIBER, archived)
+                source = archived.relative_to(self.file.parent).as_posix()
+            sources[image.number] = source
+        for item in self.descriptions:
+            if item.export_path and item.export_path.endswith(".html"):
+                shared.register_output(data, self.file, shared.DESCRIBER,
+                                       self.root / item.export_path, sources[item.image_number])
+        shared.save_manifest(self.file, data)
+        self._snapshot = section
 
     def save(self, settings=None, *, render_story=story_html):
         """Atomically save settings and restore any missing HTML stories."""
@@ -218,7 +275,7 @@ class ImageToTextProject:
                     target = root / "images" / f"{project_name}-{image.number:03d}{revision}{source.suffix}"
                     _write_new_file(target, source.read_bytes())
                     created_files.append(target)
-                    duplicate.images += (replace(image, path=target.relative_to(root).as_posix()),)
+                    duplicate.images += (replace(image, path=target.relative_to(root).as_posix(), source_id=""),)
                 for description in current.descriptions:
                     number = description.number
                     data = None
@@ -252,7 +309,7 @@ class ImageToTextProject:
 
     def _next_file(self, directory, number, suffix, reserved=()):
         folder = self._directory(directory)
-        folder.mkdir(exist_ok=True)
+        folder.mkdir(parents=True, exist_ok=True)
         while True:
             path = folder / f"{self.name}-{number:03d}{suffix}"
             if not path.exists() and not path.is_symlink() and path.name not in reserved:
@@ -292,14 +349,20 @@ class ImageToTextProject:
                 number, new_path = self._next_file("images", number, f"-r01{_IMAGE_SUFFIXES[image.format]}")
                 _write_new_file(new_path, image.data)
                 created_files.append(new_path)
-                archived = ProjectImage(number, new_path.relative_to(self.root).as_posix(), source.name, digest)
+                source_id = ""
+                if self.production and source.is_relative_to(self.file.parent):
+                    key = source.relative_to(self.file.parent).as_posix()
+                    if shared.available_resources(self.file).get(key, {}).get("type") == "image":
+                        source_id = key
+                archived = ProjectImage(number, new_path.relative_to(self.root).as_posix(), source.name,
+                                        digest, source_id)
                 self.images += (archived,)
             _write_new_file(export_path, data)
             created_files.append(export_path)
             description = ProjectDescription(description_number, archived.number, prompt, model, max_tokens,
                                              result, export_path.relative_to(self.root).as_posix())
             self.descriptions += (description,)
-            save_project(self.file, self._payload())
+            self._commit()
         except BaseException:
             for path in reversed(created_files):
                 path.unlink(missing_ok=True)
@@ -329,7 +392,7 @@ class ImageToTextProject:
             if existing is None:
                 if not matches and (source.exists() or source.is_symlink()):
                     warning = "Original image changed or is a symbolic link; its described snapshot was archived and the source was kept."
-            elif archived != existing:
+            elif existing is not None and archived != existing:
                 warning = "The archived image changed; a new image snapshot was saved and the existing file was kept."
         return archived, description, warning
 
@@ -366,7 +429,7 @@ class ImageToTextProject:
                 descriptions.append(description)
             self.descriptions = tuple(descriptions)
             if created_files or force:
-                save_project(self.file, self._payload())
+                self._commit()
         except BaseException:
             for path in reversed(created_files):
                 path.unlink(missing_ok=True)
@@ -384,7 +447,7 @@ class ImageToTextProject:
                 return path
             current.descriptions = tuple(updated if item.number == number else item for item in current.descriptions)
             try:
-                save_project(current.file, current._payload())
+                current._commit()
             except BaseException:
                 path.unlink(missing_ok=True)
                 raise
