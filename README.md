@@ -74,7 +74,7 @@ short descriptions and links to each user manual.
 | Character Editor | `venice-ai-character-editor` | Manage global and project-local characters, generate matching front, side and back views from text or reference images, and refine each image. |
 | Video Generator | `venice-ai-video` | Create a video with reusable characters, stitch sequential clips and keep numbered renders. |
 | Video Project Builder | `venice-ai-video-project` | Build music videos with reusable scenes, vocal isolation, lyric SRT timing, title cards, previews, and captioned renders. |
-| Music Slideshow | `venice-ai-slideshow-project` | Combine WAV or MP3 soundtracks with still images, local MP4 clips, transitions, title cards and timed lyrics. |
+| Music Slideshow | `venice-ai-slideshow-project` | Plan scenes from timed lyrics and combine WAV or MP3 soundtracks with stills, MP4 clips, transitions and titles. |
 | Non-linear Video Editor (NLVE) | `venice-ai-nlve` | Assemble video, still images, mono and stereo audio, title cards and subtitles on a multitrack timeline, mix tracks with live volume and balance, apply clip fades and reverb, and render MP4. |
 | Suno Music Project | `suno-ai-music-project` | Draft lyrics and styles with Venice, generate songs with Suno, and embed Venice cover art in MP3s. |
 | Suno Library CLI | `suno-library` | Search your songs, export metadata and lyrics, check download credits, download MP3/WAV files, and play saved tracks. |
@@ -734,6 +734,29 @@ Choose **File → Theme → Light** or **Dark** to change the appearance. The ap
 <p align="center">
   <img src="images/slideshow-project/title-render.png" alt="Music Slideshow showing a five-second MP4 title with a caption and a quarter-second fade" width="85%">
 </p>
+
+### Plan image prompts from timed lyrics
+
+1. Set the slide durations on **Slides**. For a vocal song, use **Lyrics &
+   Subtitles** to generate or import the song-relative SRT. For an instrumental,
+   use an overall visual style or a planning brief.
+2. On **Slides**, choose **Plan Image Prompts…**. Enter a **Planning brief**
+   describing the story and recurring subjects. The app also uses **Overall
+   visual style**, the title prompt, existing slide directions and selected
+   character descriptions.
+3. Choose **Plan Prompts**. The number on the button shows how many prompts
+   the planner will write. Venice's default text model uses credits for this
+   step. By default the app fills blank prompts. Choose **Replace existing
+   prompts** to revise them. Slides with a local image or MP4 keep their media.
+4. Review and edit the saved prompts before generating images.
+
+![Plan Image Prompts dialog with a brief for 29 slides](images/slideshow-project/plan-image-prompts.png)
+
+Each slide gets one scene for its entire display window. For example, a slide
+from 10 to 20 seconds uses all lyrics overlapping that interval. A line that
+spans 20 seconds gives context to both adjacent slides. The slide change stays
+at 20 seconds. During instrumental gaps the model uses the surrounding scenes.
+The opening title plays before the song and adds no offset to the planning times.
 
 ### Play a title video before the music
 

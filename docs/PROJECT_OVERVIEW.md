@@ -161,6 +161,10 @@ MP4 clips from Video Generator. Each
 slide has its own prompt and duration, and the application adjusts the final
 slide to complete the soundtrack.
 
+**Plan Image Prompts…** uses a Venice text model to write a scene for each
+slide's full display time. The visual brief, style and overlapping lyrics
+guide the composition. The slide durations determine when images change.
+
 An opening title can be a still or a silent MP4. The song and timed lyrics
 start after the title finishes. Adjustable FFmpeg transitions connect the
 title and slides. Choose cuts, fades, crossfades, dissolves, wipes,
