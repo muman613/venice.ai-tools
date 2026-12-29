@@ -14,7 +14,7 @@ download requirements depend on your account.
 
 ## 1. Workflow at a glance
 
-1. Create a music project in a parent directory of your choice.
+1. Create a music project in the shared project directory.
 2. Authorize your Suno account and choose a music-generation model.
 3. Enter a song idea and choose a Venice text model.
 4. Generate the lyrics and musical style, then review the editable draft.
@@ -136,8 +136,7 @@ of source control and project files.
 
 ![New Project dialog with Northern Lights entered as the project name](../images/suno-music-project/02-new-project.png)
 
-3. Choose an existing parent directory, such as `~/Music/Projects`.
-4. The application creates a project subdirectory, a JSON project file, and the
+3. The application creates a subdirectory under **Projects**, a JSON project file, and the
    audio, metadata and character folders. The project file and audio directory appear at
    the top of the window.
 

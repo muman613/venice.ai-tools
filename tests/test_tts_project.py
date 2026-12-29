@@ -23,6 +23,30 @@ class TtsProjectTests(unittest.TestCase):
             (self.source / name).write_text("A document", encoding="utf-8")
         self.settings = dict(model="tts-kokoro", voice="af_sky", response_format="mp3", review_html=False)
 
+    def test_imported_documents_survive_a_move_and_do_not_duplicate_on_rescan(self):
+        """Keep independent copies of same-named documents while deduplicating scan roots."""
+        project, manifest = TtsProject.create(self.root, "Portable", copy_sources=True)
+        source = self.root / "sources"
+        for folder in ("first", "second"):
+            document = source / folder / "chapter.md"
+            document.parent.mkdir(parents=True)
+            document.write_text("Same text", encoding="utf-8")
+        self.assertEqual(project.add_directory(source, **self.settings), 2)
+        project.save(manifest)
+        saved = json.loads(manifest.read_text(encoding="utf-8"))
+        self.assertEqual(saved["output_dir"], "audio")
+        self.assertEqual(saved["files"][0]["source"], "documents/chapter.md")
+        self.assertEqual(saved["files"][0]["output"], "chapter.mp3")
+        moved = self.root / "moved"
+        manifest.parent.rename(moved)
+        restored = TtsProject.load(moved / manifest.name)
+        self.assertEqual(restored.add_directory(source, **self.settings), 0)
+        self.assertEqual([job.source.name for job in restored.jobs], ["chapter.md", "chapter-2.md"])
+        for job in restored.jobs:
+            self.assertEqual(job.source.parent, moved / "documents")
+            job.origin.unlink()
+            self.assertEqual(job.source.read_text(), "Same text")
+
     def test_recursive_import_and_round_trip(self):
         """Keep file order, unique destinations and per-file settings across a move."""
         files = scan_directory(self.source)

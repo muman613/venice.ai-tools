@@ -51,7 +51,7 @@ def add_directory(project, directory, add_files, *, exclude=None):
 
 def scan_directories(project, *, exclude=None):
     """Find new documents in saved folders, including overlapping trees only once."""
-    known = {job.source for job in project.jobs}
+    known = _sources(project)
     files = []
     for root in project.directories:
         for path in scan_directory(root, exclude=exclude):
@@ -95,10 +95,12 @@ def create_project_root(parent, name):
     return root
 
 
-def create_project(project_class, parent, name, directory, filename):
+def create_project(project_class, parent, name, directory, filename, *, copy_sources=False):
     """Create the project folder, output directory and initial manifest together."""
     root = create_project_root(parent, name)
     project = project_class(root / directory)
+    if copy_sources:
+        project.source_root = root
     try:
         project.output_dir.mkdir()
         project.save(root / filename)
@@ -110,10 +112,14 @@ def create_project(project_class, parent, name, directory, filename):
     return project, root / filename
 
 
+def _sources(project):
+    return {path for job in project.jobs for path in (job.source, job.origin) if path}
+
+
 def add_documents(project, files, extension, make_job, *, exclude_output=False):
     """Append distinct documents with stable, collision-free output names."""
-    sources = {job.source for job in project.jobs}
-    excluded = project.output_dir.resolve() if exclude_output else None
+    sources = _sources(project)
+    excluded = project.output_dir.resolve() if exclude_output or project.source_root else None
     added = []
     for filename in files:
         source = Path(filename).resolve(strict=True)
@@ -130,12 +136,22 @@ def add_documents(project, files, extension, make_job, *, exclude_output=False):
     reserved = {job.output.name.casefold() for job in project.jobs}
     if project.output_dir.is_dir():
         reserved.update(path.name.casefold() for path in project.output_dir.iterdir())
+    jobs = []
     for source in added:
+        origin = None
+        if project.source_root and not source.is_relative_to(project.source_root):
+            from modules.video_project import project_asset
+
+            origin = source
+            source = project_asset(project.source_root, origin, "documents", reuse=False)
         name = f"{source.stem}{extension}"
         number = 2
         while name.casefold() in reserved:
             name = f"{source.stem}-{number}{extension}"
             number += 1
         reserved.add(name.casefold())
-        project.jobs.append(make_job(source, project.output_dir / name))
-    return len(added)
+        job = make_job(source, project.output_dir / name)
+        job.origin = origin
+        jobs.append(job)
+    project.jobs.extend(jobs)
+    return len(jobs)

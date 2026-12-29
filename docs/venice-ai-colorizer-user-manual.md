@@ -7,11 +7,11 @@ Start **Venice AI Text Colorizer** from the applications menu or run
 `venice-ai-colorizer`. From a source checkout with the dependencies installed,
 run `python venice-ai-colorizer.py`.
 
-![Text Colorizer with four completed reports, the Editorial review dictionary and word frequencies enabled](../images/text-colorizer.png)
+![Text Colorizer with four completed reports, the Sample dictionary and word frequencies enabled](../images/text-colorizer.png)
 
 ## Create a project and add documents
 
-1. Choose **File → New Project…**. Pick a parent folder and enter a project
+1. Choose **File → New Project…**. Enter a project
    name. The app creates a named folder with
    `project.venice-colorizer-project.json` and an `output/` directory.
 2. Choose **Add Files…** to select one or more documents. **Add Directory…**
@@ -19,7 +19,7 @@ run `python venice-ai-colorizer.py`.
    `.html` and `.htm`, including uppercase extensions.
 3. Add more files or scan again to pick up new documents. The app skips
    duplicates, the project's output folder and symbolic links during scans.
-   Hover over a source or output name to see its full path.
+   New projects copy external documents into `documents/`. Hover over a source or output name to see its full path.
 4. Select one or more rows and click **Remove** to take them out of the queue.
    The source documents and any reports stay on disk.
 
@@ -77,6 +77,7 @@ also writes the manifest. Use **File → Open Project…** and select the JSON f
 to resume. Interrupted jobs and completed rows with missing reports return to
 the queue. Missing source files stay listed so you can restore them in place.
 
-Sources inside the project use relative paths. External documents stay at
-their original paths. Move the entire project folder together with its
-`output/` directory to keep the reports with the queue.
+New projects read the copies in `documents/`. Edit those copies to refresh
+reports. Older projects can still reference the original files. Move the entire
+project folder, including `documents/` and `output/`, to keep the reports
+and sources with the queue.

@@ -118,11 +118,8 @@ class SlideshowProject:
     def create(cls, parent, name):
         """Create a project document without replacing an existing project."""
         root = Path(parent).expanduser().resolve(strict=True) / project_slug(name)
-        if root.is_symlink():
-            raise ValueError("Choose a project directory that is not a symbolic link.")
-        file = root / f"{project_slug(name)}{PROJECT_SUFFIX}"
-        if file.exists() or any(root.glob("*.venice-*-project.json")):
-            raise FileExistsError(f"A Venice project already exists in {root}.")
+        root.mkdir()
+        file = root / f"{root.name}{PROJECT_SUFFIX}"
         project = cls(file, {**DEFAULTS, "project_name": name.strip()}, [Slide()])
         project.paths.create()
         with file.open("x", encoding="utf-8") as output:

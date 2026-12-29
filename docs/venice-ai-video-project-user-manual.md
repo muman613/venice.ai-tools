@@ -58,8 +58,7 @@ venice-ai-video-project "/path/to/my-video.venice-video-project.json"
 ```
 
 When you launch without a filename, choose **New Project** or **Open Project…**. The new-project wizard
-asks for a parent directory and project name first. It remembers the parent
-directory and creates a subfolder named after the project. Describe the overall
+shows the shared **Projects directory** and asks for a project name. It creates a subfolder named after the project. Describe the overall
 video style, choose a renderer and its settings, then add media on the final page. **Create Project** saves
 the project and opens it in the editor.
 
@@ -78,7 +77,7 @@ when a compact screen cannot show an entire editor page at once.
 
 ## 3. Quick-start workflow
 
-1. Choose **New Project**, select a parent directory, and enter a project name.
+1. Choose **New Project**, enter a project name.
 2. Describe the overall visual style, then choose a video model, resolution,
    aspect ratio, and maximum segment length.
    **Image-to-video** continues scenes from the preceding final frame.
@@ -107,7 +106,7 @@ at a time. The application must remain open until the project finishes.
 
 ### Project name and output directory
 
-The project name determines the new folder and filename prefix. The wizard
+Change the shared parent in **File → Storage Settings…** before starting the wizard. The project name determines the new folder and filename prefix. The wizard
 converts spaces and unsafe filename characters to hyphens. If the folder
 already exists, the wizard asks before organizing recognizable loose images,
 audio, video, subtitle, and JSON metadata files. Files with the same name get a

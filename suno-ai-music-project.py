@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
+from modules.suite_storage import project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.suno_guitar_drums import (
     DEFAULT_DRUM_STYLE, guitar_drum_paths, import_guitar, parse_alignment, run_guitar_drums,
@@ -685,7 +686,6 @@ class MusicProjectWindow(QMainWindow):
         self.project = project
         self.setWindowTitle(f"{project.data['project_name']} — Suno AI Music Project")
         self._update_project_label()
-        self.settings.setValue("project_parent", str(project.file.parent.parent))
         self._set_draft(project.data["draft"])
         self._refresh_history()
         self._update_controls()
@@ -713,18 +713,14 @@ class MusicProjectWindow(QMainWindow):
         return True
 
     def new_project(self):
-        """Ask for a project name and parent directory, then create the manifest."""
+        """Create a named music project in the suite project directory."""
         if self.project and not self.save_project():
             return
         name, accepted = QInputDialog.getText(self, "New Suno Music Project", "Project name")
         if not accepted:
             return
-        parent = QFileDialog.getExistingDirectory(self, "Choose project parent directory",
-                   self.settings.value("project_parent", str(Path.home())))
-        if not parent:
-            return
         try:
-            self._show_project(MusicProject.create(parent, name))
+            self._show_project(MusicProject.create(project_directory(create=True), name))
         except Exception as exc:
             QMessageBox.warning(self, "Cannot create project", str(exc))
 
@@ -733,7 +729,7 @@ class MusicProjectWindow(QMainWindow):
         if self.project and not self.save_project():
             return
         file, _ = QFileDialog.getOpenFileName(self, "Open Suno Music Project",
-                  self.settings.value("project_parent", str(Path.home())), f"Suno Music Projects (*{PROJECT_SUFFIX})")
+                  str(project_directory()), f"Suno Music Projects (*{PROJECT_SUFFIX})")
         if file:
             self.open_project(file)
 

@@ -27,6 +27,7 @@ from modules.image_edit_gui import (
 from modules.qt_credentials import api_key_field
 from modules.venice_credentials import has_venice_credentials
 from modules.qt_window import fit_window_to_available_screen
+from modules.suite_storage import project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
 from modules.slideshow_project import DEFAULT_REFERENCE_MODEL, DEFAULT_TEXT_MODEL, TextImageModel, fetch_image_models
@@ -485,7 +486,7 @@ class CharacterEditorWindow(QMainWindow):
         self._load_library()
 
     def _open_project(self):
-        filename, _ = QFileDialog.getOpenFileName(self, "Open Project Library", str(self.project_file or Path.home()),
+        filename, _ = QFileDialog.getOpenFileName(self, "Open Project Library", str(project_directory()),
                                                  "Venice and Suno projects (*.json)")
         if filename and self._confirm_leave():
             try:

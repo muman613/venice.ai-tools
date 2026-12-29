@@ -335,10 +335,10 @@ class ImageToTextProject:
 
     def record_description(self, source, image, result, *, prompt, model, max_tokens, model_name="",
                            render_story=story_html):
-        """Archive the described image and numbered HTML story before removing the original.
+        """Save a project copy of the described image and its numbered HTML story.
 
-        Return the image record, description record, and a warning if an original
-        could not safely be removed. An existing archived image can have many descriptions.
+        Return the image record, description record, and a warning if the source
+        changed. An existing archived image can have many descriptions.
         """
         source = Path(source).absolute()
         digest = hashlib.sha256(image.data).hexdigest()
@@ -353,14 +353,8 @@ class ImageToTextProject:
             archived, description = current._store_description(
                 source, image, digest, result, prompt=prompt, model=model, max_tokens=max_tokens,
                 render_story=render_story, archived=archived)
-            # Remove the original only after its image, HTML story, and manifest have been saved.
             if existing is None:
-                if matches and _source_matches(source, image.data):
-                    try:
-                        source.unlink()
-                    except OSError as exc:
-                        warning = f"Original image could not be removed: {exc}"
-                elif source.exists() or source.is_symlink():
+                if not matches and (source.exists() or source.is_symlink()):
                     warning = "Original image changed or is a symbolic link; its described snapshot was archived and the source was kept."
             elif archived != existing:
                 warning = "The archived image changed; a new image snapshot was saved and the existing file was kept."

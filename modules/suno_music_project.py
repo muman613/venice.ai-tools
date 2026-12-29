@@ -136,10 +136,7 @@ class MusicProject:
             raise NotADirectoryError(parent)
         slug = project_slug(name)
         root = parent / slug
-        if root.is_symlink() or (root.exists() and not root.is_dir()):
-            raise ValueError(f"The project folder cannot be used: {root}")
-        if any(root.glob(f"*{PROJECT_SUFFIX}")):
-            raise FileExistsError(f"A music project already exists in {root}. Open it instead.")
+        root.mkdir()
         file = root / f"{slug}{PROJECT_SUFFIX}"
         project = cls(file, {"version": 2, "project_type": "suno-music", "project_name": name.strip(),
                              "output_directory": ".", "draft": deepcopy(DEFAULT_DRAFT), "generations": []})

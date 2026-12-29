@@ -158,6 +158,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
             Image.new("RGB", (32, 32), "steelblue").save(path)
         for mock in (
             patch.dict(os.environ, {"XDG_DATA_HOME": str(root / "data")}),
+            patch("modules.suite_storage.settings_path", return_value=root / "suite.ini"),
             patch.object(dictionary_menu, "QSettings", return_value=QSettings(
                 str(root / "preferences.ini"), QSettings.IniFormat)),
             patch.object(image_to_text_gui, "get_venice_api_key", return_value=""),
@@ -168,6 +169,10 @@ class ImageToTextDesktopTests(unittest.TestCase):
             self.addCleanup(mock.stop)
 
     def _window(self):
+        from modules import suite_storage
+        locations = {key: self.destination.parent / key for key in suite_storage.DIRECTORIES}
+        locations.update(projects=self.destination, html=self.destination)
+        suite_storage.save_directories(locations)
         window = image_to_text_gui.ImageToTextWindow()
         self.addCleanup(window.close)
         return window
@@ -227,8 +232,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertFalse(window.preview.acceptDrops())
         self.assertEqual(drag_and_drop([first_url])[:2], (False, False))
         self.assertIsNone(window.image_path)
-        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
-              patch.object(QInputDialog, "getText", return_value=("Drop Project", True))):
+        with patch.object(QInputDialog, "getText", return_value=("Drop Project", True)):
             window.new_project_action.trigger()
         self.assertTrue(window.preview.acceptDrops())
         self.assertIn("Drag and drop", window.preview.text())
@@ -264,7 +268,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         with patch.object(window, "_start_request") as request:
             window.describe_button.click()
             request.call_args.args[2](image_to_text.ImageDescription("A blue square.", False))
-        self.assertFalse(self.first.exists())
+        self.assertTrue(self.first.exists())
         self.assertEqual(window.image_path.name, "Drop Project-001-r01.png")
         self.assertIn("A blue square.", (window.project.root / "descriptions" / "Drop Project-001.html").read_text())
         self.assertTrue(window.preview.acceptDrops())
@@ -422,8 +426,8 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(menu.active, legacy)
         self.assertEqual(self._window().dictionary_menu.active, legacy)
 
-    def test_save_reuses_successful_destination_and_current_image_name(self):
-        """Remember the last export directory through image changes and relaunches."""
+    def test_save_uses_shared_destination_and_current_image_name(self):
+        """Use the suite HTML default through image changes and relaunches."""
         window = self._window()
         window.open_image(self.first)
         window.response.setPlainText("First description.")
@@ -431,7 +435,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         output = self.destination / "custom-name.html"
         with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")) as dialog:
             window.save_action.trigger()
-            self.assertEqual(dialog.call_args.args[2], str(self.first.with_suffix(".html")))
+            self.assertEqual(dialog.call_args.args[2], str(self.destination / "first.html"))
         self.assertIn("First description.", output.read_text())
 
         window.open_image(self.second)
@@ -443,7 +447,6 @@ class ImageToTextDesktopTests(unittest.TestCase):
             with patch.object(QFileDialog, "getSaveFileName", return_value=(selection, "")) as dialog:
                 window.save_button.click()
                 self.assertEqual(dialog.call_args.args[2], str(suggested))
-            self.assertEqual(window.settings.value("paths/output"), str(self.destination))
         window.close()
 
         reopened = self._window()
@@ -533,8 +536,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         """Create and reopen a project through File, export stories, and browse history."""
         root = self.destination / "Cedar Lake"
         window = self._window()
-        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
-              patch.object(QInputDialog, "getText", return_value=("Cedar Lake", True))):
+        with patch.object(QInputDialog, "getText", return_value=("Cedar Lake", True)):
             window.new_project_action.trigger()
         self.assertIsNotNone(window.project)
         self.assertEqual(window.project.root, root)
@@ -555,7 +557,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self._select_image(window.open_action.trigger, self.first)
         self.assertTrue(self.first.exists(), "Loading alone must leave the source in place")
         describe("First description")
-        self.assertFalse(self.first.exists())
+        self.assertEqual(self.first.read_bytes(), first_bytes)
         self.assertEqual(window.image_path, root / "images" / "Cedar Lake-001-r01.png")
         self.assertEqual(window.image_path.read_bytes(), first_bytes)
         self.assertEqual(window.history_images.count(), 1)
@@ -567,14 +569,15 @@ class ImageToTextDesktopTests(unittest.TestCase):
         describe("Another description of the first image")
         self.assertEqual(len(window.project.images), 1)
         self.assertIn("Another description of the first image", (root / "descriptions" / "Cedar Lake-002.html").read_text())
-        start, _ = self._select_image(window.open_action.trigger, self.second)
+        start, selected = self._select_image(window.open_action.trigger, self.second)
         self.assertEqual(start, str(self.first.parent))
+        self.assertEqual(selected, [str(self.first)])
         model = image_to_text.VisionModel("other-vision", "Other Vision", 1, 2)
         window._set_models([model])
         window.model_combo.setCurrentIndex(1)
         window.max_tokens.setValue(2048)
         describe("Second image")
-        self.assertFalse(self.second.exists())
+        self.assertTrue(self.second.exists())
         self.assertEqual(window.image_path, root / "images" / "Cedar Lake-002-r01.png")
         self.assertEqual(window.history_images.count(), 2)
         self.assertIn("Second image", (root / "descriptions" / "Cedar Lake-003.html").read_text())
@@ -618,11 +621,10 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertFalse(reopened.tabs.isTabEnabled(1))
 
     def test_project_failed_request_and_archive_retry_keep_source_safe(self):
-        """Only remove the image after a successful request and committed project history."""
+        """Keep the original image through failure, retry and a successful project save."""
         root = self.destination / "Retry Project"
         window = self._window()
-        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
-              patch.object(QInputDialog, "getText", return_value=("Retry Project", True))):
+        with patch.object(QInputDialog, "getText", return_value=("Retry Project", True)):
             window.new_project_action.trigger()
         window.open_image(self.first)
         window.key_edit.setText("offline-test-key")
@@ -650,25 +652,19 @@ class ImageToTextDesktopTests(unittest.TestCase):
         with patch.object(image_to_text_gui, "describe_image") as request:
             window.save_button.click()
             request.assert_not_called()
-        self.assertFalse(self.first.exists())
+        self.assertTrue(self.first.exists())
         document = (root / "descriptions" / "Retry Project-001.html").read_text()
         self.assertIn('class="match-positive-', document)
         self.assertEqual(window.project.descriptions[0].result, result)
 
-    def test_new_project_name_is_requested_only_after_directory_selection(self):
-        """Cancel either wizard step without creating anything and preserve an existing project."""
+    def test_new_project_name_cancel_preserves_project(self):
+        """Cancel naming without creating anything and preserve an existing project."""
         window = self._window()
-        with (patch.object(QFileDialog, "getExistingDirectory", return_value=""),
-              patch.object(QInputDialog, "getText") as name_dialog):
-            window.new_project_action.trigger()
-            name_dialog.assert_not_called()
-        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
-              patch.object(QInputDialog, "getText", return_value=("Canceled", False))):
+        with patch.object(QInputDialog, "getText", return_value=("Canceled", False)):
             window.new_project_action.trigger()
         self.assertEqual(list(self.destination.iterdir()), [])
         self.assertIsNone(window.project)
-        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
-              patch.object(QInputDialog, "getText", return_value=("Named Project", True))):
+        with patch.object(QInputDialog, "getText", return_value=("Named Project", True)):
             window.new_project_button.click()
             existing = window.project
             window.new_project_button.click()
@@ -736,8 +732,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertFalse(window.save_project_action.isEnabled())
         self.assertFalse(window.save_project_as_action.isEnabled())
         self.assertEqual(window.save_action.shortcut().toString(), "Ctrl+S")
-        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
-              patch.object(QInputDialog, "getText", return_value=("Original", True))):
+        with patch.object(QInputDialog, "getText", return_value=("Original", True)):
             window.new_project_action.trigger()
         original = window.project
         self.assertEqual(window.save_project_action.shortcut().toString(), "Ctrl+S")
@@ -776,8 +771,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertEqual(original_file.read_bytes(), original_bytes)
         reopened.prompt.setPlainText("Copy-only draft")
         reopened.max_tokens.setValue(4000)
-        with (patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.destination)),
-              patch.object(QInputDialog, "getText", return_value=("Duplicate", True))):
+        with patch.object(QInputDialog, "getText", return_value=("Duplicate", True)):
             reopened.save_project_as_action.trigger()
             for _ in range(100):
                 QTest.qWait(10)
@@ -816,7 +810,7 @@ class ImageToTextProjectTests(unittest.TestCase):
                                                prompt="Describe it", model="vision", max_tokens=1024)
 
     def test_failed_manifest_write_leaves_original_and_allows_retry(self):
-        """Never remove the source before the new image and description are recorded."""
+        """Keep the source and publish a separate copy only after a successful retry."""
         with patch.object(image_to_text_project, "save_project", side_effect=OSError("disk full")):
             with self.assertRaisesRegex(OSError, "disk full"):
                 self._record()
@@ -826,7 +820,8 @@ class ImageToTextProjectTests(unittest.TestCase):
         self.assertEqual(self.project.descriptions, ())
         image, description, warning = self._record()
         self.assertFalse(warning)
-        self.assertFalse(self.source.exists())
+        self.assertEqual(self.source.read_bytes(), self.image.data)
+        self.assertFalse(self.source.samefile(self.project.image_path(image)))
         self.assertEqual(image.path, "images/My Project-001-r01.jpg")
         self.assertEqual(description.image_number, image.number)
         self.assertEqual(description.export_path, "descriptions/My Project-001.html")

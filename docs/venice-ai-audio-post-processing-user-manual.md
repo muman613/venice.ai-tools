@@ -33,8 +33,7 @@ using **Publish Saved Mix** in the production window.
 ## Create a project
 
 1. Select **File → New Project…** or **New from audio…** and choose one or multiple audio files.
-2. Choose the parent folder for the new project. The application creates a
-   uniquely named folder and imports the recordings, initially positioned at
+2. The application creates a uniquely named folder under **Projects** and imports the recordings, initially positioned at
    zero seconds.
 3. Choose a recording from the **Recording** selector and select
    **Play recording source** to audition it. Use the playback slider

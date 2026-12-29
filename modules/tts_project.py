@@ -27,6 +27,7 @@ class SpeechJob:
     review_html: bool
     status: str = "queued"
     error: str = ""
+    origin: Path | None = None
 
 
 @dataclass
@@ -36,11 +37,12 @@ class TtsProject:
     output_dir: Path | None = None
     jobs: list[SpeechJob] = field(default_factory=list)
     directories: list[Path] = field(default_factory=list)
+    source_root: Path | None = None
 
     @classmethod
-    def create(cls, parent, name):
+    def create(cls, parent, name, *, copy_sources=False):
         """Create a named folder and empty manifest, returning the project and JSON path."""
-        return create_project(cls, parent, name, "audio", PROJECT_FILE)
+        return create_project(cls, parent, name, "audio", PROJECT_FILE, copy_sources=copy_sources)
 
     def add_files(self, files, *, model, voice, response_format, review_html):
         """Append new documents once, reserving unique output names across the queue."""
@@ -55,7 +57,7 @@ class TtsProject:
             return self.add_files(files, model=model, voice=voice,
                                   response_format=response_format, review_html=review_html)
 
-        return document_queue.add_directory(self, directory, add_files)
+        return document_queue.add_directory(self, directory, add_files, exclude=self.output_dir if self.source_root else None)
 
     def save(self, filename):
         """Atomically replace the versioned JSON manifest without embedding source text."""
@@ -65,10 +67,12 @@ class TtsProject:
             "project_type": "venice-tts",
             "version": 1,
             "output_dir": stored_path(self.output_dir, root) if self.output_dir else None,
+            "copy_sources": self.source_root is not None,
             "directories": [stored_path(folder, root) for folder in self.directories],
             "files": [
                 {
                     "source": stored_path(job.source, root),
+                    "origin": stored_path(job.origin, root) if job.origin else None,
                     "output": job.output.name,
                     "model": job.model,
                     "voice": job.voice,
@@ -97,6 +101,8 @@ class TtsProject:
         directory = data.get("output_dir")
         project = cls(read_path(directory, path.parent) if directory is not None else None,
                       directories=read_directories(data, path.parent))
+        if data.get("copy_sources") is True:
+            project.source_root = path.parent
         sources = set()
         outputs = set()
         for index, row in enumerate(data["files"], 1):
@@ -122,5 +128,6 @@ class TtsProject:
                 status = "queued"
             project.jobs.append(SpeechJob(source, output, row["model"], row["voice"],
                                           row["response_format"], row["review_html"],
-                                          status, row.get("error", "")))
+                                          status, row.get("error", ""),
+                                          read_path(row["origin"], path.parent) if row.get("origin") else None))
         return project

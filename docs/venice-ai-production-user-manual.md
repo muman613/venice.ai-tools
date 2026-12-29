@@ -14,8 +14,7 @@ Follow the [suite installation guide](../README.md#installation), then open
 venice-ai-production
 ```
 
-Choose **File → New Production…**, enter a name, and choose its parent
-folder. The app creates a new folder named for the production. To return to it,
+Choose **File → New Production…**, and enter a name. The app creates a new folder under the suite project directory. To return to it,
 choose **File → Open Production…** and select `project.venice-suite.json` in
 that folder. You can also pass the manifest as a command-line argument.
 Use **File → Quit** to close the production manager and **Help → About Venice

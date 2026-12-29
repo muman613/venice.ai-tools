@@ -52,6 +52,7 @@ from modules.tts import (
 from modules.qt_credentials import api_key_field
 from modules.story_project import ChatEntry, StoryProject
 from modules.venice_credentials import has_venice_credentials, require_venice_api_key, CredentialError
+from modules.suite_storage import project_directory, output_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 
@@ -71,7 +72,6 @@ SYSTEM_PROMPT = (
 SETTINGS_ORG = "VeniceAI"
 SETTINGS_APP = "StoryWriter"
 SELECTED_GENRE_SETTING = "story/selected_genre"
-SAVE_DIRECTORY_SETTING = "paths/save_directory"
 TTS_MODEL_SETTING = "tts/model"
 TTS_VOICE_SETTING_PREFIX = "tts/voice"
 GENRES_FILENAME = "venice-ai-story-writer-genres.json"
@@ -1169,8 +1169,7 @@ class StoryWriterWindow(QMainWindow):
         self.models_worker = None
 
     def _choose_project_directory(self, title):
-        start = self.settings.value("paths/project", str(Path.cwd()), str)
-        return QFileDialog.getExistingDirectory(self, title, start)
+        return QFileDialog.getExistingDirectory(self, title, str(project_directory()))
 
     def _can_switch_project(self):
         if self.thread or self.speech_thread or self.pending_send_after_models:
@@ -1185,15 +1184,12 @@ class StoryWriterWindow(QMainWindow):
         return True
 
     def new_project(self):
-        """Create and open a named project under the selected parent directory."""
-        parent = self._choose_project_directory("Choose Project Parent Directory")
-        if not parent:
-            return
+        """Create and open a named project in the suite project directory."""
         name, accepted = QInputDialog.getText(self, "New Project", "Project name")
         if not accepted or not self._can_switch_project():
             return
         try:
-            project = StoryProject.create(parent, name)
+            project = StoryProject.create(project_directory(create=True), name)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Could not create project", str(exc))
             return
@@ -1231,8 +1227,6 @@ class StoryWriterWindow(QMainWindow):
         self.story_display.clear()
         if self.current_entry:
             self.refresh_response_display(self.current_entry.response)
-        if project:
-            self.settings.setValue("paths/project", str(project.root.parent))
         self.update_cost_estimate()
         self.status_label.setText(f"Output folder {project.output_dir}" if project else "Ready")
 
@@ -1624,7 +1618,7 @@ class StoryWriterWindow(QMainWindow):
         filename, _ = QFileDialog.getSaveFileName(
             self,
             "Save story",
-            str(self.last_save_directory()),
+            str(self.last_save_directory(file_format)),
             self.save_file_filter(file_format),
         )
         if not filename:
@@ -1638,27 +1632,21 @@ class StoryWriterWindow(QMainWindow):
         self.remember_save_directory(path)
         self.status_label.setText(f"Saved story to {path.name}")
 
-    def last_save_directory(self):
+    def last_save_directory(self, file_format="md"):
         """Return the project's export directory or the standalone save location."""
         if self.project:
             if self.project.export_directory.is_dir():
                 return self.project.export_directory
             return self.project.output_dir
-        saved_directory = self.settings.value(SAVE_DIRECTORY_SETTING, "", str).strip()
-        if saved_directory:
-            path = Path(saved_directory).expanduser()
-            if path.is_dir():
-                return path
-        return Path.cwd()
+        kind = {"html": "html", "mp3": "audio"}.get(file_format, "markdown")
+        return output_directory(kind)
 
     def remember_save_directory(self, file_path):
-        """Persist the parent directory of a successfully saved file."""
+        """Remember the export location within the active story project."""
         directory = Path(file_path).expanduser().resolve().parent
         if self.project:
             self._set_export_directory(directory)
             return
-        self.settings.setValue(SAVE_DIRECTORY_SETTING, str(directory))
-        self.settings.sync()
 
     @staticmethod
     def save_file_filter(file_format):
@@ -1759,7 +1747,7 @@ class StoryWriterWindow(QMainWindow):
         filename, _ = QFileDialog.getSaveFileName(
             self,
             "Export rendered HTML",
-            str(self.last_save_directory()),
+            str(self.last_save_directory("html")),
             "HTML files (*.html);;All files (*)",
         )
         if not filename:
@@ -1791,7 +1779,7 @@ class StoryWriterWindow(QMainWindow):
             QMessageBox.warning(self, "Missing API key", "Enter your Venice AI API key first.")
             return
 
-        suggested_path = self.last_save_directory() / datetime.now().strftime(
+        suggested_path = self.last_save_directory("mp3") / datetime.now().strftime(
             "story-%Y%m%d-%H%M%S.mp3"
         )
         filename, _ = QFileDialog.getSaveFileName(

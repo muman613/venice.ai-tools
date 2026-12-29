@@ -44,14 +44,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from modules.music_video import stored_project_path
 from modules.tts import get_venice_api_key
 from modules.qt_credentials import api_key_field
 from modules.venice_credentials import has_venice_credentials, require_venice_api_key
 from modules.qt_window import fit_window_to_available_screen
+from modules.suite_storage import new_project_file, output_directory, project_destination, project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_pricing import image_unit_price, model_pricing
-from modules.video_project import Character, load_characters
+from modules.video_project import Character, load_characters, project_asset
 
 
 API_BASE_URL = "https://api.venice.ai/api/v1"
@@ -65,7 +67,6 @@ DEFAULT_MODEL = "venice-sd35"
 HTTP_TIMEOUT = (30, 240)
 SETTINGS_ORG = "VeniceAI"
 SETTINGS_APP = "ImageGeneration"
-OUTPUT_DIR_SETTING = "paths/output_dir"
 PROMPT_DIR_SETTING = "paths/prompt_dir"
 GENERATION_LOG_FILENAME = "venice-image-gen.log"
 FORM_SETTINGS_GROUP = "generation_form"
@@ -750,7 +751,7 @@ class ImageGenerationWindow(QMainWindow):
 
         self.output_dir_edit = QLineEdit()
         self.output_dir_edit.setReadOnly(True)
-        self.output_dir_edit.setText(self.settings.value(OUTPUT_DIR_SETTING, "", str))
+        self.output_dir_edit.setText(str(output_directory("images")))
 
         self.output_dir_button = QPushButton("Choose")
         self.output_dir_button.clicked.connect(self.choose_output_dir)
@@ -1225,9 +1226,21 @@ class ImageGenerationWindow(QMainWindow):
         )
         if not dirname:
             return
+        if self.project_path:
+            try:
+                project_destination(self.project_path.parent, dirname)
+            except ValueError as exc:
+                QMessageBox.warning(self, "Output directory", str(exc))
+                return
         self.output_dir_edit.setText(dirname)
-        if self.project_path is None:
-            self.settings.setValue(OUTPUT_DIR_SETTING, dirname)
+
+    def refresh_storage_defaults(self):
+        """Apply the shared image destination to the standalone form."""
+        directory = str(output_directory("images"))
+        if self.project_path:
+            self.standalone_output = (directory, self.standalone_output[1])
+        else:
+            self.output_dir_edit.setText(directory)
 
     def project_output(self):
         """Return the output settings currently shown in the form."""
@@ -1245,7 +1258,9 @@ class ImageGenerationWindow(QMainWindow):
 
     def open_project(self):
         """Load the output directory and filename prefix from a project file."""
-        filename, _ = QFileDialog.getOpenFileName(self, "Open image project", "", "Image projects (*.json)")
+        filename, _ = QFileDialog.getOpenFileName(
+            self, "Open image project", str(project_directory()), "Image projects (*.json)"
+        )
         if not filename:
             return
         if not self.confirm_project_change():
@@ -1268,16 +1283,10 @@ class ImageGenerationWindow(QMainWindow):
         self.activate_project(path, output)
 
     def new_project(self):
-        """Create a new image project using the current output directory and prefix."""
-        filename, _ = QFileDialog.getSaveFileName(
-            self, "New image project", "image-project.json", "Image projects (*.json)",
-        )
-        if not filename or not self.confirm_project_change():
+        """Create a named image project with its own output directory."""
+        if not self.confirm_project_change():
             return False
-        path = Path(filename)
-        path = path if path.suffix else path.with_suffix(".json")
-        directory, prefix = self.project_output()
-        return self.write_project(path, output=(directory or str(path.parent.resolve()), prefix))
+        return self.save_project_as()
 
     def activate_project(self, path, output):
         """Apply project output settings and remember the standalone defaults."""
@@ -1297,15 +1306,22 @@ class ImageGenerationWindow(QMainWindow):
         return self.write_project(self.project_path)
 
     def save_project_as(self):
-        """Save the current output settings in a separate project file."""
-        filename, _ = QFileDialog.getSaveFileName(
-            self, "Save image project", str(self.project_path or "image-project.json"),
-            "Image projects (*.json)",
-        )
-        if not filename:
+        """Create a new project folder and retain the current filename prefix."""
+        name, accepted = QInputDialog.getText(self, "Image Project", "Project name")
+        if not accepted:
             return False
-        path = Path(filename)
-        return self.write_project(path if path.suffix else path.with_suffix(".json"))
+        try:
+            path = new_project_file(name, ".json")
+            destination = path.parent / "images"
+            destination.mkdir()
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Save project failed", str(exc))
+            return False
+        if self.write_project(path, output=(str(destination), self.project_output()[1])):
+            return True
+        destination.rmdir()
+        path.parent.rmdir()
+        return False
 
     def write_project(self, path, *, output=None):
         """Atomically write project settings and activate the saved file."""
@@ -1313,7 +1329,8 @@ class ImageGenerationWindow(QMainWindow):
         if not directory or "/" in prefix or chr(92) in prefix:
             QMessageBox.warning(self, "Invalid project settings", "Choose a directory and enter a filename prefix without path separators.")
             return False
-        data = json.dumps({"version": 1, "output_dir": directory, "filename_prefix": prefix}, indent=2)
+        stored = stored_project_path(directory, path.parent)
+        data = json.dumps({"version": 1, "output_dir": stored, "filename_prefix": prefix}, indent=2)
         project_file = QSaveFile(str(path))
         encoded = (data + "\n").encode("utf-8")
         if (
@@ -1674,6 +1691,15 @@ class ImageGenerationWindow(QMainWindow):
 
         parameters = dict(payload)
         if editing:
+            if self.project_path:
+                try:
+                    reference_paths = [
+                        path if isinstance(path, Character) else project_asset(self.project_path.parent, path, "references")
+                        for path in reference_paths
+                    ]
+                except (OSError, ValueError) as exc:
+                    QMessageBox.warning(self, "Reference images", str(exc))
+                    return
             parameters["reference_files"] = [
                 [str(view) for _, view in path.reference_views] if isinstance(path, Character) else str(path)
                 for path in reference_paths

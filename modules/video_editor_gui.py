@@ -22,8 +22,10 @@ from PySide6.QtWidgets import (
 )
 
 from modules.music_video import OperationCancelled
+from modules.video_project import project_asset
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
+from modules.suite_storage import new_project_file, output_directory, project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.video_editor_preview import LivePreviewPlayer, prepare_track_preview
 from modules.video_editor import (
@@ -1041,13 +1043,12 @@ class VideoEditorWindow(QMainWindow):
 
     def _new(self):
         if self._confirm_leave():
-            self._set_project(VideoEditorProject())
-            self.status.setText("New project. Import media or add generated clips.")
+            self._save_as(VideoEditorProject())
 
     def _open(self):
         if not self._confirm_leave():
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Open editor project", "",
+        path, _ = QFileDialog.getOpenFileName(self, "Open editor project", str(project_directory()),
                                               "Editor project (*.nlve.json *.json)")
         if path:
             self._load_project(path)
@@ -1068,19 +1069,24 @@ class VideoEditorWindow(QMainWindow):
             return self._save_as()
         return self._write_project(self.project_file)
 
-    def _save_as(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Save editor project",
-                                              str(self.project_file or "untitled.nlve.json"),
-                                              "Editor project (*.nlve.json)")
-        if not path:
+    def _save_as(self, project=None):
+        name, accepted = QInputDialog.getText(self, "Save editor project", "Project name")
+        if not accepted:
             return False
-        if not path.lower().endswith(".json"):
-            path += ".nlve.json"
-            if Path(path).exists() and QMessageBox.question(
-                    self, "Replace project?", f"Replace {path}?", QMessageBox.Yes | QMessageBox.No
-            ) != QMessageBox.Yes:
-                return False
-        return self._write_project(Path(path).resolve())
+        try:
+            path = new_project_file(name, ".nlve.json")
+            candidate = copy.deepcopy(project or self.project)
+            candidate.assets = [
+                replace(asset, path=str(project_asset(path.parent, asset.path, "media")))
+                for asset in candidate.assets
+            ]
+            candidate.save(path)
+        except (OSError, ValueError) as exc:
+            self._error(exc)
+            return False
+        self._set_project(candidate, path)
+        self.status.setText(f"Saved {path}")
+        return True
 
     def _write_project(self, path):
         try:
@@ -1115,6 +1121,8 @@ class VideoEditorWindow(QMainWindow):
         asset = probe_asset(path)
         if kind is not None and asset.kind != kind:
             raise ValueError("The replacement must have the same media type.")
+        if self.project_file:
+            asset = replace(asset, path=str(project_asset(self.project_file.parent, asset.path, "media")))
         return asset
 
     def _import(self):
@@ -1450,7 +1458,8 @@ class VideoEditorWindow(QMainWindow):
             output = self.preview_path
             self.screen.clear_frame("Rendering preview…")
         else:
-            suggested = self.project_file.with_suffix(".mp4") if self.project_file else Path("output.mp4")
+            suggested = (self.project_file.with_suffix(".mp4") if self.project_file
+                         else output_directory("video") / "output.mp4")
             if self.production_root is not None and self.project_file is not None:
                 name = self.project_file.name.removesuffix(".nlve.json")
                 suggested = self.production_root / "exports" / f"{name}.mp4"

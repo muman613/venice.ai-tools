@@ -12,13 +12,13 @@ Ubuntu, install `libpango-1.0-0` and `libpangoft2-1.0-0` for text layout.
 
 ## Create a project
 
-1. Choose **New Project…**, select the parent directory and enter a project
+1. Choose **New Project…**, enter a project
    name such as `Harbor Light`. The app creates a new folder with that name.
 2. Type in the editor or choose **Import Markdown…** to select a UTF-8
-   `.md` or `.markdown` file. Import moves the original file into `input/`
-   and moves its linked local illustrations into `images/`. The app adds
+   `.md` or `.markdown` file. Import copies the original file into `input/`
+   and copies its linked local illustrations into `images/`. The app adds
    the text to the end of the draft and updates its image paths.
-3. Choose **Add Image** to move another illustration into `images/` and
+3. Choose **Add Image** to copy another illustration into `images/` and
    insert its reference at the cursor. Both import actions save the draft.
    Use **Save Markdown** or **File → Save Project** to save typing changes.
 4. Choose **Open Project…** and select the named folder to resume. Use
@@ -47,9 +47,8 @@ contents. If a filename is already in use, the app adds a suffix such as
 paths such as `../images/harbor-light.png`. Move the entire folder to keep
 those paths valid.
 
-The project takes ownership of imported files. Use copies for files you
-also need in their original locations. If a source cannot be removed after
-the project saves it, the app lists the retained originals.
+Imported files are independent copies. Edits to the originals stay outside
+the project. Edit the working Markdown file to update the story.
 
 ## Open a standalone story
 
@@ -112,7 +111,7 @@ flowing down its left side. Drag the divider to resize either pane.
 ![Add Image with right alignment, wrapping and a width of 40 percent.](../images/illustrated-story-add-image.png)
 
 The app uses the image filename without its extension as the description
-and writes a relative path when possible. In a project, **OK** moves the
+and writes a relative path when possible. In a project, **OK** copies the
 file into `images/` and records it in the JSON. Undo removes the insertion
 from the editor while the image stays in the project. You can edit the description
 in the Markdown. Press **Ctrl+Z** in the editor to undo the insertion.

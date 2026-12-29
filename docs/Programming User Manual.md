@@ -121,7 +121,38 @@ and full-screen modes. `add_about_menu(window, name, purpose)`
 returns the About action in a Help menu, displays the application's name and
 purpose, and credits Michael Uman. Project actions use their native create,
 open and save handlers, including their existing validation and unsaved-work
-checks.
+checks. The File menu includes **Storage Settings…**. The action opens
+`modules.qt_menus.StorageDialog(parent)`, which saves the shared locations
+and emits `saved` on success. A window with `refresh_storage_defaults()`
+can update its standalone form at that point.
+
+#### Shared project and output directories
+
+[modules.suite_storage](../modules/suite_storage.py) uses a single
+`QSettings.IniFormat` file under Qt's `GenericConfigLocation`. The keys
+under `[directories]` are `projects`, `video`, `audio`, `images`,
+`markdown` and `html`. Defaults live in matching folders under
+`~/Venice AI/`. The desktop apps resolve the parent at project creation
+and keep each project's own layout. Low-level project APIs still accept
+explicit parents for embedding, tests and nested production projects.
+
+| API | Behavior |
+| --- | --- |
+| `settings_path()` | Return the shared `venice-ai-tools/settings.ini` path. |
+| `directories()` | Return a fresh mapping of directory keys to `Path` objects, filling missing keys with defaults. |
+| `save_directories(values)` | Validate all six absolute paths, create missing directories and sync the INI file. Raises `ValueError` or `OSError` on failure. |
+| `project_directory(*, create=False)` | Return the resolved parent. With `create=True`, initialize the settings file on first use and ensure the parent exists. |
+| `output_directory(kind)` | Return the standalone directory for an asset type. |
+| `new_project_file(name, suffix)` | Reserve a new named directory and return the manifest path. The caller writes the file. |
+| `project_destination(root, directory)` | Resolve a local destination and reject paths outside the project. |
+| `video_project.project_asset(root, source, folder, *, reuse=True)` | Return an existing internal path or copy a local source to a project subfolder. Reuse identical files by default and suffix name conflicts. |
+
+For example, create a queue using the desktop parent with
+`TtsProject.create(project_directory(create=True), "Narration", copy_sources=True)`.
+The speech and colorizer GUIs enable source copying for new projects using `copy_sources=True`.
+Their manifests record `copy_sources` and, for each imported document,
+an optional `origin` for deduplication during rescans. Processing reads
+`source` inside the project. Older manifests retain their original paths.
 
 - Paths are usually strings or `pathlib.Path` values. Functions that use path methods directly require a `Path` object as documented.
 - Resource paths stored in modern project documents are relative to the project root when the asset is owned by the project. Global and project-local character references are resolved through their respective libraries. Legacy paths may be absolute or relative to the project document.
@@ -608,13 +639,13 @@ text_file_to_mp3(
 | API | Behavior |
 | --- | --- |
 | `scan_directory(directory)` | Return supported files in sorted path order, including subfolders. Skip symbolic links. |
-| `TtsProject(output_dir=None, jobs=[], directories=[])` | Hold a destination directory, ordered `SpeechJob` entries and recursive scan roots. Each instance gets independent lists. |
-| `TtsProject.create(parent, name)` | Create the named directory, `audio/` and `project.venice-tts-project.json`. Return the project and manifest path. |
+| `TtsProject(output_dir=None, jobs=[], directories=[], source_root=None)` | Hold a destination directory, ordered `SpeechJob` entries and recursive scan roots. Each instance gets independent lists. |
+| `TtsProject.create(parent, name, *, copy_sources=False)` | Create the named directory, `audio/` and `project.venice-tts-project.json`. Return the project and manifest path. |
 | `project.add_files(files, *, model, voice, response_format, review_html)` | Add distinct supported files with the given settings and reserve unique MP3 names. Return the number added. |
 | `project.add_directory(directory, *, model, voice, response_format, review_html)` | Save the scan root and import its documents recursively with the supplied settings. Return the number added. |
 | `project.save(filename)` | Atomically write the project JSON. |
 | `TtsProject.load(filename)` | Validate the JSON and return a project. Retain missing sources. Restore interrupted jobs and completed jobs with missing output as queued. |
-| `SpeechJob(source, output, model, voice, response_format, review_html, status="queued", error="")` | Store the source and output as `Path` objects with per-file settings and state. |
+| `SpeechJob(source, output, model, voice, response_format, review_html, status="queued", error="", origin=None)` | Store the source and output as `Path` objects with per-file settings and state. |
 
 `TextToSpeechWindow.start_conversion(*, regenerate=False, clear_output=False)` scans the saved directories and applies the displayed settings to new documents. It processes queued and failed jobs. With `regenerate=True`, the window asks for confirmation and also queues completed jobs with their existing settings. With `clear_output=True`, it confirms regeneration and deletion together, saves the pending queue for an open project and deletes the assigned MP3s before starting the worker. A deletion error stops the run with the jobs queued.
 
@@ -827,6 +858,12 @@ Failed queue and retrieval requests report the segment number and stage.
 `retryable: false` or `provider_content_policy`, even for a transient HTTP status.
 
 The [Video Generator](../venice-ai-video.py) uses version 1 `*.venice-render.json` documents. Its `RenderProject(name, mode, model, output_directory, ...)` dataclass holds a `VideoModelOption` snapshot, `model_settings`, `starting_image`, ordered `reference_images`, `character_names`, the current `prompt` and `retain_intermediate_files`. The mode is `image-to-video` or `text-to-video`. The JSON stores local paths or MediaMan references.
+
+New projects use `new_project_file(name, PROJECT_SUFFIX)`. The generator copies
+local images into the project and stores project-owned inputs, outputs and
+retained scene paths relative to the manifest. Loading resolves them against
+the document's directory and accepts older absolute paths. MediaMan references
+remain URLs.
 
 The optional [MediaMan client](../modules/mediaman.py) runs `mediaman browser --pick`, `download` and `upload` through Qt's `QProcess`. The CLI handles GNOME Keyring, private HTTPS certificates and previews. The transfer dialog reads progress from stderr and the receipt from stdout. The [setup instructions](../README.md#use-mediaman) cover the executable and environment.
 
@@ -1169,7 +1206,7 @@ The Video Project Builder persists the still title model as `music_video.title_i
 
 ### NewProjectWizard (QWizard)
 
-`NewProjectWizard(parent, parent_folder, default_model, create_project)` builds pages for project location, overall style, rendering and media. The callback accepts `(paths, project_file, data, organize_assets)`.
+`NewProjectWizard(parent, parent_folder, default_model, create_project)` builds pages for project location, overall style, rendering and media. The parent field is read-only. The callback accepts `(paths, project_file, data, organize_assets)`.
 
 Model options are expected to supply `model_id`, `label`, `resolutions`, `aspect_ratios` and `durations`. Model pairs identify the generation kind as `"reference"`, `"image"` or `"text"`.
 
@@ -2298,11 +2335,10 @@ Qt. For a desktop interface, use
 `open_image(path, *, remember_source=True)` loads and previews the source, resets the previous
 description, and persists the directory in `QSettings("VeniceAI", "ImageToText")`
 under `paths/input` when `remember_source` is true. Invalid images raise an error without replacing the open
-image or its saved directory. Successful HTML exports persist `paths/output`
-in the same settings when working outside a project. Each value is an independent absolute directory path.
+image or its saved directory. Standalone HTML exports start in `output_directory("html")`.
 The main preview accepts a single local PNG, JPEG, or WebP file from Qt drag and
 drop while a project is open and idle. The drop handler uses `open_image(path)`
-and a copy drop action. Project archival and source removal occur after a
+and a copy drop action. The project saves its own image copy after a
 successful description.
 The desktop prompt library stores each custom prompt under `prompts/custom/`
 in the same settings, using the hexadecimal encoding of the case-folded
@@ -2403,7 +2439,7 @@ flags to Booleans and `css_font_family(font_family)` escapes a CSS font name.
 
 The optional [modules.image_to_text_project](../modules/image_to_text_project.py)
 project API uses a version 1 `project.venice-image-to-text-project.json` manifest
-in a named directory created beneath the selected parent directory. The name
+in a named directory created beneath the suite project directory. The name
 entered in the New Project dialog becomes the project name, and
 `images/` and `descriptions/` contain numbered project-named assets. New images
 use the filename `<project>-<image number>-r01.<extension>` and story exports
@@ -2414,8 +2450,8 @@ plus description numbers, image references, prompts, model IDs, token limits,
 `ImageDescription` values and exported story paths (which may be empty in older projects). The entire directory
 can be relocated without changing its links. Project writes use a lock and an
 atomic JSON update. For a new description generated in **Describe**, the app
-removes the original image only after its exact bytes,
-numbered UTF-8 HTML story, and description record have been saved successfully.
+saves a copy of the exact image bytes, the numbered UTF-8 HTML story and
+the description record. The source stays in its original location.
 
 The optional `settings` object in the version 1 manifest contains the current
 `ProjectSettings(model, max_tokens, prompt, model_name="")`. The GUI initializes
@@ -2431,7 +2467,7 @@ when available.
 | `project.save(settings=None, *, render_story=story_html)` | Atomically save the `ProjectSettings` and existing history and restore missing description files. |
 | `project.restore_missing_descriptions(*, render_story=story_html)` | Restore missing or previously unexported story files from recorded descriptions, preserve existing story files, and return the number of files restored. The GUI invokes this on project open. |
 | `project.save_as(directory, name, *, settings=None, render_story=story_html)` | Create an independent named copy of a project with recorded images, descriptions, and HTML exports. Keep the record numbers and rename assets and relative links for the copy. Return the new `ImageToTextProject`. |
-| `project.record_description(source, image, result, *, prompt, model, max_tokens, model_name="", render_story=story_html)` | Archive an `EditImage` snapshot, automatically create a numbered HTML story, record an `ImageDescription`, and update the project settings. Return `(ProjectImage, ProjectDescription, warning)` where the warning describes any retained or changed original. |
+| `project.record_description(source, image, result, *, prompt, model, max_tokens, model_name="", render_story=story_html)` | Copy an `EditImage` snapshot, automatically create a numbered HTML story, record an `ImageDescription`, and update the project settings. Return `(ProjectImage, ProjectDescription, warning)` with a warning for a changed source or symbolic link. |
 | `project.copy_catalog_entry(suggestion, *, render_story=story_html)` | Load the approved `CatalogSuggestion.source` file, verify its SHA-256 digest, copy the image and description into numbered assets, and save the manifest. Return `(ProjectImage, ProjectDescription, EditImage)` with the loaded snapshot. Preserve the source and project settings. Reject empty descriptions or changed images with `ValueError`. |
 | `project.image_path(image)` | Resolve a `ProjectImage` within the project image directory. |
 | `project.story_name(description)` | Return the numbered story name for its generated or exported description. |
@@ -2443,7 +2479,7 @@ setting. Existing TXT files stay in place. Explicit export creates an HTML
 version and updates the manifest link. Missing stories are rebuilt from
 `ImageDescription.text`.
 
-`paths/project` remembers the parent directory used by the project's directory chooser.
+The project directory chooser starts in `project_directory()`.
 The GUI persists the selected model ID, display name, and completion token
 limit in `generation/model`, `generation/model_name`, and `generation/max_tokens`.
 Opening a project restores its saved instructions, model ID and token limit.
@@ -2704,12 +2740,12 @@ paths are absolute.
 
 | API | Behavior |
 | --- | --- |
-| `ColorizerProject(output_dir, dictionary_uuid=SAMPLE_UUID, include_frequencies=True, jobs=[], directories=[])` | Hold the project options and independent lists of jobs and scan roots. |
-| `ColorizerProject.create(parent, name)` | Create the named folder and return the project and manifest path. |
+| `ColorizerProject(output_dir, dictionary_uuid=SAMPLE_UUID, include_frequencies=True, jobs=[], directories=[], source_root=None)` | Hold the project options and independent lists of jobs and scan roots. |
+| `ColorizerProject.create(parent, name, *, copy_sources=False)` | Create the named folder and return the project and manifest path. |
 | `project.add_files(files)` / `project.add_directory(directory)` | Append distinct documents from paths or a recursive scan, skipping the output folder. The directory method also records the scan root. Both return the added count. |
 | `project.configure(dictionary_uuid, include_frequencies, *, rules_changed=False)` | Update the options and requeue all jobs when either option changes or the rules have been edited. |
 | `project.save(filename)` / `ColorizerProject.load(filename)` | Atomically save or validate and restore the project. Interrupted jobs and missing completed outputs return to the queue. |
-| `ColorizerJob(source, output, status="queued", error="")` | Hold source and report paths, a status and a diagnostic string. |
+| `ColorizerJob(source, output, status="queued", error="", origin=None)` | Hold source and report paths, a status and a diagnostic string. |
 | `job.requeue()` | Set the status to `queued` and clear the error. |
 | `job.render(groups, *, include_frequencies=True)` | Extract readable text and atomically write a standalone HTML report. Raises on failure. The caller tracks job status. |
 
@@ -2720,8 +2756,9 @@ symlinks and the optional excluded tree. `stored_path(path, root)` and
 `read_path(value, root)` convert between filesystem paths and manifest strings.
 `create_project_root(parent, name)` validates the name and creates a new
 folder under an existing parent, returning its path.
-`create_project(project_class, parent, name, directory, filename)` creates a
-project with its output folder and returns the project and manifest path.
+`create_project(project_class, parent, name, directory, filename, *, copy_sources=False)` creates a
+project with its output folder and returns the project and manifest path. With
+`copy_sources=True`, the queue imports external documents into `documents/`.
 `add_documents(project, files, extension, make_job, *, exclude_output=False)`
 calls `make_job(source, output)` for each new document and returns the count.
 
@@ -2763,8 +2800,7 @@ append to the queue. `save_project()` returns a success flag.
 queued and failed reports. With `regenerate=True`, it requeues every report.
 It runs one `ColorizerWorker(job, groups, frequencies, parent)` at a time
 and saves the result after each worker finishes. The window holds
-a project lock and stores the parent folder under `paths/projects` in
-`QSettings("VeniceAI", "TextColorizer")`.
+a project lock and uses the shared project directory.
 See the [Text Colorizer manual](venice-ai-colorizer-user-manual.md).
 
 ## 24. Build a local catalog and video
@@ -2925,16 +2961,15 @@ references are relative to the project root.
   `IllustratedStoryProject.load(directory)` reopens a project directory.
 - `project.root`, `project.file` and `project.draft` give the folder,
   manifest and editable Markdown paths.
-- `project.import_markdown(source, text)` moves the source into `input/`
+- `project.import_markdown(source, text)` copies the source into `input/`
   and linked images into `images/`. It appends the imported text to the
   supplied editor text, saves the result and returns that string.
-- `project.add_image(source, **layout)` moves a local file into `images/`,
+- `project.add_image(source, **layout)` copies a local file into `images/`,
   records it and returns the Markdown reference. Pass the layout keywords
   accepted by `image_markdown`. Insert the reference into the text and
   call `project.save(text)` to write the draft.
-- A failed import preserves the original files. If the project commits but
-  an original cannot be removed, `project.retained` lists its path.
-  Saving a stale project raises `OSError`.
+- Imports preserve original files. A failed import rolls back the new copies
+  and restores the previous draft. Saving a stale project raises `OSError`.
 
 ### Standalone layout
 
@@ -2979,12 +3014,14 @@ PDF into `QPdfView`. Export copies that PDF to the chosen destination.
 ## 27. Reference to Image projects
 
 [modules/reference_to_image.py](../modules/reference_to_image.py) provides a
-project with a separate image destination. The version 1 manifest is
+project with an `output/` directory for generated images. The version 1 manifest is
 `project.venice-reference-to-image-project.json` in the project folder.
 
 - `ReferenceProject.create(parent, name)` creates a named directory and
   default `output/` folder. `ReferenceProject.load(directory)` reads the
   project without making a Venice request.
+- The desktop window uses the suite project directory, copies external local
+  references into `images/` and limits new output destinations to the project folder.
 - `project.root` and `project.file` identify the project and its JSON.
   `project.prompt`, `model_id`, `output_dir`, `references` and `outputs`
   store the request and results. `project.save(filename=None)` writes the

@@ -128,14 +128,13 @@ importing it again.
 
 ### Work with a project
 
-1. Click **New Project…** or choose it from **File**. Select the parent
-   directory where the project should live, then enter the **Project name**
-   and click **OK**. The app immediately creates a folder with that name,
+1. Click **New Project…** or choose it from **File**. Enter the **Project name**
+   and click **OK**. The app creates a folder under the shared **Projects** directory,
    the project manifest, and the `images/` and `descriptions/` directories.
-   For example, choosing `Documents/Projects` and naming the project
+   For example, setting **Projects** to `Documents/Projects` and naming the project
    `Cedar Lake` creates `Documents/Projects/Cedar Lake/`.
 
-   ![New Project name dialog after selecting the parent directory](../images/image-to-text-new-project.png)
+   ![New Project name dialog](../images/image-to-text-new-project.png)
 2. Open an image from your source directory, or drag and drop one PNG, JPEG,
    or WebP file onto the image preview. The drop site is available while a
    project is open and ready for another image. Click **Describe Image** to
@@ -146,15 +145,13 @@ importing it again.
    After Venice returns a description, the app saves the original image bytes
    in the project's `images/` directory with a name such as `Cedar Lake-001-r01.png`.
    Each newly archived source image starts at revision `r01`.
-   Once the image, description file, and project record are saved, the app
-   removes the source file.
-   Failed requests leave the source in place. If a source changes while a request
+   The source file stays in its original location. If it changes while a request
    is running, the app archives the described snapshot and keeps the changed file.
 3. After each successful description, the app automatically saves a numbered
    story such as `Cedar Lake-001.html` in the project's `descriptions/` directory.
    Each new description gets its own number. **Save HTML** can save a copy again
    or restore a missing file. It reuses the existing file when the contents match.
-4. Continue opening images from your source directory. The app moves and names
+4. Continue opening images from your source directory. The app copies and names
    each described image in the same project. Describing an archived image again
    adds another description linked to that image using its existing filename.
 
@@ -171,8 +168,7 @@ token limit, and instructions in the project manifest. Successful descriptions
 also update these settings automatically. **Save HTML** (`Ctrl+Alt+S` while
 a project is open) exports the selected description as a numbered HTML file.
 
-Choose **File → Save Project As…** (`Ctrl+Shift+S`), select the destination
-parent directory, and enter a name for the copy. The app creates an independent
+Choose **File → Save Project As…** (`Ctrl+Shift+S`), enter a name for the copy. The app creates an independent
 project directory containing the recorded history, images, and exported stories,
 renames copied files using the new project name, and switches to the copy.
 
@@ -215,19 +211,16 @@ uses the selected font immediately. The preference is remembered across restarts
 
 **Open Image…** remembers the directory of the last source image you successfully
 opened. While an image is loaded, opening the file picker again selects that
-image in the list if it is still in the source directory. After a project moves
-the image, the picker returns to the remembered source directory. After
+image in the list if it is still in the source directory. After
 restarting the app, the picker opens in the remembered source directory.
 
 ![Open Image dialog with the loaded cedar-lake-poster.png selected](../images/image-to-text-open-dialog.png)
 
-Outside a project, **Save HTML…** initially suggests an `.html` file beside the source image. After
-you save a description, subsequent saves suggest the current image's name in
-the last successful export directory, even after restarting the app. You can
-choose a different directory whenever you save. Canceling or encountering a
-file error keeps your previous directory preference.
+Outside a project, **Save HTML…** suggests the current image's name with an
+`.html` extension in the suite HTML folder. Set it in **File → Storage Settings…**.
+You can choose a different location for a single export.
 
-![Save Description dialog returning to the descriptions directory and suggesting forest-trail.html](../images/image-to-text-save-dialog.png)
+![Save Description dialog using the HTML directory and suggesting forest-trail.html](../images/image-to-text-save-dialog.png)
 
 ### Cost and billing
 

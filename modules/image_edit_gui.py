@@ -17,6 +17,7 @@ from modules.image_edit import DEFAULT_MODEL, EditImage, EditModel, EditSession,
 from modules.qt_credentials import api_key_field
 from modules.venice_credentials import has_venice_credentials
 from modules.qt_window import fit_window_to_available_screen
+from modules.suite_storage import output_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
 from modules.tts import get_venice_api_key
@@ -477,7 +478,7 @@ class ImageEditorWindow(QMainWindow):
         """Export the selected revision to a user-chosen file."""
         index = self.session.current_index
         filename = f"{self.source_path.stem}-edit-{index:02d}.png" if index else f"{self.source_path.stem}-original.png"
-        directory = self.settings.value("paths/output", str(self.source_path.parent), str)
+        directory = output_directory("images")
         path, selected_filter = QFileDialog.getSaveFileName(self, "Save Image", str(Path(directory) / filename), SAVE_FILTER)
         if not path:
             return
@@ -500,7 +501,6 @@ class ImageEditorWindow(QMainWindow):
             QMessageBox.warning(self, "Save failed", str(exc))
             return
         self.saved_revisions.add(index)
-        self.settings.setValue("paths/output", str(target.parent))
         self.statusBar().showMessage(f"Saved {target}.")
 
     def start_request(self, operation, on_success, message):

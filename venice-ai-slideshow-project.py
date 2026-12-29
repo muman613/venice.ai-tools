@@ -24,6 +24,7 @@ from modules.image_edit import EditImage, EditModel
 from modules.music_video import OperationCancelled, TITLE_CAPTION_POSITIONS, parse_srt, validate_cues
 from modules.project_wizard import read_lyrics_file
 from modules.qt_window import fit_window_to_available_screen
+from modules.suite_storage import project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
 from modules.slideshow_project import (
@@ -425,18 +426,14 @@ class SlideshowWindow(QMainWindow):
             name, okay = QInputDialog.getText(self, "New Slideshow Project", "Project name")
             if not okay or not name.strip():
                 return
-            parent = QFileDialog.getExistingDirectory(self, "Choose parent folder", self.preferences.value("last_parent", str(Path.home())))
-            if not parent:
-                return
             if self.project:
                 self._save()
-            self.project = SlideshowProject.create(parent, name)
-            self.preferences.setValue("last_parent", parent)
+            self.project = SlideshowProject.create(project_directory(create=True), name)
             self._populate_project()
         self._guard(create)
 
     def _choose_project(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Open Slideshow Project", self.preferences.value("last_parent", str(Path.home())), PROJECT_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, "Open Slideshow Project", str(project_directory()), PROJECT_FILTER)
         if path:
             self._guard(lambda: self._open_project(path))
 
@@ -444,7 +441,6 @@ class SlideshowWindow(QMainWindow):
         if self.project:
             self._save()
         self.project = SlideshowProject.load(path)
-        self.preferences.setValue("last_parent", str(self.project.file.parent.parent))
         self._populate_project()
 
     def _populate_project(self):

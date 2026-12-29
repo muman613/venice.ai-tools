@@ -1,7 +1,6 @@
 """Store a portable Illustrated Story draft, original Markdown inputs and images."""
 
 from contextlib import contextmanager
-import filecmp
 import json
 from pathlib import Path
 import re
@@ -13,7 +12,7 @@ from PySide6.QtCore import QIODevice, QLockFile, QSaveFile
 from modules.document_queue import create_project_root
 from modules.illustrated_story import image_markdown
 from modules.markdown_converter import markdown_body
-from modules.video_project import publish_new_file
+from modules.video_project import project_asset
 
 
 PROJECT_FILE = "project.venice-illustrated-story-project.json"
@@ -52,7 +51,6 @@ class IllustratedStoryProject:
         self.images = []
         self._snapshot = None
         self._draft = b""
-        self.retained = []
 
     @property
     def file(self):
@@ -172,26 +170,17 @@ class IllustratedStoryProject:
             return source
         if source.is_relative_to(self.root):
             raise ValueError(f"Choose a file outside the project or in {folder}/.")
-        destination = directory / source.name
-        count = 1
-        while True:
-            try:
-                publish_new_file(source, destination)
-                installed[source] = destination
-                return destination
-            except FileExistsError:
-                count += 1
-                destination = directory / f"{source.stem}-{count}{source.suffix}"
+        destination = project_asset(self.root, source, folder, reuse=False)
+        installed[source] = destination
+        return destination
 
     @contextmanager
     def _importing(self):
-        # Publish complete project files before removing any source. A failed
-        # import must leave the previous draft and originals available.
+        # Roll back only the copies created by this import.
         with self._editing():
             installed = {}
             inputs, images = self.inputs.copy(), self.images.copy()
             old_draft = self._draft
-            self.retained = []
             try:
                 yield installed
                 self._save_manifest()
@@ -203,14 +192,6 @@ class IllustratedStoryProject:
                 for destination in installed.values():
                     destination.unlink(missing_ok=True)
                 raise
-            for source, destination in installed.items():
-                try:
-                    if not filecmp.cmp(source, destination, shallow=False):
-                        self.retained.append(source)
-                    else:
-                        source.unlink()
-                except OSError:
-                    self.retained.append(source)
 
     def _image(self, source, installed):
         path = Path(source).resolve(strict=True)
@@ -223,7 +204,7 @@ class IllustratedStoryProject:
         return destination
 
     def add_image(self, source, **layout):
-        """Move an image into images/ and return its working Markdown reference."""
+        """Copy an image into images/ and return its working Markdown reference."""
         with self._importing() as installed:
             image = self._image(source, installed)
             return image_markdown(self.draft, image, **layout)
@@ -231,7 +212,7 @@ class IllustratedStoryProject:
     def import_markdown(self, source, text):
         """Archive a Markdown input and append its contents to the current draft.
 
-        Move linked local images into images/ and update only the working copy.
+        Copy linked local images into images/ and update only the working copy.
         """
         source = Path(source).absolute()
         if source.suffix.lower() not in (".md", ".markdown"):

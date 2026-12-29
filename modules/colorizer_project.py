@@ -35,6 +35,7 @@ class ColorizerJob:
     output: Path
     status: str = "queued"
     error: str = ""
+    origin: Path | None = None
 
     def requeue(self):
         """Schedule a fresh conversion using the same output name."""
@@ -65,11 +66,12 @@ class ColorizerProject:
     include_frequencies: bool = True
     jobs: list[ColorizerJob] = field(default_factory=list)
     directories: list[Path] = field(default_factory=list)
+    source_root: Path | None = None
 
     @classmethod
-    def create(cls, parent, name):
+    def create(cls, parent, name, *, copy_sources=False):
         """Create a named project with an output folder and return it and its manifest path."""
-        return create_project(cls, parent, name, "output", PROJECT_FILE)
+        return create_project(cls, parent, name, "output", PROJECT_FILE, copy_sources=copy_sources)
 
     def add_files(self, files):
         """Append supported documents once, excluding the output folder, and return the count."""
@@ -89,16 +91,18 @@ class ColorizerProject:
                 job.requeue()
 
     def save(self, filename):
-        """Atomically save the queue and options without copying the source documents."""
+        """Atomically save the queue and options with their assigned source paths."""
         path = Path(filename).absolute()
         data = {
             "project_type": "venice-colorizer",
             "version": 1,
             "dictionary_uuid": self.dictionary_uuid,
             "include_frequencies": self.include_frequencies,
+            "copy_sources": self.source_root is not None,
             "directories": [stored_path(folder, path.parent) for folder in self.directories],
             "files": [
                 {"source": stored_path(job.source, path.parent), "output": job.output.name,
+                 "origin": stored_path(job.origin, path.parent) if job.origin else None,
                  "status": job.status, "error": job.error}
                 for job in self.jobs
             ],
@@ -121,6 +125,8 @@ class ColorizerProject:
                       directories=read_directories(data, path.parent))
         if project.output_dir.is_symlink():
             raise ValueError("The output directory must be local to the project.")
+        if data.get("copy_sources") is True:
+            project.source_root = path.parent
         sources = set()
         outputs = set()
         for index, row in enumerate(data["files"], 1):
@@ -138,7 +144,8 @@ class ColorizerProject:
                 raise ValueError(f"Invalid or duplicate input or output for file {index}.")
             sources.add(source)
             outputs.add(name.casefold())
-            job = ColorizerJob(source, output, row["status"], row["error"])
+            job = ColorizerJob(source, output, row["status"], row["error"],
+                               read_path(row["origin"], path.parent) if row.get("origin") else None)
             if job.status == "running" or (job.status == "done" and not output.is_file()):
                 job.requeue()
             project.jobs.append(job)

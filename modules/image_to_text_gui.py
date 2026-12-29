@@ -26,6 +26,7 @@ from modules.image_to_text_project import ImageToTextProject, ProjectSettings
 from modules.qt_credentials import api_key_field
 from modules.venice_credentials import has_venice_credentials
 from modules.qt_window import fit_window_to_available_screen
+from modules.suite_storage import project_directory, output_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
 from modules.tts import get_venice_api_key
@@ -374,19 +375,18 @@ class ImageToTextWindow(QMainWindow):
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
 
     def _choose_project_directory(self, title):
-        start = self.settings.value("paths/project", "", str)
-        return QFileDialog.getExistingDirectory(self, title, start)
+        return QFileDialog.getExistingDirectory(self, title, str(project_directory()))
 
     def _new_project(self):
         if not self._confirm_pending():
             return
-        directory = self._choose_project_directory("Choose Project Parent Directory")
-        if not directory:
-            return
         name, accepted = QInputDialog.getText(self, "New Project", "Project name")
         if accepted:
             try:
-                self._set_project(ImageToTextProject.create(directory, name, settings=self._current_project_settings()))
+                project = ImageToTextProject.create(
+                    project_directory(create=True), name, settings=self._current_project_settings()
+                )
+                self._set_project(project)
             except (OSError, ValueError) as exc:
                 self.status.setText(f"Could not create project: {exc}")
 
@@ -437,13 +437,15 @@ class ImageToTextWindow(QMainWindow):
     def _save_project_as(self):
         if self.project is None:
             return
-        directory = self._choose_project_directory("Choose Parent Directory for Project Copy")
-        if not directory:
-            return
         name, accepted = QInputDialog.getText(self, "Save Project As", "Project name", text=f"{self.project.name} Copy")
         if not accepted:
             return
         settings = self._current_project_settings()
+        try:
+            directory = project_directory(create=True)
+        except (OSError, ValueError) as exc:
+            self.status.setText(f"Could not create project: {exc}")
+            return
         operation = partial(self.project.save_as, directory, name, settings=settings,
                             render_story=self._story_renderer())
         self._start_request("Saving project copy…", operation, partial(self._show_project_copy, settings=settings))
@@ -484,9 +486,6 @@ class ImageToTextWindow(QMainWindow):
         self.save_action.setShortcut("Ctrl+Alt+S" if project else "Ctrl+S")
         self.save_project_action.setShortcut("Ctrl+S" if project else "")
         self.setWindowTitle(f"Venice AI Image to Text — {project.name}" if project else "Venice AI Image to Text")
-        if project:
-            self.settings.setValue("paths/project", str(project.root.parent))
-            self.settings.sync()
 
     def _set_project(self, project):
         self.project = project
@@ -1000,9 +999,7 @@ class ImageToTextWindow(QMainWindow):
             if self.current_description is not None:
                 self._export_project_html(self.current_description, archive_message)
             return
-        directory = Path(self.settings.value("paths/output", str(self.image_path.parent), str))
-        if not directory.is_dir():
-            directory = self.image_path.parent
+        directory = output_directory("html")
         suggested = str(directory / self.image_path.with_suffix(".html").name)
         path, _ = QFileDialog.getSaveFileName(self, "Save Description", suggested, "HTML files (*.html)")
         if not path:
@@ -1022,8 +1019,6 @@ class ImageToTextWindow(QMainWindow):
         if not output.open(QIODevice.OpenModeFlag.WriteOnly) or output.write(data) != len(data) or not output.commit():
             self.status.setText(f"Could not save HTML: {output.errorString()}")
         else:
-            self.settings.setValue("paths/output", str(Path(path).absolute().parent))
-            self.settings.sync()
             self.status.setText(f"Saved {Path(path).name}.")
 
     def closeEvent(self, event):

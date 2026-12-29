@@ -8,6 +8,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from copy import deepcopy
 from pathlib import Path
 from threading import Event
 
@@ -41,9 +42,11 @@ from markdown import markdown
 from modules.document_queue import scan_directories
 from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules import qt_window
+from modules.suite_storage import project_directory, output_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.tts_project import TtsProject
+from modules.video_project import project_asset
 from modules.venice_credentials import CredentialError
 from modules.tts import (
     API_BASE_URL,
@@ -64,9 +67,7 @@ from modules.tts import (
 
 ORGANIZATION_NAME = "venice-ai-tools"
 APPLICATION_NAME = "venice-ai-tts"
-PROJECT_DIR_SETTING = "paths/project"
 SOURCE_DIR_SETTING = "paths/source_dir"
-OUTPUT_DIR_SETTING = "paths/output_dir"
 REVIEW_HTML_SETTING = "html/review_extracted_text"
 TTS_MODEL_SETTING = "tts/model"
 TTS_VOICE_SETTING_PREFIX = "tts/voice"
@@ -487,22 +488,13 @@ class TextToSpeechWindow(QMainWindow):
         container.setLayout(layout)
         return container
 
-    def project_directory(self):
-        """Return the remembered parent folder for the project pickers."""
-        return self.settings.value(PROJECT_DIR_SETTING, str(Path.home()), str)
-
     def new_project(self):
-        """Create a project folder beneath the chosen parent directory."""
-        parent = QFileDialog.getExistingDirectory(
-            self, "Choose Project Parent Directory", self.project_directory()
-        )
-        if not parent:
-            return False
+        """Create a project folder in the suite project directory."""
         name, accepted = QInputDialog.getText(self, "New Project", "Project name")
         if not accepted or not self.confirm_project_change():
             return False
         try:
-            project, path = TtsProject.create(parent, name)
+            project, path = TtsProject.create(project_directory(create=True), name, copy_sources=True)
         except (OSError, ValueError) as exc:
             QMessageBox.critical(self, "New project failed", str(exc))
             return False
@@ -512,7 +504,7 @@ class TextToSpeechWindow(QMainWindow):
     def open_project(self):
         """Browse from the projects folder and open the selected JSON manifest."""
         filename, _ = QFileDialog.getOpenFileName(
-            self, "Open Text to Speech Project", self.project_directory(),
+            self, "Open Text to Speech Project", str(project_directory()),
             "Text to Speech projects (*.venice-tts-project.json);;JSON files (*.json)",
         )
         if not filename:
@@ -537,11 +529,8 @@ class TextToSpeechWindow(QMainWindow):
         self.dirty = False
         self.setWindowModified(False)
         self.setWindowTitle(f"Text to Speech — {path.parent.name}[*]" if path else "Text to Speech[*]")
-        if path:
-            self.settings.setValue(PROJECT_DIR_SETTING, str(path.parent.parent))
-        else:
-            directory = self.settings.value(OUTPUT_DIR_SETTING, "", str)
-            project.output_dir = Path(directory) if directory else None
+        if not path:
+            project.output_dir = output_directory("audio")
         self.output_dir_edit.setText(str(project.output_dir or ""))
         self.queue_list.blockSignals(True)
         self.queue_list.clear()
@@ -563,16 +552,26 @@ class TextToSpeechWindow(QMainWindow):
         return self.write_project(self.project_path)
 
     def save_project_as(self):
-        """Save a separate manifest referencing the same documents and audio."""
-        filename, _ = QFileDialog.getSaveFileName(
-            self, "Save Text to Speech Project",
-            str(self.project_path or Path(self.project_directory()) / "tts-project.json"),
-            "JSON files (*.json)",
-        )
-        if not filename:
+        """Copy the queue, source documents and completed audio to a new project."""
+        name, accepted = QInputDialog.getText(self, "Save Text to Speech Project", "Project name")
+        if not accepted:
             return False
-        path = Path(filename)
-        return self.write_project(path if path.suffix.lower() == ".json" else path.with_suffix(".json"))
+        try:
+            project, path = TtsProject.create(project_directory(create=True), name, copy_sources=True)
+            project.directories = list(self.project.directories)
+            project.jobs = deepcopy(self.project.jobs)
+            for job in project.jobs:
+                job.origin = job.origin or job.source
+                job.source = project_asset(path.parent, job.source, "documents", reuse=False)
+                if job.output.is_file():
+                    project_asset(path.parent, job.output, "audio")
+                job.output = project.output_dir / job.output.name
+            project.save(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.critical(self, "Save project failed", str(exc))
+            return False
+        self.activate_project(project, path)
+        return True
 
     def write_project(self, path):
         """Keep the previous manifest and mark the queue dirty if saving fails."""
@@ -582,7 +581,6 @@ class TextToSpeechWindow(QMainWindow):
             QMessageBox.critical(self, "Save project failed", str(exc))
             return False
         self.project_path = path
-        self.settings.setValue(PROJECT_DIR_SETTING, str(path.parent.parent))
         self.setWindowTitle(f"Text to Speech — {path.parent.name}[*]")
         self.dirty = False
         self.setWindowModified(False)
@@ -659,8 +657,6 @@ class TextToSpeechWindow(QMainWindow):
                 self.project_changed()
             return
         self.output_dir_edit.setText(str(self.project.output_dir))
-        if not self.project_path:
-            self.settings.setValue(OUTPUT_DIR_SETTING, str(self.project.output_dir))
         self.populate_rows()
         self.queue_list.setCurrentItem(self.queue_list.topLevelItem(start))
         self.status_label.setText(f"Added {count} file(s). Select a row to edit its model and voice.")
@@ -683,8 +679,16 @@ class TextToSpeechWindow(QMainWindow):
             self.queue_selection_changed()
             self.project_changed()
 
+    def refresh_storage_defaults(self):
+        """Use the new audio default when there is no active queue or project."""
+        if not self.project_path and not self.project.jobs:
+            self.project.output_dir = output_directory("audio")
+            self.output_dir_edit.setText(str(self.project.output_dir))
+
     def choose_output_dir(self):
         """Choose a new destination, keeping existing audio files in place."""
+        if self.project_path:
+            return
         dirname = QFileDialog.getExistingDirectory(self, "Choose Output Directory", self.output_dir_edit.text())
         if not dirname or Path(dirname) == self.project.output_dir:
             return
@@ -699,8 +703,6 @@ class TextToSpeechWindow(QMainWindow):
             return
         self.project.output_dir = directory
         self.output_dir_edit.setText(dirname)
-        if not self.project_path:
-            self.settings.setValue(OUTPUT_DIR_SETTING, dirname)
         for index, job in enumerate(self.project.jobs):
             job.output = directory / job.output.name
             job.status, job.error = "queued", ""
@@ -925,7 +927,7 @@ class TextToSpeechWindow(QMainWindow):
             QMessageBox.warning(self, "Invalid voice", "Choose a supported voice for the selected document.")
             return
         try:
-            new_files = scan_directories(self.project)
+            new_files = scan_directories(self.project, exclude=self.project.output_dir if self.project.source_root else None)
         except OSError as exc:
             QMessageBox.warning(self, "Directory scan failed", str(exc))
             return
@@ -1112,9 +1114,10 @@ class TextToSpeechWindow(QMainWindow):
         """Lock queue mutations while the worker holds a row index."""
         for action in self.project_actions:
             action.setEnabled(not processing)
-        for control in (self.browse_button, self.directory_button, self.output_button,
+        for control in (self.browse_button, self.directory_button,
                         self.model_combo, self.voice_combo):
             control.setEnabled(not processing)
+        self.output_button.setEnabled(not processing and not self.project_path)
         self.refresh_button.setEnabled(not processing and self.refresh_button.text() != "Loading…")
         job = self.selected_job()
         self.review_html_check.setEnabled(
