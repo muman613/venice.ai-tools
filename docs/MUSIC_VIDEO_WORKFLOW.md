@@ -3,7 +3,7 @@
 **Target repository:** [muman613/venice.ai-tools](https://github.com/muman613/venice.ai-tools)  
 **Primary application:** [`venice-ai-video-project.py`](https://github.com/muman613/venice.ai-tools/blob/main/venice-ai-video-project.py)  
 **Supporting module:** [`modules/video_project.py`](https://github.com/muman613/venice.ai-tools/blob/main/modules/video_project.py)  
-**Status:** Proposed music-video workflow and integration specification. The current project application supports scene planning, video generation, stitching, and soundtrack muxing; **Demucs, lyric-to-SRT alignment, and subtitle burn-in are proposed additions, not current application features.**
+The [Video Project Builder](venice-ai-video-project-user-manual.md) supports Demucs vocal separation, lyric timing and subtitle burn-in. The steps below also show how to prepare media and subtitles manually.
 
 For a portable desktop project using an existing Suno take, open the
 [Production Project manager](venice-ai-production-user-manual.md) to take the
