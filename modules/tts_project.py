@@ -59,7 +59,7 @@ class TtsProject:
 
         return document_queue.add_directory(self, directory, add_files, exclude=self.output_dir if self.source_root else None)
 
-    def save(self, filename):
+    def save(self, filename, *, new=False):
         """Atomically replace the versioned JSON manifest without embedding source text."""
         path = Path(filename).absolute()
         root = path.parent
@@ -85,6 +85,9 @@ class TtsProject:
             ],
         }
         encoded = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        if new:
+            document_queue.write_new_file(path, encoded)
+            return
         file = QSaveFile(str(path))
         if not file.open(QIODevice.WriteOnly) or file.write(encoded) != len(encoded) or not file.commit():
             raise OSError(file.errorString())

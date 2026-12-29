@@ -28,6 +28,26 @@ from modules.video_project import (
 class VideoProjectTests(unittest.TestCase):
     """Exercise the data and media helpers shared by the project editor."""
 
+    def test_literal_project_names_and_legacy_folders(self):
+        """Share exact names across applications without merging legacy folders."""
+        from modules.illustrated_story_project import IllustratedStoryProject
+        from modules.production_project import ProductionProject
+        from modules.slideshow_project import SlideshowProject
+        from modules.suno_music_project import MusicProject
+
+        with tempfile.TemporaryDirectory() as parent:
+            for name in ("River Walk", "夜の河"):
+                story = IllustratedStoryProject.create(parent, name)
+                self.assertEqual(story.root, Path(parent) / name)
+                self.assertEqual(SlideshowProject.create(parent, name).file.parent, story.root)
+                self.assertEqual(MusicProject.create(parent, name).file.parent, story.root)
+                self.assertEqual(ProductionProject.create(parent, name).root, story.root)
+                self.assertEqual(new_project_paths(parent, name)[0].root, story.root)
+            legacy = Path(parent) / "River-Walk"
+            legacy.mkdir()
+            self.assertEqual(new_project_paths(parent, legacy.name)[0].root, legacy)
+            self.assertEqual(new_project_paths(parent, "River Walk")[0].root, Path(parent) / "River Walk")
+
     def test_create_project_organizes_loose_assets_without_overwriting(self):
         """Keep existing files, move loose assets, and save remapped paths."""
         with tempfile.TemporaryDirectory() as parent:
@@ -55,6 +75,23 @@ class VideoProjectTests(unittest.TestCase):
             self.assertEqual(saved["music_video"]["title_image_path"], "images/title-2.png")
             with self.assertRaises(FileExistsError):
                 new_project_paths(parent, "Northern Lights")
+
+    def test_builder_coexists_with_other_app_manifests(self):
+        """Only a builder manifest blocks creation, even after a folder rename."""
+        with tempfile.TemporaryDirectory() as parent:
+            root = Path(parent) / "Shared"
+            root.mkdir()
+            other = root / "Shared.venice-slideshow-project.json"
+            other.write_text(json.dumps({"project_type": "venice-slideshow"}))
+            paths, file = new_project_paths(parent, root.name)
+            self.assertEqual(paths.root, root)
+            self.assertNotIn(other, misplaced_project_assets(paths, file))
+            create_project_document(paths, file, {"audio_path": "", "starting_image_path": "",
+                                                  "music_video": {"title_image_path": ""}})
+            self.assertTrue(other.exists())
+            root.rename(root.with_name("Renamed"))
+            with self.assertRaises(FileExistsError):
+                new_project_paths(parent, "Renamed")
 
     def test_failed_project_publication_preserves_original_assets(self):
         """Keep originals even if another writer has already created the manifest."""
@@ -155,6 +192,8 @@ class VideoProjectTests(unittest.TestCase):
 
     def test_project_slug(self):
         self.assertEqual(project_slug(" Tides of Hate! "), "Tides-of-Hate")
+        self.assertEqual(project_slug("Café"), "Caf")
+        self.assertEqual(project_slug("夜の河"), "夜の河")
         with self.assertRaises(ValueError):
             project_slug("!!!")
 

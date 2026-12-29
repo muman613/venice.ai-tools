@@ -27,8 +27,15 @@ File menu also provides Light and Dark themes, with the selected appearance
 remembered for each application. The project editors use the File menu to
 create and open their native projects. **File → Storage Settings…** configures
 one shared project directory. Saving the setting creates no project folders.
-A new named project gets `video/`, `audio/`, `images/`, `markdown/`, `html/` and `text/`, with assets stored
-beside their manifests. See the [storage guide](../README.md#project-storage).
+Apps can share a named folder. Each app adds its own manifest and any
+missing `video/`, `audio/`, `images/`, `markdown/`, `html/` and `text/`
+folders. To resume work, open that app’s existing project. See the [storage guide](../README.md#project-storage).
+
+**File → Project Browser…** lists the folders under **Projects**. Search for an
+editor or project name, inspect recent outputs and check references before
+moving a folder. The browser can reopen a saved production cut with its take’s
+lyrics. Each editor uses its usual loading behavior when launched.
+See the [Project Browser user manual](venice-ai-project-browser-user-manual.md).
 
 The tools can share one Venice API credential through a dedicated,
 password-protected native credential store. The **Venice AI API Keyring** manager

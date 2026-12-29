@@ -15,9 +15,10 @@ from PySide6.QtWidgets import (
 
 from modules.music_video import normalize_caption_text
 from modules.slideshow_project import DEFAULT_TEXT_MODEL, TextImageModel
+from modules.suite_storage import project_folders
 from modules.video_project import (
     loose_project_assets, new_project_paths, plan_scene_durations, probe_audio_duration,
-    project_slug, supported_scene_durations,
+    supported_scene_durations,
 )
 
 MODEL_KIND_LABELS = {
@@ -317,14 +318,22 @@ class NewProjectWizard(QWizard):
         self.location_page.setTitle("Project location")
         self.parent_folder = QLineEdit(parent_folder)
         self.parent_folder.setReadOnly(True)
-        self.name = QLineEdit()
-        self.name.setPlaceholderText("Enter project name")
+        self.names = QComboBox()
+        self.names.setEditable(True)
+        self.names.setInsertPolicy(QComboBox.NoInsert)
+        self.names.addItem("")
+        try:
+            self.names.addItems([path.name for path in project_folders(parent_folder)])
+        except OSError as exc:
+            self.names.setToolTip(str(exc))
+        self.name = self.names.lineEdit()
+        self.name.setPlaceholderText("Type a name or select a folder")
         self.folder_preview = QLabel()
         self.folder_preview.setTextFormat(Qt.PlainText)
         self.folder_preview.setWordWrap(True)
         location = QFormLayout(self.location_page)
         location.addRow("Projects directory", self.parent_folder)
-        location.addRow("Project name", self.name)
+        location.addRow("Project name", self.names)
         location.addRow("Project folder", self.folder_preview)
         self.name.textChanged.connect(self._update_folder_preview)
         self.addPage(self.location_page)
@@ -468,8 +477,8 @@ class NewProjectWizard(QWizard):
             if not self.parent_folder.text():
                 self.folder_preview.clear()
                 return
-            root = Path(self.parent_folder.text()).expanduser() / project_slug(self.name.text())
-            self.folder_preview.setText(str(root))
+            paths, _ = new_project_paths(self.parent_folder.text(), self.name.text())
+            self.folder_preview.setText(str(paths.root))
         except (OSError, RuntimeError, ValueError):
             self.folder_preview.clear()
 

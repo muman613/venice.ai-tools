@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QSettings, QSignalBlocker, Qt
+from PySide6.QtCore import QSettings, QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
     QLabel, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
@@ -14,11 +14,11 @@ from PySide6.QtWidgets import (
 )
 
 from modules.audio_post_processing_gui import AudioWorker
-from modules.production_project import PROJECT_FILE, ProductionProject, owned_path, read_suno_takes
+from modules.production_project import PROJECT_FILE, ProductionProject, read_suno_takes
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, launch_app
 from modules.suno_music_project import PROJECT_SUFFIX
 
 
@@ -105,7 +105,7 @@ class ProductionWindow(QMainWindow):
             self._update_controls()
 
     def _new(self):
-        name, accepted = QInputDialog.getText(self, "New Production", "Production name")
+        name, accepted = choose_project_name(self, "New Production")
         if not accepted:
             return
         try:
@@ -215,22 +215,16 @@ class ProductionWindow(QMainWindow):
 
     def _open_editor(self):
         try:
-            path = self.project.timeline_document(self.mix.currentData().id)
-            options = ["--production-root", self.project.root]
-            take = self.take.currentData()
-            if take.lyrics:
-                options.extend(["--lyrics", owned_path(self.project.root, take.lyrics)])
-            self._launch("venice-ai-nlve.py", path, *options)
+            mix = self.mix.currentData()
+            path = self.project.timeline_document(mix.id)
+            self._launch("venice-ai-nlve.py", path, *self.project.timeline_options(mix))
         except (OSError, RuntimeError, ValueError) as exc:
             self._error(exc)
 
     def _launch(self, script, path, *options):
         if not path.is_file():
             raise FileNotFoundError(f"The project document is missing: {path}")
-        entry = Path(__file__).resolve().parents[1] / script
-        started, _ = QProcess.startDetached(sys.executable, [str(entry), str(path), *map(str, options)])
-        if not started:
-            raise RuntimeError(f"Could not launch {script}.")
+        launch_app(script.removesuffix(".py"), path, *options)
 
     def _start(self, status, operation, on_success):
         self.worker = AudioWorker(operation, self)

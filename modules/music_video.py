@@ -86,7 +86,11 @@ class ProjectPaths:
         return self
 
     def clean_temporary(self):
-        shutil.rmtree(self.temporary, ignore_errors=True)
+        """Remove an empty scratch parent, preserving other jobs and existing files."""
+        try:
+            self.temporary.rmdir()
+        except OSError:
+            pass
 
 
 @dataclass(frozen=True)
@@ -131,17 +135,15 @@ def resolve_project_path(value, project_root, project_file, version=2):
 
 
 def copy_project_asset(source, destination_directory, preferred_name=""):
-    """Copy an external resource into a project directory without overwriting itself."""
+    """Reuse identical media or reserve a distinct filename without replacing existing files."""
+    from modules.video_project import _install_project_asset
+
     source = Path(source).expanduser().resolve()
     if not source.is_file():
         raise FileNotFoundError(source)
     destination_directory = Path(destination_directory)
     destination_directory.mkdir(parents=True, exist_ok=True)
-    name = preferred_name or source.name
-    destination = destination_directory / name
-    if source != destination.resolve():
-        shutil.copy2(source, destination)
-    return destination
+    return _install_project_asset(source, destination_directory, reuse=True, preferred_name=preferred_name)
 
 
 def _cancelled(cancel_event):

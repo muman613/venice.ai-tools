@@ -15,6 +15,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+from modules.document_queue import write_new_file
 from modules.music_video import (
     OperationCancelled, SubtitleCue, format_srt, normalize_caption_text, parse_srt,
     run_cancellable, stored_project_path, subtitle_filter,
@@ -372,7 +373,7 @@ class VideoEditorProject:
         for clip in self.clips:
             self._validate_clip(clip)
 
-    def save(self, path):
+    def save(self, path, *, new=False):
         """Atomically write a versioned JSON project, referencing its original media files."""
         self.validate()
         path = Path(path).expanduser().resolve()
@@ -383,9 +384,13 @@ class VideoEditorProject:
         for asset in data["assets"]:
             asset["path"] = stored_project_path(asset["path"], path.parent)
         path.parent.mkdir(parents=True, exist_ok=True)
+        text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+        if new:
+            write_new_file(path, text.encode("utf-8"))
+            return
         with tempfile.TemporaryDirectory(dir=path.parent) as directory:
             temporary = Path(directory) / "project.json"
-            temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            temporary.write_text(text, encoding="utf-8")
             temporary.replace(path)
 
     @classmethod

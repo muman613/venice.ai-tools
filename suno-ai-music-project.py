@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
 from modules.suno_guitar_drums import (
     DEFAULT_DRUM_STYLE, guitar_drum_paths, import_guitar, parse_alignment, run_guitar_drums,
 )
@@ -716,7 +716,7 @@ class MusicProjectWindow(QMainWindow):
         """Create a named music project in the suite project directory."""
         if self.project and not self.save_project():
             return
-        name, accepted = QInputDialog.getText(self, "New Suno Music Project", "Project name")
+        name, accepted = choose_project_name(self, "New Suno Music Project")
         if not accepted:
             return
         try:

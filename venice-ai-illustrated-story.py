@@ -12,7 +12,7 @@ from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
-    QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMessageBox,
+    QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QVBoxLayout, QWidget,
 )
 
@@ -20,7 +20,9 @@ from modules.dictionary_menu import DictionaryMenu
 from modules.illustrated_story import PAGE_SIZES, image_markdown, render_story
 from modules.illustrated_story_project import IllustratedStoryProject
 from modules.suite_storage import project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import (
+    add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
+)
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 
@@ -291,7 +293,7 @@ class IllustratedStoryWindow(QMainWindow):
 
     def new_project(self):
         """Create an empty named project in the suite project directory."""
-        name, accepted = QInputDialog.getText(self, "New Project", "Project name")
+        name, accepted = choose_project_name(self, "New Project")
         if not accepted or not self._confirm_changes():
             return
         try:
@@ -299,10 +301,13 @@ class IllustratedStoryWindow(QMainWindow):
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "New Project", str(exc))
 
-    def open_project(self):
+    def open_project(self, *, path=None):
         """Reopen the working Markdown in a saved Illustrated Story directory."""
-        directory = QFileDialog.getExistingDirectory(self, "Open Illustrated Story Project",
-                                                     str(project_directory()))
+        if path is None:
+            directory = QFileDialog.getExistingDirectory(self, "Open Illustrated Story Project",
+                                                         str(project_directory()))
+        else:
+            directory = str(path.parent)
         if not directory or not self._confirm_changes():
             return
         try:
@@ -533,6 +538,7 @@ def main():
     """Start the Illustrated Story desktop application."""
     app = QApplication(sys.argv)
     window = IllustratedStoryWindow()
+    open_startup_project(app, window.open_project)
     fit_window_to_available_screen(window, center=True)
     window.show()
     return app.exec()

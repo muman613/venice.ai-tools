@@ -16,7 +16,8 @@ from modules.image_catalog import (
     DATABASE_NAME, CatalogSuggestion, apply_catalog, catalog_image_file, read_catalog, scan_directory,
     suggest_image, unique_suggestion,
 )
-from modules.image_edit_gui import ImagePreview, RequestWorker
+from modules.qt_worker import RequestWorker
+from modules.image_edit_gui import ImagePreview
 from modules.image_to_text import load_image
 
 

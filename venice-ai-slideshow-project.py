@@ -25,7 +25,7 @@ from modules.music_video import OperationCancelled, TITLE_CAPTION_POSITIONS, par
 from modules.project_wizard import read_lyrics_file
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
 from modules.qt_theme import add_theme_menu
 from modules.slideshow_project import (
     ASPECT_RATIOS, DEFAULT_REFERENCE_MODEL, DEFAULT_TEXT_MODEL, FPS, PROJECT_SUFFIX, TRANSITIONS,
@@ -423,7 +423,7 @@ class SlideshowWindow(QMainWindow):
 
     def _new_project(self):
         def create():
-            name, okay = QInputDialog.getText(self, "New Slideshow Project", "Project name")
+            name, okay = choose_project_name(self, "New Slideshow Project")
             if not okay or not name.strip():
                 return
             if self.project:
@@ -971,7 +971,7 @@ class SlideshowWindow(QMainWindow):
         self._guard(start)
 
     def _video_path(self):
-        return self.project.paths.output / f"{self.project.slug}.mp4"
+        return self.project.output_path
 
     def _open_video(self):
         if self._video_path().is_file():

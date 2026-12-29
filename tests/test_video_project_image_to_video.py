@@ -153,6 +153,9 @@ class ImageToVideoProjectTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             paths = project.ProjectPaths(root / "project").create()
+            pending = paths.temporary / "other-job" / "vocals.wav"
+            pending.parent.mkdir()
+            pending.touch()
             opening = root / "opening.png"
             image = QImage(64, 64, QImage.Format_RGB32)
             image.fill(0xFF000000)
@@ -207,6 +210,8 @@ class ImageToVideoProjectTests(unittest.TestCase):
                     patch.object(project, "mux_project_audio", side_effect=lambda *_args, **_: shutil.copyfile(clip, worker.output_file)),
                 ):
                     worker.run()
+                self.assertTrue(pending.is_file())
+                self.assertEqual(list(paths.temporary.iterdir()), [pending.parent])
                 if fail_scene is None:
                     self.assertEqual(failures, [])
                     self.assertEqual(finished, [str(worker.output_file)])

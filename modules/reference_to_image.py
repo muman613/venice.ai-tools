@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from PySide6.QtCore import QIODevice, QLockFile, QSaveFile
 
 from modules import mediaman
-from modules.document_queue import create_project, read_path, stored_path
+from modules.document_queue import create_project, read_path, stored_path, write_new_file
 from modules.image_edit import DEFAULT_MODEL, edit_images
 from modules.music_video import ProjectPaths
 from modules.video_project import load_project_characters, publish_new_file
@@ -95,7 +95,7 @@ class ReferenceProject:
         project._snapshot = snapshot
         return project
 
-    def save(self, filename=None):
+    def save(self, filename=None, *, new=False):
         """Atomically save the project, rejecting changes made by another window."""
         if filename is not None and Path(filename) != self.file:
             raise ValueError("Invalid project file path.")
@@ -117,6 +117,10 @@ class ReferenceProject:
         try:
             if self.file.is_symlink() or (self.file.exists() and self.file.read_bytes() != self._snapshot):
                 raise OSError("The project changed on disk. Reopen it before saving.")
+            if new:
+                write_new_file(self.file, data)
+                self._snapshot = data
+                return
             output = QSaveFile(str(self.file))
             if not output.open(QIODevice.WriteOnly) or output.write(data) != len(data) or not output.commit():
                 raise OSError(output.errorString())

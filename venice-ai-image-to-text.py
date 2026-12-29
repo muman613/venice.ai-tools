@@ -6,7 +6,7 @@ import sys
 
 def main():
     """Open the desktop app with no arguments, or dispatch to the CLI."""
-    if len(sys.argv) > 1:
+    if len(sys.argv) > 1 and sys.argv[1] != "--project":
         from modules.image_to_text import main as cli_main
 
         return cli_main()

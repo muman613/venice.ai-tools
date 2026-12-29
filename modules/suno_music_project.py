@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import httpx2
 
-from modules.document_queue import create_project_root
+from modules.document_queue import project_creation, write_new_file
 from modules.music_video import OperationCancelled, ProjectPaths, stored_project_path
 from modules.suno_mcp import connect_suno, describe_error
 from modules.video_project import project_slug, save_project
@@ -136,16 +136,14 @@ class MusicProject:
         if not parent.is_dir():
             raise NotADirectoryError(parent)
         slug = project_slug(name)
-        root = create_project_root(parent, slug)
-        file = root / f"{slug}{PROJECT_SUFFIX}"
-        project = cls(file, {"version": 2, "project_type": "suno-music", "project_name": name.strip(),
-                             "output_directory": ".", "draft": deepcopy(DEFAULT_DRAFT), "generations": []})
-        project.paths.metadata.mkdir(parents=True, exist_ok=True)
-        project.paths.character_images.mkdir(parents=True, exist_ok=True)
-        with file.open("x", encoding="utf-8") as output:
-            json.dump(project.data, output, indent=2)
-            output.write("\n")
-        return project
+        folders = ("metadata", "characters", "characters/images")
+        with project_creation(parent, name, suffix=PROJECT_SUFFIX, folders=folders,
+                              matches=lambda data: data.get("project_type") == "suno-music") as root:
+            file = root / f"{slug}{PROJECT_SUFFIX}"
+            project = cls(file, {"version": 2, "project_type": "suno-music", "project_name": name.strip(),
+                                 "output_directory": ".", "draft": deepcopy(DEFAULT_DRAFT), "generations": []})
+            write_new_file(file, (json.dumps(project.data, indent=2) + "\n").encode("utf-8"))
+            return project
 
     @classmethod
     def read(cls, file):

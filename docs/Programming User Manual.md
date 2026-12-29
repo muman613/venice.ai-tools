@@ -126,6 +126,21 @@ checks. The File menu includes **Storage Settings…**. The action opens
 and emits `saved` on success. A window with `refresh_storage_defaults()`
 can update its standalone form at that point.
 
+`qt_menus.add_quit_action` also adds **File → Project Browser…** to other
+desktop tools. `choose_project_name(parent, title)` returns a name and a
+Boolean acceptance flag. Its editable list offers the existing folders.
+`launch_app(command, *arguments)` starts an installed launcher or the
+corresponding script in the current environment. It passes each argument
+separately and raises an exception if startup fails.
+
+`open_startup_project(app, handler)` passes `path=Path(...)` to the native
+open handler for `--project <manifest>`. Story Writer, Illustrated Story,
+Text Colorizer, Text to Speech, Image Generator, Image to Text, Reference
+to Image and Video Generator use this switch. Their `open_project` or
+`_open_project` methods accept a keyword-only `path=None`. With no path,
+they display the usual picker. Directory-based editors use the manifest's
+parent. Other editors use their existing positional project argument.
+
 #### Shared project and output directories
 
 [modules.suite_storage](../modules/suite_storage.py) uses a single
@@ -133,7 +148,9 @@ can update its standalone form at that point.
 `[directories]` group stores `projects`, which defaults to `~/Venice AI/Projects`.
 Saving the setting creates no directories. New projects get `video`, `audio`,
 `images`, `markdown`, `html` and `text` beneath their named folder.
-Apps may add working directories. Low-level project APIs still accept
+Apps may add working directories. A named folder can contain multiple
+app manifests. New project creation checks only the requesting app’s
+manifest and preserves existing resources. Low-level project APIs still accept
 explicit parents for embedding, tests and nested production projects.
 
 | API | Behavior |
@@ -141,11 +158,15 @@ explicit parents for embedding, tests and nested production projects.
 | `settings_path()` | Return the shared `venice-ai-tools/settings.ini` path. |
 | `directories(projects=None)` | Return a mapping of directory keys to `Path` objects for the saved root or a proposed absolute root. |
 | `save_directories(values)` | Validate and persist `values["projects"]` without creating directories. Raises `ValueError` or `OSError` on failure. |
-| `document_queue.create_project_root(parent, name)` | Create a new named folder and the six directories in `document_queue.RESOURCE_FOLDERS`. |
-| `document_queue.remove_empty_project(root)` | Remove empty standard folders and an empty root after a failed creation. |
+| `document_queue.project_root(parent, name)` | Validate the name and return a path without creating the folder. Reject a symlink or a non-directory at the proposed path. |
+| `document_queue.create_project_root(parent, name)` | Create or reuse the named folder and ensure the six directories in `document_queue.RESOURCE_FOLDERS` exist. |
+| `document_queue.project_creation(parent, name, *, filename=None, suffix=None, folders=(), matches=None)` | Context manager yielding the shared root. Supply one fixed manifest filename or an app-specific suffix. Supply extra folders in parent-first order. An optional `matches` predicate recognizes older JSON records. On failure, remove only empty directories created by this attempt. |
+| `document_queue.check_project_file(path, *, suffix=None, matches=None)` | Raise `FileExistsError` for an occupied manifest path or a matching app suffix in a renamed folder. |
+| `document_queue.find_project_document(root, matches)` | Find the first local JSON object matching a predicate, or return `None`. Used to identify older and renamed manifests. |
 | `project_directory(*, create=False)` | Return the resolved parent. With `create=True`, initialize the settings file on first use and ensure the parent exists. |
+| `project_folders(parent=None)` | Return the sorted immediate, selectable project folders as paths. Defaults to the configured parent. Skips symlinks and creates no directories. |
 | `output_directory(kind)` | Return the Projects root for standalone file dialogs, falling back to the home directory if the root is missing. |
-| `new_project_file(name, suffix)` | Reserve a new named directory and return the manifest path. The caller writes the file. |
+| `new_project_file(name, suffix, *, matches=None)` | Prepare a shared directory and return the unused app manifest path. The caller publishes the initial file exclusively. |
 | `project_destination(root, directory)` | Resolve a local destination and reject paths outside the project. |
 | `video_project.project_asset(root, source, folder, *, reuse=True)` | Return an existing internal path or copy a local source to a project subfolder. Reuse identical files by default and suffix name conflicts. |
 
@@ -155,6 +176,36 @@ The speech and colorizer GUIs enable source copying for new projects using `copy
 Their manifests record `copy_sources` and, for each imported document,
 an optional `origin` for deduplication during rescans. Processing reads
 `source` inside the project. Older manifests retain their original paths.
+
+#### Project Browser
+
+[modules.project_browser](../modules/project_browser.py) offers
+`scan_projects(parent=None)` and `inspect_project(root)`. The first returns
+a list of `ProjectFolder` records for the configured or supplied parent.
+The second reads one project directory. Both inspect on-disk records without
+restoring folders, writing sidecars or launching editors. Missing parents
+produce an empty list in `scan_projects`. An unreadable project document
+adds an entry to `errors` while other documents remain available.
+
+`ProjectFolder` exposes `root`, `documents`, `inputs`, `outputs`, `errors`
+and the `problems` count. Each `ProjectDocument` has a display `name`,
+manifest `path`, suite `command` and `arguments` tuple. Each `ProjectFile`
+contains the resolved `path`, `status` and modification time `modified`
+in seconds since the epoch. File and error dictionaries use paths as keys.
+
+```python
+from modules.project_browser import scan_projects
+
+for folder in scan_projects():
+    print(folder.root, folder.problems)
+    for document in folder.documents:
+        print(document.name, document.path)
+```
+
+`project_browser_gui.ProjectBrowserWindow()` starts a scan on show.
+`refresh()` uses `qt_worker.RequestWorker` and preserves the current folder
+when possible. The browser launches a selected document with
+`launch_app(document.command, *document.arguments)`.
 
 - Paths are usually strings or `pathlib.Path` values. Functions that use path methods directly require a `Path` object as documented.
 - Resource paths stored in modern project documents are relative to the project root when the asset is owned by the project. Global and project-local character references are resolved through their respective libraries. Legacy paths may be absolute or relative to the project document.
@@ -182,6 +233,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Application or utility | Entry point | Principal shared dependencies |
 | --- | --- | --- |
 | Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `story_project` for history and exports, `tts` for narration. Venice chat runs in the script. |
+| Project Browser | [venice-ai-project-browser.py](../venice-ai-project-browser.py) | `project_browser`, `project_browser_gui`, `suite_storage`, `qt_worker` and `qt_menus`. |
 | Illustrated Story | [venice-ai-illustrated-story.py](../venice-ai-illustrated-story.py) | `illustrated_story_project`, `illustrated_story`, `markdown_converter`, `dictionary_menu`, `colorizer`, WeasyPrint and Qt PDF. |
 | Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library). |
 | Reference to Image | [venice-ai-reference-to-image.py](../venice-ai-reference-to-image.py) | `reference_to_image`, `image_edit`, `image_edit_gui` and the character library in `video_project`. |
@@ -433,7 +485,7 @@ or typed ID to a catalog model, or creates a model for a custom ID.
 
 ### RequestWorker (QThread)
 
-`RequestWorker(operation, parent=None)` receives a zero-argument callable, usually a partially bound API function.
+`modules.qt_worker.RequestWorker(operation, parent=None)` is also available from `modules.image_edit_gui`. It receives a zero-argument callable, usually a partially bound API function.
 
 | Method or signal | Behavior |
 | --- | --- |
@@ -501,6 +553,11 @@ app.exec()
 To use the full editor in an existing PySide6 application, create an `ImageEditorWindow()` after creating the `QApplication`, call `load_image(path)` if appropriate, and show the window. Retain a reference to the window for its lifetime.
 
 ### Image Generator model selection
+
+New projects use `<name>.venice-image-project.json`. The window still opens
+legacy `<name>.json` image projects. `write_project(path, *, output=None, new=False)`
+writes the initial file exclusively with `new=True` and replaces the active
+project settings on subsequent saves.
 
 In [venice-ai-image.py](../venice-ai-image.py), `extract_image_models(data, model_type="image")`
 returns a list of `ImageModelOption` objects for the requested model type.
@@ -645,7 +702,7 @@ text_file_to_mp3(
 | `TtsProject.create(parent, name, *, copy_sources=False)` | Create the named directory, `audio/` and `project.venice-tts-project.json`. Return the project and manifest path. |
 | `project.add_files(files, *, model, voice, response_format, review_html)` | Add distinct supported files with the given settings and reserve unique MP3 names. Return the number added. |
 | `project.add_directory(directory, *, model, voice, response_format, review_html)` | Save the scan root and import its documents recursively with the supplied settings. Return the number added. |
-| `project.save(filename)` | Atomically write the project JSON. |
+| `project.save(filename, *, new=False)` | Atomically write the project JSON. |
 | `TtsProject.load(filename)` | Validate the JSON and return a project. Retain missing sources. Restore interrupted jobs and completed jobs with missing output as queued. |
 | `SpeechJob(source, output, model, voice, response_format, review_html, status="queued", error="", origin=None)` | Store the source and output as `Path` objects with per-file settings and state. |
 
@@ -729,7 +786,7 @@ project/
 | `metadata` | Project sidecar files such as lyrics and SRT. |
 | `resource_directories` | Tuple of persistent resource directories, including the character directory and its image subdirectory. |
 | `create()` | Creates the resource and temporary directories and returns itself. |
-| `clean_temporary()` | Recursively removes the project's temporary directory, ignoring removal errors. Use after outstanding media operations have finished. |
+| `clean_temporary()` | Attempts to remove an empty temporary parent only. Renders and vocal preparation allocate and clean up separate working directories. |
 
 ### Subtitle and transcription data
 
@@ -750,7 +807,7 @@ Both data classes are frozen, and timestamps are seconds measured from their res
 | `title_caption_alignment(value)` | Returns a supported alignment integer or the default. |
 | `stored_project_path(value, project_root)` | Converts project-owned resources to root-relative POSIX paths. External resources remain absolute. Returns an empty string for empty input. |
 | `resolve_project_path(value, project_root, project_file, version=2)` | Converts a stored path to an absolute path string. Version 2 or later uses the project root, while older documents use the directory containing the project file. |
-| `copy_project_asset(source, destination_directory, preferred_name="")` | Copies the source into the destination folder, creates the folder if needed and returns a `Path`. It skips copying a file to itself. Choose an unused destination filename when existing assets must be retained. |
+| `copy_project_asset(source, destination_directory, preferred_name="")` | Copies the source into the destination folder, creates the folder if needed and returns a `Path`. It reuses an identical copy or allocates a numbered suffix for a conflicting filename. Use the returned path when storing a reference. |
 | `run_cancellable(command, cancel_event=None, cwd=None, on_process=None)` | Executes an argument sequence as a subprocess with no standard input. Terminates or kills on cancellation. Captures stderr for failures, raises `RuntimeError` on nonzero exit and returns an empty string on success. The optional callback receives the running process and later `None`. |
 
 ### Audio analysis and subtitles
@@ -891,7 +948,7 @@ Remote input and completed output fields use `mediaman:https://media.example/v1/
 | `VideoWindow.local_directory()` | Returns the project parent for remote output, or the selected local directory. |
 | `VideoWindow.publish_remote(render)` and `retry_upload()` | Save upload receipts and retry completed renders without contacting Venice. |
 | `project.manual_clip_paths(durations, reference_files, directory=None)` | Computes local scene paths using the stable media IDs for remote inputs. Pass the project parent for remote output. |
-| `project.save(path)` | Writes UTF-8 JSON using `QSaveFile`. The window holds a `QLockFile` while a project is open. |
+| `project.save(path, *, new=False)` | Writes UTF-8 JSON using `QSaveFile` for updates and exclusive creation for `new=True`. The window holds a `QLockFile` while a project is open. |
 | `project.next_output(directory=None)` | Returns the next `(index, Path)` after the highest recorded index, skipping occupied filenames. The directory defaults to `output_directory`. |
 | `VideoWindow.character_library()` | Returns shared characters and, for an open project, local entries under the JSON file’s parent. |
 | `VideoWindow.character_inputs(option, reference_count)` | Resolves the selected keys and returns continuity text and ordered image paths or deferred MediaMan characters. Missing characters raise `ValueError`. On models supporting flat references, the first character image uses index `reference_count + 1`. |
@@ -1068,8 +1125,8 @@ assert character.selection_key == "project:Mara"
 
 | Signature | Behavior |
 | --- | --- |
-| `project_slug(value)` | Converts a project label to a filename prefix using letters, digits, periods, underscores and hyphens. Raises `ValueError` for an empty result. |
-| `new_project_paths(parent, name)` | Resolves a new project beneath an existing parent directory. Rejects an existing project document or unsuitable root. Returns `(ProjectPaths, project_file)` without creating the document. |
+| `project_slug(value)` | Retains the existing ASCII filename prefix where available and uses Unicode letters and digits for names without an ASCII prefix. Project folders preserve the entered name. Raises `ValueError` for an empty result. |
+| `new_project_paths(parent, name)` | Resolves a new project beneath an existing parent directory. Rejects an existing Video Project Builder document or unsuitable root. Returns `(ProjectPaths, project_file)` without creating the document. |
 | `loose_project_assets(paths)` | Returns a mapping from recognized top-level media or metadata file paths to suggested resource directories. |
 | `project_asset_directory(paths, source)` | Classifies a source `Path` and returns its canonical destination directory, or `None` for unrecognized resources and project documents. |
 | `misplaced_project_assets(paths, project_file)` | Recursively discovers recognized resources located outside their expected folders. Returns a source-to-destination mapping. Skips hidden files, temporary files, symlinks and nested project-owned directories. |
@@ -1101,7 +1158,7 @@ Both input and output must be distinct files for muxing. The output slot is clea
 | `_character_from_record(record, directory)` | Resolve a saved library-relative reference image for a character. |
 | `_is_project_document(candidate)` | Recognize video project JSON by filename or contents. |
 | `_create_project_directories(paths, created_dirs, *, new=False)`, `_rollback_project_assets(installed, created_dirs)` | Track created directories and installed assets for recovery if organization fails. |
-| `_install_project_asset(source, directory, *, link=False, reuse=False)` | Allocate a collision-safe destination and install the resource, optionally linking or reusing identical content. |
+| `_install_project_asset(source, directory, *, link=False, reuse=False, preferred_name="")` | Allocate a collision-safe destination and install the resource, optionally linking or reusing identical content. |
 | `publish_new_file(source, destination)` | Publish a file exclusively by hard link, falling back to `_copy_new_file` when links are unsupported. An occupied destination raises `FileExistsError`. |
 | `_asset_version(path)`, `_remove_original_assets(sources, original_versions)` | Track original filesystem identity/version and remove an original only while its recorded version is still current and its destination is present. |
 
@@ -1372,7 +1429,9 @@ The slideshow module manages soundtrack-driven presentations in which every slid
 | --- | --- |
 | `paths` (property) | Returns the standard `ProjectPaths` for the project file's parent directory. |
 | `slug` (property) | Computes a filesystem-safe filename prefix. |
-| `create(parent, name)` (class method) | Creates a new portable project in an existing parent directory with the default settings, one slide and the standard resource folders. Refuses to replace an existing Venice project. |
+| `output_path` (property) | Returns the final MP4 path. New projects set `separate_output=True` and use `video/output/<slug>-slideshow.mp4`. Existing projects retain `video/output/<slug>.mp4`. |
+| `create(parent, name)` (class method) | Creates a slideshow in the named folder with one slide and the standard resource folders. Rejects an existing slideshow manifest. |
+| `read(file)` (class method) | Read a slideshow with defaults and slides without creating folders. |
 | `load(file)` (class method) | Restores a version-1 slideshow document, merges settings with current defaults, restores slides and creates resource directories. |
 | `payload()` | Returns a serializable dictionary with `version`, `project_type`, settings and slide records. Callers should use `import_asset()` to establish portable media paths. |
 | `save()` | Writes the project and synchronizes editable lyrics and song-relative SRT sidecars in the metadata directory. Empty text values remove the associated sidecar. |
@@ -1680,7 +1739,7 @@ import asyncio
 from threading import Event
 from modules.suno_music_project import MusicProject, run_generation
 
-project = MusicProject.load("Morning-Light/Morning-Light.suno-music-project.json")
+project = MusicProject.load("Morning Light/Morning-Light.suno-music-project.json")
 record = project.data["generations"][-1]
 cancel = Event()
 
@@ -1760,7 +1819,7 @@ print(draft["style"])
 
 Source file [modules/qt_theme.py](../modules/qt_theme.py).
 
-`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 19 graphical applications use the shared palette.
+`theme_palette(theme)` creates and returns a PySide6 `QPalette`. Supply `"dark"` for the dark appearance or `"light"` for the light appearance. The function also assigns disabled control colors and link, selection and tooltip colors. All 20 graphical applications use the shared palette.
 
 After creating the File menu with `modules.qt_menus.add_quit_action`, call
 `add_theme_menu(window, settings, default="dark", on_change=None)` to insert
@@ -2185,7 +2244,7 @@ All record IDs default to unique UUID strings. The project methods are:
 | `ripple_cut(start, end)` | Remove a half-open frame interval from all tracks, preserving the source offsets of surviving pieces and shifting subsequent clips. |
 | `import_subtitles(path, track_id, offset=0)` | Parse a UTF-8 SRT and insert its cues at the requested frame offset. The operation rolls back if any cue conflicts. |
 | `validate()` | Validate dimensions, IDs, track types, source trims and non-overlapping lane intervals. |
-| `save(path)`, `load(path) -> VideoEditorProject` | Atomically save and read a version 1 `venice-nlve` JSON project. Source paths inside the project directory are stored relative to it. |
+| `save(path, *, new=False)`, `load(path) -> VideoEditorProject` | Atomically save and read a version 1 `venice-nlve` JSON project. Source paths inside the project directory are stored relative to it. |
 
 ### Local rendering
 
@@ -2298,10 +2357,12 @@ uses a lock with a fresh manifest read to preserve concurrent updates.
 | Interface | Behavior |
 | --- | --- |
 | `read_suno_takes(file) -> list[SunoTake]` | Read a Suno manifest without editing it. Each take has the Suno clip ID, generation number, take number, title, local audio path, and matching untimed lyrics. |
-| `ProductionProject.create(parent, name)`, `ProductionProject.load(file)` | Create a new production folder or read and validate an existing manifest. `takes` and `mixes` expose the saved records. |
+| `ProductionProject.create(parent, name)`, `ProductionProject.load(file)` | Create a production in a new or shared folder or read and validate an existing manifest. `takes` and `mixes` expose the saved records. |
 | `import_take(source, cancel=None) -> ProductionTake` | Copy a downloaded `SunoTake` into an editable native audio project and save any lyrics. |
 | `audio_document(take) -> Path`, `lyrics_text(take) -> str` | Resolve a saved take's native document and read the copied lyrics. |
 | `publish_mix(take_id, cancel=None) -> ProductionMix` | Render the saved audio project and append a numbered WAV revision with a stable ID. |
+| `timeline_path(mix) -> Path` | Resolve the cut path for a published mix without creating a file. |
+| `timeline_options(mix)` | Return NLVE argument pairs for the production root and any take lyrics. |
 | `timeline_document(mix_id) -> Path` | Resolve or create an NLVE document seeded with that WAV at frame zero. |
 | `import_editor_media(root, source, *, kind=None) -> Asset` | Probe media, optionally enforce its type for relinking, and copy external sources into the production. |
 | `owned_path(root, relative) -> Path` | Resolve a path inside the production boundary, rejecting absolute paths, traversal and links that escape it. |
@@ -2469,7 +2530,7 @@ when available.
 
 | Project API | Behavior |
 | --- | --- |
-| `ImageToTextProject.create(directory, name=None, *, settings=None)` | Create the named project folder beneath an existing parent, immediately including the manifest and resource directories. With `name=None`, initialize the supplied existing directory. Existing projects are protected from replacement. |
+| `ImageToTextProject.create(directory, name=None, *, settings=None)` | Create or reuse the named project folder beneath an existing parent and add the manifest and missing resource directories. With `name=None`, initialize the supplied existing directory. Existing projects are protected from replacement. |
 | `ImageToTextProject.load(directory)` | Load and validate the manifest and internal file references. |
 | `project.save(settings=None, *, render_story=story_html)` | Atomically save the `ProjectSettings` and existing history and restore missing description files. |
 | `project.restore_missing_descriptions(*, render_story=story_html)` | Restore missing or previously unexported story files from recorded descriptions, preserve existing story files, and return the number of files restored. The GUI invokes this on project open. |
@@ -2750,7 +2811,7 @@ paths are absolute.
 | `ColorizerProject.create(parent, name, *, copy_sources=False)` | Create the named folder and return the project and manifest path. |
 | `project.add_files(files)` / `project.add_directory(directory)` | Append distinct documents from paths or a recursive scan, skipping the output folder. The directory method also records the scan root. Both return the added count. |
 | `project.configure(dictionary_uuid, include_frequencies, *, rules_changed=False)` | Update the options and requeue all jobs when either option changes or the rules have been edited. |
-| `project.save(filename)` / `ColorizerProject.load(filename)` | Atomically save or validate and restore the project. Interrupted jobs and missing completed outputs return to the queue. |
+| `project.save(filename, *, new=False)` / `ColorizerProject.load(filename)` | Atomically save or validate and restore the project. Interrupted jobs and missing completed outputs return to the queue. |
 | `ColorizerJob(source, output, status="queued", error="", origin=None)` | Hold source and report paths, a status and a diagnostic string. |
 | `job.requeue()` | Set the status to `queued` and clear the error. |
 | `job.render(groups, *, include_frequencies=True)` | Extract readable text and atomically write a standalone HTML report. Raises on failure. The caller tracks job status. |
@@ -2760,8 +2821,10 @@ helpers for Text to Speech and Text Colorizer. `scan_directory(directory, *, exc
 returns sorted paths for `.txt`, `.md`, `.html` and `.htm` files, skipping
 symlinks and the optional excluded tree. `stored_path(path, root)` and
 `read_path(value, root)` convert between filesystem paths and manifest strings.
-`create_project_root(parent, name)` validates the name and creates a new
-folder under an existing parent, returning its path.
+`create_project_root(parent, name)` validates the name and creates or reuses
+a folder under an existing parent, returning its path. The queue factory
+uses `project_creation` and calls `project.save(path, new=True)` for the
+initial manifest. Subsequent saves use atomic replacement.
 `create_project(project_class, parent, name, directory, filename, *, copy_sources=False)` creates a
 project with its output folder and returns the project and manifest path. With
 `copy_sources=True`, the queue imports external documents by format.
@@ -2914,7 +2977,7 @@ timeline available for retry.
 ## 25. Story Writer projects
 
 [modules/story_project.py](../modules/story_project.py) stores a version 1
-`project.venice-story-writer-project.json` beside the project’s resource folders. `StoryProject.create(parent, name)` creates a named folder.
+`project.venice-story-writer-project.json` beside the project’s resource folders. `StoryProject.create(parent, name)` creates or reuses a named folder.
 `StoryProject.load(directory)` reads the folder and validates the manifest.
 Both return a `StoryProject`. The `root`, `file` and `output_dir` paths identify
 the project, manifest and Markdown output folder. New projects store HTML replies in `html/`. Older projects retain `output/` for both formats.
@@ -2950,7 +3013,7 @@ with TemporaryDirectory() as parent:
     assert (restored.root / "html/Harbor-1.html").is_file()
 ```
 
-`save()` commits the manifest atomically and assigns numbers, skipping
+`save(filename=None, *, render_html=None, new=False)` commits the manifest and assigns numbers, skipping
 occupied filenames. With `render_html` it also writes missing files in each
 entry's original formats. `document_queue.write_new_file(path, data)` writes
 bytes to a new file exclusively. A failed export can be retried from the
@@ -2960,13 +3023,15 @@ project. Invalid records or format selections raise `ValueError`.
 ## 26. Illustrated Story
 
 [IllustratedStoryProject](../modules/illustrated_story_project.py) manages
-a named folder with `<name>.json`. The
-version 3 manifest stores `name`, `draft`, `inputs` and `images`. File
+a named folder with `<name>.json`. When another app already owns that
+filename, a new story uses `project.venice-illustrated-story-project.json`.
+The version 3 manifest stores `name`, `draft`, `inputs` and `images`. File
 references are relative to the project root.
 
 - `IllustratedStoryProject.create(parent, name)` creates a new project
   with the six standard folders and an empty `markdown/<name>.md`.
-  `IllustratedStoryProject.load(directory)` also opens version 1 projects
+  `IllustratedStoryProject.load(directory)` identifies the story by project
+  type in a shared or renamed folder. It also opens version 1 projects
   with `project.venice-illustrated-story-project.json` and `input/`.
   The constructor accepts `version=3` by default. Older projects retain
   their layout on save. Version 2 uses `text/` for Markdown and `output/` for PDFs.
@@ -3050,14 +3115,14 @@ Export copies the preview PDF to the chosen destination.
 project with an `images/` directory for generated images. The version 1 manifest is
 `project.venice-reference-to-image-project.json` in the project folder.
 
-- `ReferenceProject.create(parent, name)` creates a named directory and
+- `ReferenceProject.create(parent, name)` creates or reuses a named directory and
   default `images/` folder. `ReferenceProject.load(directory)` reads the
   project without making a Venice request.
 - The desktop window uses the suite project directory, copies external local
   references into `images/` and limits new output destinations to the project folder.
 - `project.root` and `project.file` identify the project and its JSON.
   `project.prompt`, `model_id`, `output_dir`, `references` and `outputs`
-  store the request and results. `project.save(filename=None)` writes the
+  store the request and results. `project.save(filename=None, *, new=False)` writes the
   manifest atomically and detects stale saves. Internal paths are relative.
 - `Reference("character", key)` stores a shared or `project:`-qualified
   selection key. `Reference("image", value)` stores a local path string or a

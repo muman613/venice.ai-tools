@@ -15,12 +15,15 @@ from PySide6.QtWidgets import (
 
 from modules import mediaman
 from modules.image_edit import DEFAULT_MODEL, EditImage, EditModel, fetch_edit_models
-from modules.image_edit_gui import IMAGE_FILTER, ImagePreview, RequestWorker, populate_image_models
+from modules.image_edit_gui import IMAGE_FILTER, ImagePreview, populate_image_models
 from modules.music_video import ProjectPaths
 from modules.qt_credentials import api_key_field
 from modules.suite_storage import project_destination, project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import (
+    add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
+)
 from modules.qt_theme import add_theme_menu
+from modules.qt_worker import RequestWorker
 from modules.qt_window import fit_window_to_available_screen
 from modules.reference_to_image import Reference, ReferenceProject
 from modules.venice_credentials import get_venice_api_key, has_venice_credentials
@@ -203,17 +206,20 @@ class ReferenceToImageWindow(QMainWindow):
 
     def new_project(self):
         """Create a named project in the suite project directory."""
-        name, accepted = QInputDialog.getText(self, "New Project", "Project name")
+        name, accepted = choose_project_name(self, "New Project")
         if accepted and self._confirm_change():
             try:
                 self._activate(ReferenceProject.create(project_directory(create=True), name))
             except (ValueError, OSError) as exc:
                 QMessageBox.warning(self, "New Project", str(exc))
 
-    def open_project(self):
+    def open_project(self, *, path=None):
         """Restore a project from its directory."""
-        directory = QFileDialog.getExistingDirectory(
-            self, "Open Reference to Image Project", str(project_directory()))
+        if path is None:
+            directory = QFileDialog.getExistingDirectory(
+                self, "Open Reference to Image Project", str(project_directory()))
+        else:
+            directory = str(path.parent)
         if directory and self._confirm_change():
             try:
                 self._activate(ReferenceProject.load(directory))
@@ -407,6 +413,7 @@ def main():
     """Launch the standalone Reference to Image application."""
     app = QApplication(sys.argv)
     window = ReferenceToImageWindow()
+    open_startup_project(app, window.open_project)
     fit_window_to_available_screen(window, center=True)
     window.show()
     return app.exec()

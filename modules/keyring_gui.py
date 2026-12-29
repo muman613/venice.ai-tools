@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from modules.image_edit_gui import RequestWorker
+from modules.qt_worker import RequestWorker
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen

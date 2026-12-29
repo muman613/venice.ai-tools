@@ -15,9 +15,10 @@ from PySide6.QtWidgets import (
 from modules.colorizer import story_html
 from modules.dictionary_menu import DictionaryMenu
 from modules.image_catalog import DATABASE_NAME, read_catalog
-from modules.image_edit_gui import ImagePreview, RequestWorker
+from modules.image_edit_gui import ImagePreview
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu
+from modules.qt_worker import RequestWorker
 from modules.qt_window import fit_window_to_available_screen
 
 

@@ -12,7 +12,7 @@ run `python venice-ai-colorizer.py`.
 ## Create a project and add documents
 
 1. Choose **File → New Project…**. Enter a project
-   name. The app creates a named folder with
+   name. The app creates or reuses a named folder with
    `project.venice-colorizer-project.json` and an `html/` directory for reports.
 2. Choose **Add Files…** to select one or more documents. **Add Directory…**
    scans a folder and its subfolders in path order. Both accept `.md`, `.txt`,

@@ -6,6 +6,7 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from modules.colorizer_gui import ColorizerWindow
+from modules.qt_menus import open_startup_project
 
 
 def main():
@@ -13,6 +14,7 @@ def main():
     app = QApplication(sys.argv)
     window = ColorizerWindow()
     window.show()
+    open_startup_project(app, window.open_project)
     return app.exec()
 
 

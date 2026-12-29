@@ -90,7 +90,7 @@ class ProjectWizardTests(unittest.TestCase):
             wizard.source.setCurrentIndex(0)
             self.assertFalse(wizard.media.isRowVisible(wizard.opening))
 
-            project_folder = root / "Portrait-Video"
+            project_folder = root / "Portrait Video"
             project_folder.mkdir()
             audio = project_folder / "song.wav"
             audio.touch()
@@ -598,6 +598,26 @@ class ProjectWizardTests(unittest.TestCase):
             audio = root / "song.wav"
             audio.touch()
             window.audio_edit.setText(str(audio))
+            paths = window.project_paths(create=True)
+            (paths.images / "title.png").write_bytes(b"existing")
+            (paths.audio / "song.wav").write_bytes(b"existing")
+            cover = root / "cover.png"
+            cover.write_bytes(b"new title")
+            window.title_image_edit.setText(str(cover))
+            window.title_source_combo.setCurrentIndex(window.title_source_combo.findData("image"))
+            window.prepare_project_assets()
+            self.assertEqual(Path(window.title_image_edit.text()), paths.images / "title-2.png")
+            self.assertEqual(Path(window.audio_edit.text()), paths.audio / "song-2.wav")
+            self.assertEqual((paths.images / "title.png").read_bytes(), b"existing")
+            self.assertEqual((paths.audio / "song.wav").read_bytes(), b"existing")
+            window.audio_edit.setText(str(audio))
+            window.title_image_edit.setText(str(cover))
+            window.prepare_project_assets()
+            self.assertEqual(Path(window.title_image_edit.text()), paths.images / "title-2.png")
+            self.assertEqual(Path(window.audio_edit.text()), paths.audio / "song-2.wav")
+            pending = paths.temporary / "slideshow" / "vocals.wav"
+            pending.parent.mkdir()
+            pending.touch()
             window.show()
             self.app.processEvents()
 
@@ -629,7 +649,9 @@ class ProjectWizardTests(unittest.TestCase):
 
             self.assertIsNone(window.music_thread)
             self.assertTrue(window.audio_edit.isEnabled())
-            self.assertTrue(window.vocal_edit.text().endswith("song-vocals.wav"))
+            self.assertTrue(window.vocal_edit.text().endswith("song-2-vocals.wav"))
+            self.assertTrue(pending.is_file())
+            self.assertEqual(list(paths.temporary.iterdir()), [pending.parent])
             window.close()
 
     def test_open_vocal_stem_in_audacity(self):

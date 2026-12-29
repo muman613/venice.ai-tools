@@ -25,6 +25,7 @@ Third-party materials retain their respective licenses and rights.
 
 ## User manuals
 
+- [Project Browser user manual](docs/venice-ai-project-browser-user-manual.md) explains how to find work, check linked media and open editors.
 - [Creator User Manual](docs/Creator%20User%20Manual.md) walks through the
   desktop and command-line tools with screenshots, sample prompts, and
   [Harbor Light artwork](images/manuals/harbor-light.png) for an offline editing exercise.
@@ -60,6 +61,7 @@ short descriptions and links to each user manual.
 
 | Tool | Installed command | Purpose |
 | --- | --- | --- |
+| Project Browser | `venice-ai-project-browser` | Find project documents, inspect outputs and references, and launch the appropriate editor offline. |
 | Production Project | `venice-ai-production` | Import a Suno take and its lyrics, publish Audio Post-Processing mixes, and open portable NLVE timelines. |
 | Story Writer | `venice-ai-story-writer` | Write and revise stories in projects with numbered Markdown and HTML responses. |
 | Illustrated Story | `venice-ai-illustrated-story` | Edit Markdown with wrapped illustrations, optionally colorize story text and export the reviewed pages as PDF. |
@@ -96,15 +98,24 @@ the file is normally `~/.config/venice-ai-tools/settings.ini` or
 
 ![Storage Settings with one Projects field](images/storage-settings.png)
 
-Choose **New Project…** and enter a distinct name. The app creates the
-named folder under **Projects**, then creates the six resource folders
-inside it. For example, set **Projects** to `~/projects` and create
-`demo-1` in Illustrated Story.
+Choose **New Project…** and enter a name. The app creates or reuses the
+named folder under **Projects** and adds any missing resource folders.
+To share media between apps, select the existing folder from the name list.
+New folders keep spaces in the name. For example, `River Walk/` and
+`River-Walk/` are distinct folders. Some apps use a hyphenated prefix
+for filenames inside the folder.
+Each app saves its own JSON file. If that app already has a project in
+the folder, use **Open Project** to resume it.
+
+For example, set **Projects** to `~/projects` and create `demo-1` in
+Illustrated Story. Enter `demo-1` in Music Slideshow to add a slideshow
+to the same folder.
 
 ```text
 ~/projects/
 └── demo-1/
     ├── demo-1.json
+    ├── demo-1.venice-slideshow-project.json
     ├── video/
     ├── audio/
     ├── images/
@@ -114,8 +125,10 @@ inside it. For example, set **Projects** to `~/projects` and create
     └── text/
 ```
 
-**Open Project** starts in **Projects**. Choose a folder or a JSON file,
-depending on the app. Each app can add working folders for its own tools.
+**Open Project** starts in **Projects**. Choose the shared folder in apps
+that open directories. In apps that open files, select the JSON for that
+app. For example, Music Slideshow opens `*.venice-slideshow-project.json`.
+Each app can add working folders for its own tools.
 Standalone file dialogs start in **Projects** when it exists. Older projects
 retain their saved layout, and any existing `Standalone/` folders stay on disk.
 
@@ -321,6 +334,21 @@ automation, prefix a command with `VENICE_CREDENTIAL_SOURCE=environment` to
 override the saved source for that process. Keep local key files out of version
 control and never commit an API key.
 
+## Project Browser
+
+Choose **File → Project Browser…** in a desktop tool or run
+`venice-ai-project-browser`. From a source checkout, run
+`python venice-ai-project-browser.py` in the suite environment.
+
+Search by folder or editor name. Select a project and double-click an entry
+in **Editors** to open it. **Outputs** shows recent exports and **References**
+identifies missing and external files. Press **F5** after saving or moving
+files. Discovery runs offline and reads the existing project files.
+
+![A shared project with five editors in Project Browser](images/project-browser/workspace.png)
+
+See the [Project Browser user manual](docs/venice-ai-project-browser-user-manual.md).
+
 ## Production Project
 
 Start the production manager with `venice-ai-production`. Choose
@@ -412,6 +440,10 @@ Start the application:
 venice-ai-image
 ```
 
+New Image Generator projects use `<name>.venice-image-project.json` so
+they can share a folder with Illustrated Story. **Open Project…** also
+accepts older Image Generator `<name>.json` files.
+
 The application loads current image models and Venice style presets when an environment-mode API key is available. In keyring mode, use the model refresh control to unlock when needed and load the catalog. To generate an image:
 
 1. Select a model or enter a model ID. Use **Refresh** to reload models, pricing, and style presets.
@@ -444,7 +476,7 @@ When pricing metadata is available, the tool estimates the total request cost fo
 
 Use the **Prompt** menu to save a complete prompt configuration as JSON, save the prompt text as TXT, or load either format. Window layout, generation controls, and recently used directories are persisted between runs.
 
-Choose **File → New Project…** and enter a name. The app saves a JSON manifest and uses the project's `images/` folder for generation. **Save Project As…** creates a separate folder with the current prefix. **Open Project…** applies saved settings and **Close Project** restores the standalone destination.
+Choose **File → New Project…** and enter a name. The app saves a JSON manifest and uses the project's `images/` folder for generation. **Save Project As…** saves the current prefix in a new or shared folder. **Open Project…** applies saved settings and **Close Project** restores the standalone destination.
 
 To edit an image, select a model labeled **Image-to-image**. Use **Add Images…** to attach local files and **Add Character…** to pick from the global character library. Character descriptions are included in the edit prompt, and characters with an image contribute a reference. The request needs at least one image. Drag entries to reorder them so the first image is the base image. The model determines how many images the request can include.
 
@@ -659,12 +691,14 @@ export are also available.
 
 This application is intended for longer videos authored scene by scene:
 
-1. Open an existing project or choose **New Project**. The wizard displays the suite project directory and creates a folder named after the project.
+1. Open an existing project or choose **New Project**. The wizard displays the suite project directory. Type a name or select an existing folder.
 2. Describe the overall video style, then choose your video model, resolution, aspect ratio, and maximum segment length. For **Image-to-video**, choose a starting image or generate it from the first scene at render time. Each later scene starts from the previous scene's final frame.
 3. Optionally choose an MP3 or WAV soundtrack and a title card with a caption. Supply a still image, leave it blank and choose a **Title image model** to generate a still from the overall style, or choose a text-to-video model to generate a video title. A soundtrack creates a scene queue sized to cover its duration.
 4. Select **Create Project** to save the project JSON and open the editor. Add an overall visual style, create or select recurring global or project-local characters, and write each scene prompt.
 5. For a music video, enter or import lyrics, optionally isolate vocals with Demucs, and review timed SRT subtitles before rendering.
 6. Select **Estimate Cost** for a live Venice quote. **Start Generation** saves and renders the project. Reusable scenes are stored in `video/scenes`, final videos in `video/output`, and lyrics and subtitles in `metadata`.
+
+Imported media keeps its original name when available. The builder reuses identical files and adds a numeric suffix to conflicting filenames. Each render or vocal extraction uses its own temporary subfolder.
 
 When an existing project has misplaced files or missing resource folders, the
 organizer offers a destination dropdown for each recognized file. You can also
@@ -705,7 +739,7 @@ Choose **Crossfade**, **Dissolve**, fades through black or white, directional wi
 
 For transitions such as crossfades and wipes, FFmpeg blends the next image into the end of the outgoing still, automatically limiting the transition to half the duration of either neighboring still. A zero-second duration produces cuts. The planned slide boundaries, soundtrack length and title-related subtitle offset are preserved. Existing projects default to their previous fade behavior. Render again to try a different effect using the cached images.
 
-Projects retain their imported media, generated stills, settings, slide prompts and local characters under `characters/`. The final MP4 is stored in `video/output`, lyrics in `metadata/slideshow-lyrics.txt`, song-relative subtitles in `metadata/slideshow-song.srt`, and video-relative subtitles in `metadata/<project-name>-rendered.srt`.
+Projects retain their imported media, generated stills, settings, slide prompts and local characters under `characters/`. New slideshows save the final MP4 as `video/output/<prefix>-slideshow.mp4`. Older slideshows retain their original output filename. The app stores lyrics in `metadata/slideshow-lyrics.txt`, song-relative subtitles in `metadata/slideshow-song.srt`, and video-relative subtitles in `metadata/<project-name>-rendered.srt`.
 
 Image generation uses the [configured Venice credential](#api-key-configuration). Projects using local stills can render with FFmpeg alone. The shared `requirements.txt` includes the packages for optional vocal isolation and lyric alignment.
 
@@ -903,7 +937,7 @@ venice-ai-tts
 
 Text to Speech sizes the window to fit the queue and controls. On smaller displays, scroll down to reach conversion and playback, or sideways to see the full width of the controls.
 
-1. Choose **File → New Project…** and enter a name. The app creates a named folder containing `project.venice-tts-project.json` and an `audio/` directory.
+1. Choose **File → New Project…** and enter a name. The app creates or reuses the named folder and adds `project.venice-tts-project.json` and an `audio/` directory.
 2. Use **Add Files** to select individual documents or **Add Directory** to scan a folder and its subfolders. Both accept `.txt`, `.md`, `.html` and `.htm`. Each file appears once. You can add more files or directories before converting.
 3. Select a row and choose its **Model** and **Voice**. New files start with the displayed settings. Selecting another row restores its own choices. For HTML, enable **Review extracted HTML text** to edit the extracted text before narration.
    - **Apply Model to All** sets the displayed model for every document. Each document keeps its voice if the model supports it. Otherwise, it uses the displayed voice.
@@ -920,7 +954,7 @@ Both apps save the folders you scan, including empty folders. For older projects
 
 To remove several entries, Ctrl-click each row (Command-click on macOS) or Shift-click to select a range. Click **Remove** while the queue is idle. The source files and MP3s stay on disk.
 
-Projects save automatically as you edit the queue and as conversions finish. **File → Save Project** also saves a standalone queue. **Save Project As…** copies the queue, documents and available recordings to a new project folder.
+Projects save automatically as you edit the queue and as conversions finish. **File → Save Project** also saves a standalone queue. **Save Project As…** copies the queue, documents and available recordings to the named folder.
 
 To resume, select **File → Open Project…**. The picker starts in the shared project directory. Open the project's subfolder and select its JSON file. The app restores the queue without sending speech requests. Files inside the project use relative paths. New projects copy external documents into `markdown/`, `html/` or `text/` and keep the originals. Older queues can still reference external documents. A missing input stays visible as **Missing file**.
 

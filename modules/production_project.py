@@ -13,10 +13,10 @@ from uuid import uuid4
 from PySide6.QtCore import QLockFile
 
 from modules.audio_post_processing import AudioProject, create_project, render_mix
-from modules.document_queue import create_project_root
+from modules.document_queue import project_creation, write_new_file
 from modules.suno_music_project import MusicProject, subtitle_lyrics, valid_audio_file
 from modules.video_editor import Clip, VideoEditorProject, probe_asset
-from modules.video_project import project_slug, save_project
+from modules.video_project import save_project
 
 
 PROJECT_FILE = "project.venice-suite.json"
@@ -142,17 +142,12 @@ class ProductionProject:
 
     @classmethod
     def create(cls, parent, name):
-        """Create a production in a new directory under an existing parent."""
-        root = create_project_root(Path(parent).expanduser(), project_slug(name))
-        project = cls(root / PROJECT_FILE, name.strip())
-        try:
-            for directory in ("work", "media/mixes", "exports"):
-                owned_path(root, directory).mkdir(parents=True)
-            project._save()
-        except BaseException:
-            shutil.rmtree(root)
-            raise
-        return project
+        """Create a production alongside any other apps in the named folder."""
+        folders = ("work", "media", "media/mixes", "exports")
+        with project_creation(parent, name, filename=PROJECT_FILE, folders=folders) as root:
+            project = cls(root / PROJECT_FILE, name.strip())
+            project._save(new=True)
+            return project
 
     @classmethod
     def load(cls, file):
@@ -181,11 +176,14 @@ class ProductionProject:
             raise ValueError("Invalid production project records.") from exc
         return cls(file, data["name"], takes, mixes)
 
-    def _save(self):
+    def _save(self, *, new=False):
         payload = {"project_type": PROJECT_TYPE, "version": 1, "name": self.name,
                    "takes": [asdict(take) for take in self.takes],
                    "mixes": [asdict(mix) for mix in self.mixes]}
-        save_project(self.file, payload)
+        if new:
+            write_new_file(self.file, json.dumps(payload, indent=2).encode("utf-8"))
+        else:
+            save_project(self.file, payload)
 
     @contextmanager
     def _locked(self):
@@ -261,9 +259,7 @@ class ProductionProject:
             mix = next((mix for mix in current.mixes if mix.id == mix_id), None)
             if mix is None:
                 raise ValueError("Choose a published mix from this production.")
-            if len(mix.id) != 32 or any(char not in "0123456789abcdef" for char in mix.id):
-                raise ValueError("Invalid production mix ID.")
-            path = owned_path(self.root, f"cut-{mix.id}.nlve.json")
+            path = current.timeline_path(mix)
             if not path.exists():
                 project = VideoEditorProject()
                 audio = project.add_asset(probe_asset(owned_path(self.root, mix.audio)))
@@ -271,3 +267,17 @@ class ProductionProject:
                 project.put_clip(Clip(track.id, 0, audio.frames, asset_id=audio.id))
                 project.save(path)
         return path
+
+    def timeline_path(self, mix):
+        """Return the expected cut location without creating or updating a timeline."""
+        if len(mix.id) != 32 or any(char not in "0123456789abcdef" for char in mix.id):
+            raise ValueError("Invalid production mix ID.")
+        return owned_path(self.root, f"cut-{mix.id}.nlve.json")
+
+    def timeline_options(self, mix):
+        """Pass the production root and the originating take's lyrics to NLVE."""
+        take = next(take for take in self.takes if take.id == mix.take_id)
+        options = ["--production-root", self.root]
+        if take.lyrics:
+            options.extend(["--lyrics", owned_path(self.root, take.lyrics)])
+        return options

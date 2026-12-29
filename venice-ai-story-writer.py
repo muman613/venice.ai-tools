@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -53,7 +52,9 @@ from modules.qt_credentials import api_key_field
 from modules.story_project import ChatEntry, StoryProject
 from modules.venice_credentials import has_venice_credentials, require_venice_api_key, CredentialError
 from modules.suite_storage import project_directory, output_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import (
+    add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
+)
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 
 
@@ -1185,7 +1186,7 @@ class StoryWriterWindow(QMainWindow):
 
     def new_project(self):
         """Create and open a named project in the suite project directory."""
-        name, accepted = QInputDialog.getText(self, "New Project", "Project name")
+        name, accepted = choose_project_name(self, "New Project")
         if not accepted or not self._can_switch_project():
             return
         try:
@@ -1195,9 +1196,12 @@ class StoryWriterWindow(QMainWindow):
             return
         self._set_project(project)
 
-    def open_project(self):
+    def open_project(self, *, path=None):
         """Restore a project's request, conversation and export settings."""
-        directory = self._choose_project_directory("Open Story Writer Project Directory")
+        if path is None:
+            directory = self._choose_project_directory("Open Story Writer Project Directory")
+        else:
+            directory = str(path.parent)
         if not directory or not self._can_switch_project():
             return
         try:
@@ -1938,6 +1942,7 @@ def main():
     """Run the PySide6 Venice story writer."""
     app = QApplication(sys.argv)
     window = StoryWriterWindow()
+    open_startup_project(app, window.open_project)
     window.show()
     return app.exec()
 

@@ -26,7 +26,7 @@ from modules.video_project import project_asset
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import new_project_file, output_directory, project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
 from modules.video_editor_preview import LivePreviewPlayer, prepare_track_preview
 from modules.video_editor import (
     AUDIO_TRACK_KINDS, Clip, DEFAULT_REVERB_DECAY, EFFECTS, FPS, MAX_BALANCE, MAX_GAIN_DB,
@@ -1071,17 +1071,17 @@ class VideoEditorWindow(QMainWindow):
         return self._write_project(self.project_file)
 
     def _save_as(self, project=None):
-        name, accepted = QInputDialog.getText(self, "Save editor project", "Project name")
+        name, accepted = choose_project_name(self, "Save editor project")
         if not accepted:
             return False
         try:
-            path = new_project_file(name, ".nlve.json")
+            path = new_project_file(name, ".nlve.json", matches=lambda data: data.get("format") == "venice-nlve")
             candidate = copy.deepcopy(project or self.project)
             candidate.assets = [
                 replace(asset, path=str(project_asset(path.parent, asset.path, ASSET_FOLDERS[asset.kind])))
                 for asset in candidate.assets
             ]
-            candidate.save(path)
+            candidate.save(path, new=True)
         except (OSError, ValueError) as exc:
             self._error(exc)
             return False

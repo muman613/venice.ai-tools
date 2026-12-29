@@ -230,7 +230,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertFalse(window.preview.acceptDrops())
         self.assertEqual(drag_and_drop([first_url])[:2], (False, False))
         self.assertIsNone(window.image_path)
-        with patch.object(QInputDialog, "getText", return_value=("Drop Project", True)):
+        with patch.object(QInputDialog, "getItem", return_value=("Drop Project", True)):
             window.new_project_action.trigger()
         self.assertTrue(window.preview.acceptDrops())
         self.assertIn("Drag and drop", window.preview.text())
@@ -534,7 +534,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         """Create and reopen a project through File, export stories, and browse history."""
         root = self.destination / "Cedar Lake"
         window = self._window()
-        with patch.object(QInputDialog, "getText", return_value=("Cedar Lake", True)):
+        with patch.object(QInputDialog, "getItem", return_value=("Cedar Lake", True)):
             window.new_project_action.trigger()
         self.assertIsNotNone(window.project)
         self.assertEqual(window.project.root, root)
@@ -622,7 +622,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         """Keep the original image through failure, retry and a successful project save."""
         root = self.destination / "Retry Project"
         window = self._window()
-        with patch.object(QInputDialog, "getText", return_value=("Retry Project", True)):
+        with patch.object(QInputDialog, "getItem", return_value=("Retry Project", True)):
             window.new_project_action.trigger()
         window.open_image(self.first)
         window.key_edit.setText("offline-test-key")
@@ -658,11 +658,11 @@ class ImageToTextDesktopTests(unittest.TestCase):
     def test_new_project_name_cancel_preserves_project(self):
         """Cancel naming without creating anything and preserve an existing project."""
         window = self._window()
-        with patch.object(QInputDialog, "getText", return_value=("Canceled", False)):
+        with patch.object(QInputDialog, "getItem", return_value=("Canceled", False)):
             window.new_project_action.trigger()
         self.assertEqual(list(self.destination.iterdir()), [])
         self.assertIsNone(window.project)
-        with patch.object(QInputDialog, "getText", return_value=("Named Project", True)):
+        with patch.object(QInputDialog, "getItem", return_value=("Named Project", True)):
             window.new_project_button.click()
             existing = window.project
             window.new_project_button.click()
@@ -730,7 +730,7 @@ class ImageToTextDesktopTests(unittest.TestCase):
         self.assertFalse(window.save_project_action.isEnabled())
         self.assertFalse(window.save_project_as_action.isEnabled())
         self.assertEqual(window.save_action.shortcut().toString(), "Ctrl+S")
-        with patch.object(QInputDialog, "getText", return_value=("Original", True)):
+        with patch.object(QInputDialog, "getItem", return_value=("Original", True)):
             window.new_project_action.trigger()
         original = window.project
         self.assertEqual(window.save_project_action.shortcut().toString(), "Ctrl+S")
