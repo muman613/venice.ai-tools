@@ -318,6 +318,7 @@ class SuiteMenuTests(unittest.TestCase):
                     self.assertFalse(window.open_project())
                     self.assertEqual(picker.call_args.args[2], str(root))
 
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_slideshow_shares_video_generator_project(self):
         """Create, reopen and protect a slideshow alongside a generator render."""
         generator = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-video")
@@ -331,6 +332,9 @@ class SuiteMenuTests(unittest.TestCase):
                 self.assertTrue(video.new_project())
                 manifest = video.project_path
             original = manifest.read_bytes()
+            clip = folder / "video" / f"{name}-1.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                            "color=blue:s=128x128:d=0.2", "-c:v", "libx264", str(clip)], check=True)
             with isolated_window(*slideshow, root) as (window, _), \
                     patch("modules.qt_menus.QInputDialog.getItem", return_value=(name, True)):
                 window.new_button.click()
@@ -339,6 +343,13 @@ class SuiteMenuTests(unittest.TestCase):
                 self.assertTrue(path.is_file())
                 self.assertEqual(manifest.read_bytes(), original)
                 self.assertEqual([item for item in root.iterdir() if item.is_dir()], [folder])
+                with patch.object(QFileDialog, "getOpenFileName", return_value=(str(clip), "")):
+                    window._choose_slide_image()
+                self.assertEqual(window.project.slides[0].image_path, f"video/{name}-1.mp4")
+                self.assertFalse(window.slide_preview.pixmap_source.isNull())
+                with patch.object(window, "_ensure_key") as key:
+                    window._generate_missing()
+                    key.assert_not_called()
             saved = path.read_bytes()
             with isolated_window(*slideshow, root) as (window, _), \
                     patch("modules.qt_menus.QInputDialog.getItem", return_value=(name, True)), \
@@ -350,7 +361,41 @@ class SuiteMenuTests(unittest.TestCase):
                 with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")):
                     window.open_button.click()
                 self.assertEqual(window.project.file, path)
+                self.assertEqual(window.project.resolve(window.project.slides[0].image_path), clip)
+                self.assertFalse(window.slide_preview.pixmap_source.isNull())
             self.assertEqual(manifest.read_bytes(), original)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_slideshow_video_title_reopens_with_full_duration(self):
+        """Select a local title clip, reopen its first frame and restore still controls on clear."""
+        spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-slideshow-project")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            video = root / "title.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                            "color=blue:s=128x128:d=1.2:r=30", "-c:v", "libx264", str(video)], check=True)
+            with isolated_window(*spec, root) as (window, _):
+                with patch("modules.qt_menus.QInputDialog.getItem", return_value=("Intro", True)):
+                    window.new_button.click()
+                with patch.object(QFileDialog, "getOpenFileName", return_value=(str(video), "")):
+                    window._choose_title_image()
+                path = window.project.file
+                self.assertTrue(window.title_enabled.isChecked())
+                self.assertEqual(window.title_image.text(), "video/title.mp4")
+                self.assertAlmostEqual(window.title_duration.value(), 1.2)
+                self.assertFalse(window.title_duration.isEnabled())
+                self.assertFalse(window.title_preview.source.isNull())
+                with patch.object(window, "_ensure_key") as key, patch.object(window, "_start_worker") as worker:
+                    window._start_generation([], render=True, title=spec[1].title_plan(window.project))
+                    worker.assert_called_once()
+                    key.assert_not_called()
+            with isolated_window(*spec, root) as (window, _):
+                window._open_project(path)
+                self.assertFalse(window.title_duration.isEnabled())
+                self.assertAlmostEqual(window.title_duration.value(), 1.2)
+                self.assertFalse(window.title_preview.source.isNull())
+                window._clear_title_image()
+                self.assertTrue(window.title_duration.isEnabled())
 
     def test_video_generator_imports_after_project_directory_changes(self):
         """Keep new images with the project after changing Projects and relocating the folder."""

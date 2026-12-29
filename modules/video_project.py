@@ -881,8 +881,10 @@ def mux_project_audio(
     audio_delay_seconds=0,
     cancel_event=None,
     timeout=1800,
+    *,
+    match_video_duration=False,
 ):
-    """Create the final MP4, replacing or mixing audio and forcing stereo."""
+    """Mux stereo audio, optionally padding a replacement soundtrack to the final video frame."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("FFmpeg was not found on PATH.")
@@ -892,12 +894,19 @@ def mux_project_audio(
 
     command = [ffmpeg, "-nostdin", "-y", "-i", str(input_video)]
     if audio_path:
-        audio_seconds = probe_audio_duration(audio_path)
         audio_delay_seconds = max(0.0, float(audio_delay_seconds))
-        output_seconds = audio_seconds + audio_delay_seconds
         command.extend(["-i", str(audio_path)])
-        if remove_generated_audio or not media_has_audio(input_video):
-            if audio_delay_seconds:
+        replace_audio = remove_generated_audio or not media_has_audio(input_video)
+        pad_soundtrack = match_video_duration and replace_audio
+        if replace_audio:
+            if pad_soundtrack:
+                # A slideshow is already timed to whole frames. Pad the soundtrack so
+                # rounding the delay or the song length cannot drop its last frame.
+                delay_samples = round(audio_delay_seconds * 48000)
+                command.extend(["-filter_complex",
+                                f"[1:a:0]aresample=48000,adelay={delay_samples}S:all=1,apad[audio]",
+                                "-map", "0:v:0", "-map", "[audio]"])
+            elif audio_delay_seconds:
                 delay_ms = round(audio_delay_seconds * 1000)
                 command.extend(
                     [
@@ -934,7 +943,9 @@ def mux_project_audio(
                     "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-shortest",
                 ]
             )
-        command.extend(["-t", f"{output_seconds:.6f}"])
+        if not pad_soundtrack:
+            output_seconds = probe_audio_duration(audio_path) + audio_delay_seconds
+            command.extend(["-t", f"{output_seconds:.6f}"])
     elif remove_generated_audio:
         command.extend(["-map", "0:v:0", "-c:v", "copy", "-an"])
     else:

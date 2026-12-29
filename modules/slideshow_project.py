@@ -25,7 +25,9 @@ from modules.music_video import (
 )
 from modules.tts import API_BASE_URL, get_venice_api_key
 from modules.venice_credentials import require_venice_api_key
-from modules.video_project import Character, mux_project_audio, probe_audio_duration, project_slug, save_project
+from modules.video_project import (
+    Character, mux_project_audio, probe_audio_duration, probe_video_duration, project_slug, save_project,
+)
 from modules.venice_pricing import model_pricing
 
 PROJECT_SUFFIX = ".venice-slideshow-project.json"
@@ -70,7 +72,7 @@ DEFAULTS = {
 
 @dataclass
 class Slide:
-    """One still and its planned on-screen duration and character references."""
+    """One still or MP4 clip with its planned duration and character references."""
 
     duration_seconds: float = 10.0
     prompt: str = ""
@@ -308,11 +310,11 @@ def _image_signature(project, prompt, references, identity, revision):
 
 
 def image_plan(project, slide, characters):
-    """Return the still's destination, prompt, and references, including manual stills."""
+    """Return the slide media path, prompt and references, including local MP4 clips."""
     if slide.image_path:
         path = project.resolve(slide.image_path)
         if not path.is_file():
-            raise FileNotFoundError(f"Local slide image is missing: {path}")
+            raise FileNotFoundError(f"Local slide media is missing: {path}")
         return path, "", []
     prompt, references = slide_inputs(project, slide, characters)
     digest = _image_signature(project, prompt, references, slide.id, slide.revision)
@@ -320,14 +322,14 @@ def image_plan(project, slide, characters):
 
 
 def title_plan(project):
-    """Return the provided or generated static title image plan."""
+    """Return the local title image or MP4, or a plan to generate a still."""
     settings = project.settings
     if not settings["title_enabled"]:
         return None
     if settings["title_image_path"]:
         path = project.resolve(settings["title_image_path"])
         if not path.is_file():
-            raise FileNotFoundError(f"Title image is missing: {path}")
+            raise FileNotFoundError(f"Title media is missing: {path}")
         return path, "", []
     prompt = settings["title_prompt"].strip() or settings["overall_style"].strip()
     if not prompt:
@@ -505,42 +507,55 @@ def prepare_music(project, mode, cancel, progress):
         project.save()
 
 
-def _render_still(ffmpeg, image, output, frames, size, fade, cancel, caption_filter="", *,
+def _slide_input(path):
+    """Read a video once or loop a still at the project frame rate."""
+    if Path(path).suffix.lower() == ".mp4":
+        return ["-i", path]
+    return ["-loop", "1", "-framerate", str(FPS), "-i", path]
+
+
+def _render_slide(ffmpeg, image, output, frames, size, fade, cancel, caption_filter="", *,
                   transition="fade_in_out", next_image=None, next_frames=0):
-    """Encode a still, optionally blending into the next one before the scheduled cut."""
+    """Encode a slide, holding the last frame of a short clip until the scheduled cut."""
     duration = frames / FPS
-    # Limit the overlap to half of either still and FFmpeg's 60-second xfade limit.
+    # Limit the overlap to half of either slide and FFmpeg's 60-second xfade limit.
     overlap = 0
     if next_image and transition not in ("fade_in_out", "cut"):
         overlap = min(round(min(max(0.0, fade), 60) * FPS), frames // 2, next_frames // 2)
     blending = overlap > 1
     pixel_format = "yuv444p" if blending else "yuv420p"
-    still_filter = f"{title_frame_filter(size)},fps={FPS},format={pixel_format}"
-    filters = [still_filter]
+    frame_filter = f"{title_frame_filter(size)},fps={FPS},format={pixel_format}"
+    filters = [frame_filter]
+    if Path(image).suffix.lower() == ".mp4":
+        filters.insert(0, "setpts=PTS-STARTPTS")
+        filters.append("tpad=stop_mode=clone:stop=-1")
     if caption_filter:
         filters.append(caption_filter)
 
-    command = [ffmpeg, "-nostdin", "-y", "-loop", "1", "-framerate", str(FPS), "-i", image]
+    command = [ffmpeg, "-nostdin", "-y", *_slide_input(image)]
     if blending:
-        # The incoming image is available early, while the output still has its original frame count.
-        graph = (f"[0:v]{','.join(filters)}[outgoing];[1:v]{still_filter}[incoming];"
+        # Hold the incoming clip's first frame during the transition so its motion
+        # starts at the scheduled boundary, just as it does for a cut.
+        incoming = frame_filter
+        if Path(next_image).suffix.lower() == ".mp4":
+            incoming += ",trim=end_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=-1"
+        graph = (f"[0:v]{','.join(filters)}[outgoing];[1:v]{incoming}[incoming];"
                  f"[outgoing][incoming]xfade=transition={transition}:duration={overlap / FPS:.6f}:"
                  f"offset={(frames - overlap) / FPS:.6f},format=yuv420p[video]")
-        command.extend(["-loop", "1", "-framerate", str(FPS), "-i", next_image,
-                        "-filter_complex", graph, "-map", "[video]"])
+        command.extend([*_slide_input(next_image), "-filter_complex", graph, "-map", "[video]"])
     else:
         if transition == "fade_in_out":
             fade = min(max(0.0, fade), duration / 2)
             if fade >= 1 / FPS:
                 filters.extend((f"fade=t=in:st=0:d={fade:.6f}",
                                 f"fade=t=out:st={duration-fade:.6f}:d={fade:.6f}"))
-        command.extend(["-vf", ",".join(filters)])
+        command.extend(["-map", "0:v:0", "-vf", ",".join(filters)])
     run_cancellable([*command, "-frames:v", str(frames), "-an",
                      "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", output], cancel)
 
 
 def render_slideshow(project, images, title, cancel, progress):
-    """Render the project's still transitions, soundtrack and subtitles to an MP4."""
+    """Render stills and clips with transitions, soundtrack and subtitles to an MP4."""
     settings = project.settings
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
@@ -551,14 +566,18 @@ def render_slideshow(project, images, title, cancel, progress):
     seconds = probe_audio_duration(audio)
     frames = timeline_frames(project.slides, seconds)
     if len(images) != len(frames):
-        raise ValueError("Generate an image for every slide before rendering.")
+        raise ValueError("Choose an image or video for every slide before rendering.")
     transition = settings.get("transition", DEFAULTS["transition"])
     if transition not in TRANSITIONS:
         raise ValueError(f"Unsupported slideshow transition: {transition}")
     fade = float(settings["fade_seconds"])
     if not math.isfinite(fade):
         raise ValueError("Choose a finite transition duration.")
-    title_frames = round(float(settings["title_seconds"]) * FPS) if title else 0
+    if title and Path(title).suffix.lower() == ".mp4":
+        # Finish the entire video before the song starts, even for a fractional frame.
+        title_frames = math.ceil(probe_video_duration(title) * FPS - 1e-9)
+    else:
+        title_frames = round(float(settings["title_seconds"]) * FPS) if title else 0
     if title and title_frames < 1:
         raise ValueError("Choose a positive title duration.")
     offset = title_frames / FPS
@@ -568,8 +587,11 @@ def render_slideshow(project, images, title, cancel, progress):
     if settings["burn_subtitles"] and not cues:
         raise ValueError("Generate or import the song subtitles before enabling subtitle burn-in.")
     size = frame_size(settings)
+    sources = [*images, title] if title else images
+    if any(Path(path).resolve() == project.output_path.resolve() for path in sources):
+        raise ValueError("Choose a different clip. The slideshow cannot replace its own source video.")
     project.paths.create()
-    with tempfile.TemporaryDirectory(prefix="slideshow-", dir=project.paths.temporary) as directory:
+    with tempfile.TemporaryDirectory(prefix=".slideshow-", dir=project.paths.root) as directory:
         temp = Path(directory)
         files = []
         if title:
@@ -581,15 +603,15 @@ def render_slideshow(project, images, title, cancel, progress):
                 caption_style = subtitle_filter(title_srt, settings["font_name"], settings["font_size"],
                                                 title_caption_alignment(settings["title_alignment"]))
             clip = temp / "title.mp4"
-            _render_still(ffmpeg, title, clip, title_frames, size, fade, cancel, caption_style,
+            _render_slide(ffmpeg, title, clip, title_frames, size, fade, cancel, caption_style,
                           transition=transition, next_image=images[0], next_frames=frames[0])
             files.append((clip, title_frames))
         for index, (image, count) in enumerate(zip(images, frames), 1):
             if cancel.is_set():
                 raise OperationCancelled("Slideshow rendering cancelled.")
-            progress(f"Rendering still {index} of {len(images)}…")
+            progress(f"Rendering slide {index} of {len(images)}…")
             clip = temp / f"slide-{index:04d}.mp4"
-            _render_still(ffmpeg, image, clip, count, size, fade, cancel, transition=transition,
+            _render_slide(ffmpeg, image, clip, count, size, fade, cancel, transition=transition,
                           next_image=images[index] if index < len(images) else None,
                           next_frames=frames[index] if index < len(frames) else 0)
             files.append((clip, count))
@@ -601,7 +623,8 @@ def render_slideshow(project, images, title, cancel, progress):
                          "-c", "copy", stitched], cancel)
         progress("Installing the original soundtrack…")
         mixed = temp / "mixed.mp4"
-        mux_project_audio(stitched, mixed, str(audio), True, audio_delay_seconds=offset, cancel_event=cancel)
+        mux_project_audio(stitched, mixed, str(audio), True, audio_delay_seconds=offset,
+                          cancel_event=cancel, match_video_duration=True)
         final = mixed
         if cues:
             final_srt = temp / "video.srt"

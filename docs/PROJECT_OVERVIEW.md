@@ -153,18 +153,20 @@ narrative sequences that benefit from movement and carefully directed scenes.
 
 The **Music Slideshow** offers a resource-efficient way to produce a compelling
 visual companion for a song. Generate a series of illustrations or photographs,
-use character references for a coherent cast, or import existing artwork. Each
+use character references for a coherent cast, or import existing artwork and
+MP4 clips from Video Generator. Each
 slide has its own prompt and duration, and the application adjusts the final
 slide to complete the soundtrack.
 
-Adjustable FFmpeg transitions, title cards, and synchronized lyrics turn the image
-sequence into a finished video. Choose cuts, fades, crossfades, dissolves, wipes,
+An opening title can be a still or a silent MP4. The song and timed lyrics
+start after the title finishes. Adjustable FFmpeg transitions connect the
+title and slides. Choose cuts, fades, crossfades, dissolves, wipes,
 slides, and other effects with a project-wide duration. The transitions fit inside
 the existing slide timeline, preserving soundtrack and lyric timing. By using still
 imagery and local assembly, this workflow can reduce generation costs and make
 visual storytelling accessible even for projects where generating every second
 as motion video would be expensive. A
-slideshow made entirely from existing images can render locally without Venice
+slideshow made entirely from existing images and clips can render locally without Venice
 generation requests.
 
 This makes it especially attractive for lyric videos, illustrated ballads,
