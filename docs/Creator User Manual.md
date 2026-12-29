@@ -407,6 +407,8 @@ If the project has no song-relative SRT, choose **Open Lyrics & Subtitles** to p
 3. On **Slides**, choose **Plan Image Prompts…** and describe the visual story in **Planning brief**. The default Venice text model writes one scene per slide using the lyrics that overlap its full duration. The app keeps existing prompts unless you choose **Replace existing prompts**. Review each **Image prompt**, select recurring characters and use **Generate / Regenerate Selected** to test a single still. [Planning walkthrough](../README.md#plan-image-prompts-from-timed-lyrics)
 4. On **Title & Render**, check **Include an opening title card**. Use **Choose Image or Video…** to select a still or a local MP4. For an MP4, the app plays the whole clip silently before the song. Add a caption and set the font, placement and output size. Choose **Fade in / fade out** with a **Transition duration** of **0.25 s** for a short fade through black into the first slide.
 
+Generated scenes are saved immediately in `images/` with the slide number in the filename. Editing the prompt keeps the current scene. Choose **Generate / Regenerate Selected** to replace it and keep the previous image in `images/archive/`. [Scene storage](../README.md#save-and-replace-generated-scenes)
+
 ![Music Slideshow with a captioned MP4 title and a quarter-second fade.](../images/slideshow-project/title-render.png)
 
 Check every slide before selecting **Generate Missing Images & Render Video**. A missing still can trigger a paid request. A project with all local images and clips can render offline. Choose **Open Rendered Video** and check the ending against the soundtrack.

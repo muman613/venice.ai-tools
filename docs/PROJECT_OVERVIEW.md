@@ -163,6 +163,9 @@ MP4 clips from Video Generator. Each
 slide has its own prompt and duration, and the application adjusts the final
 slide to complete the soundtrack.
 
+Generated scenes use numbered PNGs in `images/`. The editor keeps them with
+their slides and archives replaced artwork in `images/archive/`.
+
 **Soundtrack & Style** shows Venice's **[Uncensored]** model labels after a
 catalog refresh. The project saves its **Safe mode** choice for generated
 slides and title backgrounds.
@@ -443,8 +446,8 @@ between the first prompt and the final export.
   and quote pending video scenes. This helps creators consider their budget
   while experimenting with different models and approaches.
 - **Less repeated generation work.** The video builder checks existing scene
-  footage for reuse, and the slideshow reuses generated images when their inputs
-  remain the same. Suno Music Projects retain song requests and support resuming
+  footage for reuse, and the slideshow reuses saved images until you replace
+  them. Suno Music Projects retain song requests and support resuming
   interrupted generation and download operations. Keeping completed work
   available can save time and avoid unnecessary generation charges.
 - **Projects you can return to.** Music, video, slideshow and narration projects

@@ -155,6 +155,72 @@ class SlideshowProjectTests(unittest.TestCase):
         slide.revision += 1
         self.assertNotEqual(image_plan(project, slide, [])[0], path)
 
+    def test_numbered_scenes_survive_reopen_and_regeneration(self):
+        """Keep the active scene until a validated replacement and its project record are saved."""
+        project = self.project
+        project.slides = [Slide(prompt="A harbor"), Slide(prompt="A ship")]
+        models = [TextImageModel(project.settings["text_model"], "Test")]
+        response = Mock(ok=True, headers={"content-type": "image/png"}, content=self.source.read_bytes())
+        slide = project.slides[0]
+        plan = image_plan(project, slide, [])
+        self.assertEqual(plan[0], project.paths.images / "Song-Test-slide-1.png")
+        with patch("modules.slideshow_project.requests.post", return_value=response) as post:
+            generate_still(project, plan, "key", models, [], self.cancel)
+            project = SlideshowProject.load(project.file)
+            slide = project.slides[0]
+            self.assertEqual(slide.generated_path, "images/Song-Test-slide-1.png")
+            slide.prompt = "A different view"
+            project.settings.update(safe_mode=False, overall_style="Watercolor")
+            saved = image_plan(project, slide, [])
+            self.assertEqual(saved[0], plan[0])
+            generate_still(project, saved, "key", models, [], self.cancel)
+            post.assert_called_once()
+            replacement = image_plan(project, slide, [], regenerate=True)
+            self.assertIn("A different view", replacement[1])
+            original = saved[0].read_bytes()
+            Image.new("RGB", (256, 256), "black").save(self.source)
+            response.content = self.source.read_bytes()
+            with self.assertRaisesRegex(ValueError, "black"):
+                generate_still(project, replacement, "key", models, [], self.cancel, regenerate=True)
+            self.assertEqual(saved[0].read_bytes(), original)
+            self.assertFalse((project.paths.images / "archive").exists())
+            for color in ("blue", "green"):
+                Image.new("RGB", (256, 256), color).save(self.source)
+                response.content = self.source.read_bytes()
+                generate_still(project, replacement, "key", models, [], self.cancel, regenerate=True)
+            archived = sorted((project.paths.images / "archive").glob("*.png"))
+            self.assertEqual(len(archived), 2)
+            self.assertEqual(archived[0].read_bytes(), original)
+            self.assertEqual(saved[0].read_bytes(), response.content)
+            with patch("modules.slideshow_project.save_project", side_effect=OSError("Disk full")):
+                response.content = original
+                with self.assertRaisesRegex(OSError, "Disk full"):
+                    generate_still(project, replacement, "key", models, [], self.cancel, regenerate=True)
+            self.assertEqual(saved[0].read_bytes(), self.source.read_bytes())
+            self.assertEqual(slide.revision, 2)
+
+    def test_legacy_scenes_survive_safe_mode_change_and_reorder(self):
+        """Recover original hash-based images, then keep each image with its slide through a swap."""
+        project = self.project
+        project.slides = [Slide(prompt="Harbor"), Slide(prompt="Sailboat")]
+        legacy = [image_plan(project, Slide.from_dict(vars(slide)), [])[0] for slide in project.slides]
+        for path, color in zip(legacy, ("red", "blue")):
+            Image.new("RGB", (256, 256), color).save(path)
+        project.settings["safe_mode"] = False
+        project.save()
+        project = SlideshowProject.load(project.file)
+        for index, slide in enumerate(project.slides):
+            self.assertEqual(image_plan(project, slide, [])[0].read_bytes(), legacy[index].read_bytes())
+        project.slides.reverse()
+        project.save()
+        loaded = SlideshowProject.load(project.file)
+        self.assertEqual(loaded.slides[0].prompt, "Sailboat")
+        self.assertEqual(loaded.scene_path(1).read_bytes(), legacy[1].read_bytes())
+        self.assertEqual(loaded.scene_path(2).read_bytes(), legacy[0].read_bytes())
+        loaded.archive_scene(loaded.slides.pop(0))
+        loaded.save()
+        self.assertEqual(loaded.scene_path(1).read_bytes(), legacy[0].read_bytes())
+
     def test_character_reference_order_and_model_limit(self):
         """Reference prompts correspond to ordered character images and validate model limits."""
         project = self.project

@@ -311,7 +311,7 @@ class SlideshowWindow(QMainWindow):
         form.addRow("", button("Character Editor…", self._open_character_editor))
         self.slide_image = QLineEdit()
         self.slide_image.setReadOnly(True)
-        form.addRow("Local image or MP4", self.slide_image)
+        form.addRow("Slide image or MP4", self.slide_image)
         form.addRow("", row(button("Choose Image or Video…", self._choose_slide_image),
                             button("Clear", self._clear_slide_image)))
         splitter.addWidget(scroll_panel(form))
@@ -567,7 +567,8 @@ class SlideshowWindow(QMainWindow):
         if not seconds:
             raise ValueError("Choose a soundtrack first.")
         self._commit_slide()
-        replacing = any(slide.prompt or slide.image_path or slide.character_names for slide in self.project.slides)
+        replacing = any(slide.prompt or slide.image_path or slide.generated_path or slide.character_names
+                        for slide in self.project.slides)
         srt = self.srt.toPlainText().strip()
         if not srt:
             if not self._confirm_timing_only(replacing):
@@ -580,7 +581,10 @@ class SlideshowWindow(QMainWindow):
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
             ) != QMessageBox.Yes:
                 return
-        self.project.slides = plan_slides(seconds, self.interval.value())
+        planned = plan_slides(seconds, self.interval.value())
+        for slide in self.project.slides:
+            self.project.archive_scene(slide)
+        self.project.slides = planned
         self._refresh_slides(0)
         self._save()
         self.statusBar().showMessage(
@@ -732,7 +736,6 @@ class SlideshowWindow(QMainWindow):
         self.slide_duration.setValue(slide.duration_seconds)
         self.slide_prompt.setPlainText(slide.prompt)
         choose(self.slide_mode, slide.mode)
-        self.slide_image.setText(slide.image_path)
         self._set_character_checks(slide.character_names)
         self.updating = False
         self._sync_settings()
@@ -777,8 +780,10 @@ class SlideshowWindow(QMainWindow):
     def _update_slide_preview(self):
         path = None
         if self.project and self.selected_index >= 0:
+            slide = self.project.slides[self.selected_index]
+            self.slide_image.setText(slide.image_path or slide.generated_path)
             try:
-                plan = image_plan(self.project, self.project.slides[self.selected_index], self.characters)
+                plan = image_plan(self.project, slide, self.characters)
                 if plan[0].suffix.lower() == ".mp4" or usable_image(plan[0]):
                     path = plan[0]
                 self.slide_status.setText(str(path.name) if path else "Image has not been generated for this prompt.")
@@ -801,7 +806,9 @@ class SlideshowWindow(QMainWindow):
             return
         self._commit_slide()
         index = self.selected_index
+        self.project.archive_scene(self.project.slides[index])
         del self.project.slides[index]
+        self.project.save()
         self._refresh_slides(index)
 
     def _move_slide(self, direction):
@@ -835,10 +842,15 @@ class SlideshowWindow(QMainWindow):
         self._guard(select)
 
     def _clear_slide_image(self):
-        self.project.slides[self.selected_index].image_path = ""
-        self.slide_image.clear()
-        self._update_slide_description()
-        self._guard(self._save)
+        def clear():
+            slide = self.project.slides[self.selected_index]
+            if slide.image_path:
+                slide.image_path = ""
+            else:
+                self.project.archive_scene(slide)
+            self._update_slide_description()
+            self._save()
+        self._guard(clear)
 
     def _set_title_duration(self, seconds):
         video = Path(self.title_image.text()).suffix.lower() == ".mp4"
@@ -979,22 +991,10 @@ class SlideshowWindow(QMainWindow):
         def start():
             self._save()
             slide = self.project.slides[self.selected_index]
-            plan = image_plan(self.project, slide, self.characters)
             if slide.image_path:
                 raise ValueError("Clear the local image or video to generate an AI image for this slide.")
-            callback = None
-            if usable_image(plan[0]):
-                if not self._ensure_key():
-                    return
-                revised = replace(slide, revision=slide.revision + 1)
-                plan = image_plan(self.project, revised, self.characters)
-
-                def select_revision(_result):
-                    slide.revision = revised.revision
-                    self.project.save()
-
-                callback = select_revision
-            self._start_generation([plan], callback=callback)
+            plan = image_plan(self.project, slide, self.characters, regenerate=True)
+            self._start_generation([plan], regenerate=True)
         self._guard(start)
 
     def _generate_missing(self):
@@ -1035,14 +1035,14 @@ class SlideshowWindow(QMainWindow):
                 raise ValueError(f"Slide {index}: {exc}") from exc
         return plans
 
-    def _start_generation(self, plans, render=False, title=None, callback=None):
+    def _start_generation(self, plans, render=False, title=None, callback=None, regenerate=False):
         all_plans = [*plans, *([title] if title else [])]
         missing = []
         for plan in all_plans:
             if plan[0].suffix.lower() == ".mp4":
                 probe_video_duration(plan[0])
                 continue
-            if not usable_image(plan[0]):
+            if regenerate or not usable_image(plan[0]):
                 if not plan[1]:
                     raise ValueError(f"Could not read local still: {plan[0]}")
                 missing.append(plan)
@@ -1071,7 +1071,8 @@ class SlideshowWindow(QMainWindow):
                     if cancel.is_set():
                         raise OperationCancelled("Image generation cancelled.")
                     progress(f"Generating image {index} of {len(missing)}…")
-                    generate_still(project, plan, key, text_models, edit_models, cancel, workspace=workspace)
+                    generate_still(project, plan, key, text_models, edit_models, cancel, workspace=workspace,
+                                   regenerate=regenerate)
             if render:
                 return render_slideshow(project, [plan[0] for plan in plans], title[0] if title else None, cancel, progress)
             return None

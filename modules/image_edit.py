@@ -27,6 +27,15 @@ MAX_PROMPT_LENGTH = 32_768
 IMAGE_FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}
 
 
+def validate_generated_pixels(image):
+    """Reject blank service responses while allowing dark scenes and flat colors."""
+    red, green, blue, alpha = image.convert("RGBA").getextrema()
+    if alpha[1] == 0:
+        raise ValueError("fully transparent image")
+    if max(red[1], green[1], blue[1]) == 0:
+        raise ValueError("entirely black image")
+
+
 class ImageEditError(RuntimeError):
     """Raised when a Venice image-editing request fails."""
 
@@ -159,6 +168,11 @@ class EditImage:
             raise ValueError("The source image must be smaller than 25 MB.")
         if not MIN_IMAGE_PIXELS <= self.width * self.height <= MAX_IMAGE_PIXELS:
             raise ValueError(f"The source image must contain {MIN_IMAGE_PIXELS:,} to {MAX_IMAGE_PIXELS:,} pixels.")
+
+    def validate_generated_pixels(self):
+        """Check a generated image before publishing it to the project."""
+        with Image.open(io.BytesIO(self.data)) as image:
+            validate_generated_pixels(image)
 
     def has_visible_detail(self):
         """Distinguish visible image detail from a solid color or smooth gradient."""

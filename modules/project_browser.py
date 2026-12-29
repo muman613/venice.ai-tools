@@ -147,6 +147,7 @@ def _slideshow(folder, file):
         folder.check(project.settings[key])
     for slide in project.slides:
         folder.check(slide.image_path)
+        folder.check(slide.generated_path, output=True)
     folder.add_document("Music Slideshow", file, "venice-ai-slideshow-project")
 
 

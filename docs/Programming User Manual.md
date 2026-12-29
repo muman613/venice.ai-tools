@@ -363,6 +363,7 @@ This is the headless API and session implementation for instruction-driven image
 | `data`, `format`, `width`, `height` | Encoded bytes, Pillow format name and pixel dimensions. |
 | `from_bytes(data, *, blurred=False)` (class method) | Creates an immutable snapshot of a PNG, JPEG or WebP. Fully decodes the image and raises `ValueError` on invalid or unsupported data. |
 | `has_visible_detail()` | Estimates local color variation in a thumbnail. Returns false for flat colors and smooth gradients. |
+| `validate_generated_pixels()` | Checks the decoded response using `validate_generated_pixels(image)` on a Pillow image. Raises `ValueError` for an entirely black or fully transparent result. |
 | `from_file(path)` (class method) | Reads the file and calls `from_bytes()`. The snapshot retains its bytes when the source file moves or changes. |
 | `validate_input()` | Raises `ValueError` when the encoded size or total pixel count falls outside the Venice upload constraints. |
 | `save(path)` | Exports to the format indicated by the filename extension, atomically replaces the destination and returns a `Path`. Matching formats preserve the original bytes. Conversion to JPEG places transparency on a white background. |
@@ -1413,13 +1414,13 @@ The slideshow module manages soundtrack-driven presentations with local MP4 clip
 
 ### Slide and TextImageModel
 
-`Slide(duration_seconds=10.0, prompt="", character_names=[], mode="auto", image_path="", revision=0, id=<generated UUID>)` is a mutable dataclass. The list and ID are created separately for each instance. The existing `image_path` field accepts a project-relative still or MP4 path. An empty path selects image generation.
+`Slide(duration_seconds=10.0, prompt="", character_names=[], mode="auto", image_path="", revision=0, id=<generated UUID>, generated_path="")` is a mutable dataclass. The list and ID are created separately for each instance. A local still or MP4 in `image_path` takes precedence over a generated still in `generated_path`. Both paths are project-relative.
 
 - `mode="auto"` uses available character references when selected.
 - `mode="text"` uses the text-to-image model, even when selected characters have visual references.
 - `mode="reference"` requires at least one character reference image.
 
-`Slide.from_dict(data)` restores fields from a saved record and ignores unknown keys. The slide's `id` and `revision` participate in the generated still's filename signature.
+`Slide.from_dict(data)` restores fields from a saved record and ignores unknown keys. The slide's `id` and `revision` help identify legacy stills. The current filename uses the slide's one-based position.
 
 `TextImageModel(model_id, name, constraints={}, pricing={}, uncensored=False)` is a frozen dataclass holding a text-to-image model ID, display name, generation constraints and pricing metadata. The `uncensored` flag is true only for an explicit boolean `true` in `model_spec.uncensored`.
 
@@ -1441,9 +1442,12 @@ so Venice applies the API key setting. Older projects use this default.
 | `output_path` (property) | Returns the final MP4 path. New projects set `separate_output=True` and use `video/output/<slug>-slideshow.mp4`. Existing projects retain `video/output/<slug>.mp4`. |
 | `create(parent, name)` (class method) | Creates a slideshow in the named folder with one slide and the standard resource folders. Rejects an existing slideshow manifest. |
 | `read(file)` (class method) | Read a slideshow with defaults and slides without creating folders. |
-| `load(file)` (class method) | Restores a version-1 slideshow document, merges settings with current defaults, restores slides and creates resource directories. |
+| `load(file)` (class method) | Restores a version-1 slideshow document, merges settings with current defaults, restores slides, creates resource directories and calls `recover_scenes()`. |
+| `scene_path(number)` | Returns the numbered PNG path for the specified one-based slide position. |
+| `recover_scenes()` | Copies matching legacy generated stills to the numbered paths and records the paths in the project. Checks earlier safe mode values and rejects blank results. |
+| `archive_scene(slide)` | Archives a generated still under `images/archive/` and clears its project reference. Call before removing a slide, then save the project. |
 | `payload()` | Returns a serializable dictionary with `version`, `project_type`, settings and slide records. Callers should use `import_asset()` to establish portable media paths. |
-| `save()` | Writes the project and synchronizes editable lyrics and song-relative SRT sidecars in the metadata directory. Empty text values remove the associated sidecar. |
+| `save()` | Renumbers generated stills after timeline edits, writes the project and synchronizes editable lyrics and song-relative SRT sidecars in the metadata directory. Empty text values remove the associated sidecar. |
 | `resolve(path)` | Returns an absolute `Path` for a stored media path, or `None` for empty input. |
 | `import_asset(source, directory)` | Copies media into a project resource `Path`, choosing a suffixed filename if needed to preserve existing files. Returns the stored project-relative path. |
 
@@ -1458,12 +1462,12 @@ so Venice applies the API key setting. Older projects use this default.
 | `fetch_image_models(api_key)` | Discovers text-to-image models and edit models, returning `(text_models, edit_models)` lists. |
 | `text_image_payload(settings, prompt, model)` | Builds a text-to-image request with model-aware sizing. Includes optional `safe_mode` and `quality` when supplied. Used by still generation and video-project title requests. |
 | `slide_inputs(project, slide, characters)` | Returns `(prompt, references)` using overall style, selected character descriptions resolved by selection key, and ordered, deduplicated local paths or deferred MediaMan characters. Validates reference mode and nonempty instructions. |
-| `image_plan(project, slide, characters)` | Returns `(destination, prompt, references)`. For a local still or MP4 it returns the existing path, empty prompt and empty reference list. Generated stills use a signature-based filename for cache reuse. |
+| `image_plan(project, slide, characters, *, regenerate=False)` | Returns `(destination, prompt, references)`. Local media and saved scenes return the existing path with an empty prompt and references. Use `regenerate=True` to prepare a fresh request for a saved scene. |
 | `title_plan(project)` | Returns a plan for a local title image, MP4 or generated still, or `None` when the title is disabled. The existing `title_image_path` setting stores the relative path for either local format. |
 | `usable_image(path)` | Returns whether a still can be loaded and decoded. |
 | `validate_still_request(project, plan, text_models, edit_models, *, workspace=None)` | Checks prompt and upload constraints and returns `(model, images)` with decoded references. The optional temporary workspace shares MediaMan downloads across a batch. |
 | `generate_text_image(settings, prompt, model, api_key)` | Sends a single text-to-image request using model-aware `image_sizing`, `image_resolution` and `aspect_ratio` settings, decodes the response and returns an `EditImage`. |
-| `generate_still(project, plan, api_key, text_models, edit_models, cancel, *, workspace=None)` | Reuses a cached image or generates the missing still, sharing an optional temporary workspace with validation. Returns the image `Path`, validating the service result before saving it. |
+| `generate_still(project, plan, api_key, text_models, edit_models, cancel, *, workspace=None, regenerate=False)` | Reuses a saved image or generates the missing still. A validated result for a timeline slide is saved immediately with its project reference. With `regenerate=True`, archives the previous scene and replaces it. Returns the image `Path`. |
 
 In the desktop editor, **Build Slide Plan** checks the current SRT field
 before replacing the slides. An empty field offers **Open Lyrics & Subtitles**,
@@ -1471,7 +1475,7 @@ before replacing the slides. An empty field offers **Open Lyrics & Subtitles**,
 against the song duration. `plan_slides()` remains independent of subtitles
 and returns slides with empty scene prompts.
 
-The still cache key changes with the prompt, model, framing, reference-image contents, slide identity, revision and explicit `safe_mode` choice. The inherited setting keeps existing cache keys. Increment the slide revision when requesting a new generation from the same inputs. The same mechanism supports title regeneration through `title_revision`. Cancellation during a service call can still leave a completed, validated still in the cache for reuse.
+For a timeline slide, pass the slide object from `project.slides` to `image_plan()`. A saved scene stays attached through changes to prompts, models, references and safe mode. Pass `regenerate=True` to both planning and generation to replace it. Standalone previews and title backgrounds retain signature-based cache paths. Title regeneration uses `title_revision`.
 
 ### Plan still-image prompts
 
@@ -1560,7 +1564,7 @@ output = render_slideshow(project, images, None, Event(), print)
 print(output)
 ```
 
-For a generated still, assign a prompt to a slide with no `image_path`. Discover models with `fetch_image_models(api_key)`, build the plan with `image_plan()`, and call `generate_still(project, plan, api_key, text_models, edit_models, cancel)`. The generation call can consume Venice credits. A readable cached still is returned without another generation request.
+For a generated still, assign a prompt to a slide in `project.slides` with no `image_path`. Discover models with `fetch_image_models(api_key)`, build the plan with `image_plan()`, and call `generate_still(project, plan, api_key, text_models, edit_models, cancel)`. The generation call can consume Venice credits. A saved scene is reused without another generation request.
 
 ## 13. Suno authorization and MCP
 

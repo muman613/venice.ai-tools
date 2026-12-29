@@ -726,7 +726,7 @@ Choose **File → Theme → Light** or **Dark** to change the appearance. The ap
 
 1. Create a project, choose the WAV or MP3 soundtrack, and set your preferred seconds per slide. The editor builds a slide plan covering the song. Choose the aspect ratio, overall visual style, and Venice text-to-image and reference image models. **Refresh Venice Models…** retrieves the currently available selections.
 2. On **Slides**, enter each scene's prompt, adjust its duration, and select recurring characters from the global or project-local library. Use **Character Editor…** to create or refine them, then **Reload Character Library** to refresh the selections. Automatic mode uses the selected characters' reference images when available. You can also specify text-to-image, reference-to-image, or use **Choose Image or Video…** for a local still or MP4.
-3. Generate each slide individually to preview and refine the result, or select **Generate Missing Images** to fill the plan. Images are reused when their inputs are unchanged. The final slide automatically adjusts to cover the rest of the song.
+3. Use **Generate / Regenerate Selected** to create or replace a scene, or **Generate Missing Images** to fill empty slides. The final slide automatically adjusts to cover the rest of the song.
 4. On **Lyrics & Subtitles**, import the lyrics file from Suno or paste the lyrics. Extract the vocal stem using Demucs, then generate timed subtitles with Whisper and review the editable SRT. You may also import a vocal stem or an existing SRT file.
 5. On **Title & Render**, check **Include an opening title card**. Use **Choose Image or Video…** for a local image or MP4, or generate a still background from a prompt. Add a caption and set its placement, font and size. Choose a transition, output resolution and whether to burn in subtitles.
 6. Select **Generate Missing Images & Render Video**. Venice generates missing stills and FFmpeg assembles the slideshow with the original soundtrack. **Open Rendered Video** opens the finished MP4.
@@ -747,9 +747,9 @@ Choose **Off** to request unblurred images, **On** to request blurring, or
 **Use API key setting** to inherit your key's preference. This is the default
 for new projects and projects saved before the setting was added.
 
-Select **Save Project** to keep your choice. Changing **Safe mode** changes
-which cached images the project uses. **Generate Missing Images** can request
-new images for the selected setting. Local stills and MP4 clips stay in place.
+Select **Save Project** to keep your choice. **Safe mode** applies to new
+requests. Select **Generate / Regenerate Selected** to replace a saved scene
+using the new setting.
 
 ![Soundtrack and Style with both uncensored model labels and Safe mode set to Off](images/slideshow-project/image-settings.png)
 
@@ -804,6 +804,21 @@ spans 20 seconds gives context to both adjacent slides. The slide change stays
 at 20 seconds. During instrumental gaps the model uses the surrounding scenes.
 The opening title plays before the song and adds no offset to the planning times.
 
+### Save and replace generated scenes
+
+The app saves each completed scene immediately. For example, the first slide
+in Harbor Light uses `images/Harbor-Light-slide-1.png`. The project remembers
+that image when you reopen it or change the prompt, style or model. Moving
+slides renumbers the generated files when you save. Opening an older project
+recovers matching images from the previous cache when available.
+
+**Generate / Regenerate Selected** archives the previous scene in
+`images/archive/` after the replacement passes validation. A failed request
+or blank image leaves the current scene in place. **Generate Missing Images**
+and rendering reuse saved scenes.
+
+![Slides showing the saved numbered scene and its preview](images/slideshow-project/slides.png)
+
 ### Use a Video Generator clip in a slideshow
 
 1. If your project is `~/Music/The-Remnants-Of-Amalek`, set **File → Storage Settings… → Projects** to `~/Music`.
@@ -811,13 +826,11 @@ The opening title plays before the song and adds no offset to the planning times
 3. On **Soundtrack & Style**, choose a WAV or MP3. On **Slides**, select a row, choose **Choose Image or Video…** and select `video/The-Remnants-Of-Amalek-1.mp4`. The app references the existing clip in place and previews its first frame.
 4. Set **Duration** and choose **Save Project**. During rendering, a longer clip ends at the slide boundary. A shorter clip holds its last frame. The selected soundtrack supplies the audio. The final slide fills the remaining soundtrack time.
 
-![Slides showing an existing MP4 and its first frame](images/slideshow-project/slides.png)
-
 Choose **Crossfade**, **Dissolve**, fades through black or white, directional wipes and slides, circle and radial effects, horizontal or vertical opening effects, **Pixelize**, or **Horizontal blur** for transitions between slides. **Fade in / fade out** applies the effect at both ends of each slide, and **Cut (no transition)** switches directly between slides. The effect is saved with the project and also applies from the opening title to the first slide.
 
 For transitions such as crossfades and wipes, FFmpeg blends the next slide into the end of the outgoing slide, limiting the transition to half the duration of either neighbor. For an incoming MP4, the first frame appears during the transition and motion starts at the slide boundary. A zero-second duration produces cuts. The planned slide boundaries, soundtrack length and title-related subtitle offset are preserved. Existing projects default to their previous fade behavior. Render again to try a different effect using the cached images.
 
-Projects retain their imported media, generated stills, settings, slide prompts and local characters under `characters/`. New slideshows save the final MP4 as `video/output/<prefix>-slideshow.mp4`. Older slideshows retain their original output filename. The app stores lyrics in `metadata/slideshow-lyrics.txt`, song-relative subtitles in `metadata/slideshow-song.srt`, and video-relative subtitles in `metadata/<project-name>-rendered.srt`.
+Projects retain imported media, generated stills, settings and slide prompts. Local characters live under `characters/`. New slideshows save the final MP4 as `video/output/<prefix>-slideshow.mp4`. Older slideshows retain their original output filename. The app stores lyrics in `metadata/slideshow-lyrics.txt`, song-relative subtitles in `metadata/slideshow-song.srt`, and video-relative subtitles in `metadata/<project-name>-rendered.srt`.
 
 Image generation uses the [configured Venice credential](#api-key-configuration). Projects using only local stills and MP4 clips can render with FFmpeg alone. The shared `requirements.txt` includes the packages for optional vocal isolation and lyric alignment.
 
