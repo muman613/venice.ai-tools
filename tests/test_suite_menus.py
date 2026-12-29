@@ -365,6 +365,31 @@ class SuiteMenuTests(unittest.TestCase):
                 self.assertFalse(window.slide_preview.pixmap_source.isNull())
             self.assertEqual(manifest.read_bytes(), original)
 
+    def test_slideshow_model_labels_and_safe_mode(self):
+        """Preserve model IDs on refresh and round-trip all three project modes."""
+        spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-slideshow-project")
+        module = spec[1]
+        with tempfile.TemporaryDirectory() as directory, isolated_window(*spec, Path(directory)) as (window, _):
+            with patch("modules.qt_menus.QInputDialog.getItem", return_value=("Intro", True)):
+                window.new_button.click()
+            self.assertIsNone(window.safe_mode.currentData())
+            selected = window.text_model.currentData()
+            window._models_loaded((
+                [module.TextImageModel(selected, "Default"), module.TextImageModel("text", "Text", uncensored=True)],
+                [module.EditModel("edit", "Edit", uncensored=True)],
+            ))
+            self.assertEqual(window.text_model.currentData(), selected)
+            self.assertNotIn("[Uncensored]", window.text_model.currentText())
+            for widget, model_id in ((window.text_model, "text"), (window.ref_model, "edit")):
+                self.assertEqual(widget.itemData(0), model_id)
+                self.assertTrue(widget.itemText(0).startswith("[Uncensored]"))
+            for value in (False, True, None):
+                window.safe_mode.setCurrentIndex(window.safe_mode.findData(value))
+                window.save_button.click()
+                window._open_project(window.project.file)
+                self.assertIs(window.project.settings["safe_mode"], value)
+                self.assertIs(window.safe_mode.currentData(), value)
+
     def test_slideshow_missing_srt_prompts_before_replacing_slides(self):
         """Route untimed lyrics to the subtitle editor or explicitly build a timing-only plan."""
         spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-slideshow-project")

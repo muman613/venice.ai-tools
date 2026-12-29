@@ -192,7 +192,7 @@ class SlideshowWindow(QMainWindow):
         self.preview_timer.timeout.connect(self._refresh_previews)
         for widget in (self.overall_style, self.slide_prompt, self.title_prompt, self.title_caption):
             widget.textChanged.connect(self._schedule_preview)
-        for widget in (self.text_model, self.ref_model, self.aspect, self.sizing, self.image_resolution,
+        for widget in (self.text_model, self.ref_model, self.safe_mode, self.aspect, self.sizing, self.image_resolution,
                        self.slide_mode, self.title_alignment, self.video_resolution):
             widget.currentIndexChanged.connect(self._schedule_preview)
         self.character_list.itemChanged.connect(self._schedule_preview)
@@ -264,6 +264,10 @@ class SlideshowWindow(QMainWindow):
         form.addRow("Text-to-image model", self.text_model)
         form.addRow("Reference image model", self.ref_model)
         form.addRow("", button("Refresh Venice Models…", self._refresh_models))
+        self.safe_mode = combo([("Use API key setting", None), ("Off", False), ("On", True)])
+        self.safe_mode.setToolTip("Choose whether Venice blurs images it classifies as adult content. "
+                                  "The [Uncensored] label comes from Venice’s model catalog.")
+        form.addRow("Safe mode", self.safe_mode)
         self.aspect = combo([(value, value) for value in ASPECT_RATIOS])
         form.addRow("Aspect ratio", self.aspect)
         self.sizing = combo([("Automatic", "auto"), ("Width and height (pixels)", "pixels"),
@@ -459,6 +463,7 @@ class SlideshowWindow(QMainWindow):
         self.interval.setValue(settings["seconds_per_slide"])
         self.overall_style.setPlainText(settings["overall_style"])
         for widget, key in ((self.text_model, "text_model"), (self.ref_model, "reference_model"),
+                            (self.safe_mode, "safe_mode"),
                             (self.aspect, "aspect_ratio"), (self.sizing, "image_sizing"),
                             (self.image_resolution, "image_resolution"), (self.whisper_model, "whisper_model"),
                             (self.title_alignment, "title_alignment"), (self.video_resolution, "video_resolution"),
@@ -495,6 +500,7 @@ class SlideshowWindow(QMainWindow):
     def _sync_settings(self):
         settings = self.project.settings
         for widget, key in ((self.text_model, "text_model"), (self.ref_model, "reference_model"),
+                            (self.safe_mode, "safe_mode"),
                             (self.aspect, "aspect_ratio"), (self.sizing, "image_sizing"),
                             (self.image_resolution, "image_resolution"), (self.whisper_model, "whisper_model"),
                             (self.title_alignment, "title_alignment"), (self.video_resolution, "video_resolution"),
@@ -961,8 +967,11 @@ class SlideshowWindow(QMainWindow):
         for widget, models in ((self.text_model, self.text_models), (self.ref_model, self.edit_models)):
             selected = widget.currentData()
             widget.clear()
-            for model in models:
-                widget.addItem(f"{model.name} ({model.model_id})", model.model_id)
+            for model in sorted(models, key=lambda item: not item.uncensored):
+                label = f"{model.name} ({model.model_id})"
+                if model.uncensored:
+                    label = f"[Uncensored] {label}"
+                widget.addItem(label, model.model_id)
             choose(widget, selected)
         self.log.appendPlainText(f"Loaded {len(self.text_models)} text-to-image and {len(self.edit_models)} reference models.")
 
