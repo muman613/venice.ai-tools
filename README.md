@@ -735,6 +735,20 @@ Choose **File → Theme → Light** or **Dark** to change the appearance. The ap
   <img src="images/slideshow-project/title-render.png" alt="Music Slideshow showing a five-second MP4 title with a caption and a quarter-second fade" width="85%">
 </p>
 
+### Build a slide plan without timed lyrics
+
+**Build Slide Plan** divides the soundtrack into intervals using **Seconds per
+slide**. With no song-relative SRT, choose **Open Lyrics & Subtitles** to
+generate or import captions, **Build Timing Only** to create the intervals
+immediately, or **Cancel** to keep the current plan. Opening the subtitle
+editor also preserves the existing slides.
+
+![Missing SRT alert with options to open the subtitle editor, build intervals or cancel](images/slideshow-project/missing-srt.png)
+
+An SRT supplies caption timing. On **Slides**, enter an image prompt or select
+media for each interval. The app combines the scene prompt with **Overall visual
+style** when requesting a still.
+
 ### Play a title video before the music
 
 On **Title & Render**, select the MP4 with **Choose Image or Video…**.

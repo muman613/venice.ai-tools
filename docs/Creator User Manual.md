@@ -396,6 +396,8 @@ Choose **Music Slideshow** for still images, local MP4 clips and transitions. Ch
 
 Run `venice-ai-slideshow-project` and choose **New Project**. For a 24-second recording, set **Seconds per slide** to eight and use **Choose WAV / MP3…** to select the soundtrack. The final slide adjusts to cover the remaining audio. Use **Build Slide Plan** to start over with a different interval before adding images.
 
+If the project has no song-relative SRT, choose **Open Lyrics & Subtitles** to prepare timed captions or **Build Timing Only** to proceed with the intervals. For an instrumental, choose **Build Timing Only**. The subtitle editor and **Cancel** preserve the current slides. Add scene prompts or media on **Slides**.
+
 1. On **Slides**, select each row. Use **Choose Image or Video…** for local artwork or an MP4. To reuse a Video Generator render, create the slideshow with the same folder name and select the MP4 in `video/`. For a three-image sequence, use the cover, the boat close-up and the keeper's portrait. Set **Duration** to move each change toward a natural pause.
 2. For a generated still, enter an **Image prompt** and select any recurring character. **Automatic** uses available references. Use **Generate / Regenerate Selected** to test a single scene before generating the rest.
 3. On **Lyrics & Subtitles**, use **Import Lyrics…** for the matching text. Choose **Extract Vocals** and **Generate Subtitles**, or use **Import SRT…** for existing timed captions. Check the first and last lines against playback.

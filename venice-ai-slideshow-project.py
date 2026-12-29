@@ -218,7 +218,8 @@ class SlideshowWindow(QMainWindow):
         layout.addWidget(self.tabs, 1)
         self.tabs.addTab(self._project_page(), "Soundtrack && Style")
         self.tabs.addTab(self._slides_page(), "Slides")
-        self.tabs.addTab(self._music_page(), "Lyrics && Subtitles")
+        self.music_page = self._music_page()
+        self.tabs.addTab(self.music_page, "Lyrics && Subtitles")
         self.tabs.addTab(self._render_page(), "Title && Render")
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
@@ -269,7 +270,8 @@ class SlideshowWindow(QMainWindow):
         form.addRow("Image sizing method", self.sizing)
         self.image_resolution = combo([(value, value) for value in ("1K", "2K", "4K")])
         form.addRow("Image resolution tier (when supported)", self.image_resolution)
-        note = QLabel("The slide plan covers the soundtrack. Edit individual prompts, durations and character references on the Slides page.")
+        note = QLabel("Build Slide Plan sets the slide durations. On Slides, add a scene prompt or choose media "
+                      "for each slide. For timed lyrics, use Lyrics & Subtitles.")
         note.setWordWrap(True)
         form.addRow(note)
         return scroll_panel(form)
@@ -554,15 +556,48 @@ class SlideshowWindow(QMainWindow):
         self._update_summary()
 
     def _build_plan(self):
-        self._save()
-        if not self.project.settings["audio_seconds"]:
+        seconds = self.project.settings["audio_seconds"]
+        if not seconds:
             raise ValueError("Choose a soundtrack first.")
-        if any(slide.prompt or slide.image_path or slide.character_names for slide in self.project.slides):
-            if QMessageBox.question(self, "Rebuild Slide Plan", "Replace the current slide plan and its scene prompts?") != QMessageBox.Yes:
+        self._commit_slide()
+        replacing = any(slide.prompt or slide.image_path or slide.character_names for slide in self.project.slides)
+        srt = self.srt.toPlainText().strip()
+        if not srt:
+            if not self._confirm_timing_only(replacing):
                 return
-        self.project.slides = plan_slides(self.project.settings["audio_seconds"], self.interval.value())
+        else:
+            validate_cues(parse_srt(srt), seconds)
+            if replacing and QMessageBox.question(
+                self, "Rebuild Slide Plan",
+                "Replace the current slides, including their prompts, media and character selections?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            ) != QMessageBox.Yes:
+                return
+        self.project.slides = plan_slides(seconds, self.interval.value())
         self._refresh_slides(0)
         self._save()
+        self.statusBar().showMessage(
+            f"Built {len(self.project.slides)} slides. Add scene prompts or media on Slides.", 10000)
+
+    def _confirm_timing_only(self, replacing):
+        message = QMessageBox(self)
+        message.setIcon(QMessageBox.Warning)
+        message.setWindowTitle("Build Slide Plan")
+        message.setText("No song-relative SRT is available.")
+        detail = ("Generate or import subtitles in Lyrics & Subtitles to time the lyrics. "
+                  "Build Timing Only divides the song into intervals. You’ll still need to add "
+                  "a scene prompt or choose media for each slide.")
+        if replacing:
+            detail += "\n\nBuilding a new plan replaces the current prompts, media and character selections."
+        message.setInformativeText(detail)
+        subtitles = message.addButton("Open Lyrics && Subtitles", QMessageBox.ActionRole)
+        timing = message.addButton("Build Timing Only", QMessageBox.AcceptRole)
+        message.addButton(QMessageBox.Cancel)
+        message.setDefaultButton(subtitles)
+        message.exec()
+        if message.clickedButton() is subtitles:
+            self.tabs.setCurrentWidget(self.music_page)
+        return message.clickedButton() is timing
 
     def _slide_description(self, index):
         slide = self.project.slides[index]

@@ -1457,6 +1457,12 @@ The slideshow module manages soundtrack-driven presentations with local MP4 clip
 | `generate_text_image(settings, prompt, model, api_key)` | Sends a single text-to-image request using model-aware `image_sizing`, `image_resolution` and `aspect_ratio` settings, decodes the response and returns an `EditImage`. |
 | `generate_still(project, plan, api_key, text_models, edit_models, cancel, *, workspace=None)` | Reuses a cached image or generates the missing still, sharing an optional temporary workspace with validation. Returns the image `Path`, validating the service result before saving it. |
 
+In the desktop editor, **Build Slide Plan** checks the current SRT field
+before replacing the slides. An empty field offers **Open Lyrics & Subtitles**,
+**Build Timing Only** or **Cancel**. The editor validates a supplied SRT
+against the song duration. `plan_slides()` remains independent of subtitles
+and returns slides with empty scene prompts.
+
 The still cache key changes with the prompt, model, framing, reference-image contents, slide identity and revision. Increment the slide revision when requesting a new generation from the same inputs. The same mechanism supports title regeneration through `title_revision`. Cancellation during a service call can still leave a completed, validated still in the cache for reuse.
 
 ### Soundtrack analysis and rendering

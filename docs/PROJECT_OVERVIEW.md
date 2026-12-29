@@ -161,6 +161,10 @@ MP4 clips from Video Generator. Each
 slide has its own prompt and duration, and the application adjusts the final
 slide to complete the soundtrack.
 
+**Build Slide Plan** sets the interval for each slide. If song-relative
+subtitles are missing, the editor offers to open **Lyrics & Subtitles** or
+build a timing-only plan. Scene prompts and local media are selected on **Slides**.
+
 An opening title can be a still or a silent MP4. The song and timed lyrics
 start after the title finishes. Adjustable FFmpeg transitions connect the
 title and slides. Choose cuts, fades, crossfades, dissolves, wipes,
