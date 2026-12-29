@@ -654,6 +654,8 @@ text_file_to_mp3(
 
 `TextToSpeechWindow.stop_queue()` signals the active worker and prevents the next job from starting. `conversion_cancelled(queue_index)` restores the interrupted job to `queued`. The next run starts that document from its first chunk.
 
+`TextToSpeechWindow.clear_thread()` runs when the conversion thread signals completion. It waits for Qt to finish deleting the worker before releasing the Python references and starting the next queued document.
+
 `TextToSpeechWindow.remove_selected()` removes all selected rows from the idle queue, keeps the source files and recordings, and saves an open project once. The next selection is the first surviving row at or after the first removed position, or the last row if the selection reached the end. An empty queue clears the playback target.
 
 `TextToSpeechWindow.apply_to_queue(*, use_one_voice)` applies the displayed model to every job. With `use_one_voice=True`, all jobs use the displayed voice. With `False`, each job keeps its supported voice or falls back to the displayed one. The window updates the response format, clears errors and sets the status to `queued` for changed jobs. It saves the open project once per bulk edit.

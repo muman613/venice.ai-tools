@@ -1037,8 +1037,8 @@ class TextToSpeechWindow(QMainWindow):
             self.worker.finished.connect(self.thread.quit)
             self.worker.cancelled.connect(self.thread.quit)
             self.thread.finished.connect(self.worker.deleteLater)
-            self.thread.finished.connect(self.thread.deleteLater)
             self.thread.finished.connect(self.clear_thread)
+            self.thread.finished.connect(self.thread.deleteLater)
             self.set_processing(True)
             self.thread.start()
             return
@@ -1082,6 +1082,9 @@ class TextToSpeechWindow(QMainWindow):
 
     def clear_thread(self):
         """Release the worker and advance only if the queue is still running."""
+        # Qt can still be deleting the worker after emitting finished. Keep both
+        # Python references alive until the thread has completed that cleanup.
+        self.thread.wait()
         self.thread = None
         self.worker = None
         if self._stop_requested.is_set():
