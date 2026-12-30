@@ -397,7 +397,11 @@ class SuiteMenuTests(unittest.TestCase):
             with patch("modules.qt_menus.QInputDialog.getItem", return_value=("Intro", True)):
                 window.new_button.click()
             window.project.settings["audio_seconds"] = 23.5
-            window.lyrics.setPlainText("A line without timing")
+            lyrics = Path(directory) / "song.txt"
+            lyrics.write_text("[Intro]\nSkip [hold] this line\nA line without timing", encoding="utf-8-sig")
+            with patch.object(QFileDialog, "getOpenFileName", return_value=(str(lyrics), "")):
+                window._import_lyrics()
+            self.assertEqual(window.lyrics.toPlainText(), "A line without timing")
             window.slide_prompt.setPlainText("A distant lighthouse")
             window.save_button.click()
             saved = window.project.file.read_bytes()

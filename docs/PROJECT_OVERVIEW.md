@@ -81,8 +81,9 @@ ready to review and share.
    Project Builder or Music Slideshow. Both can prepare a timeline that covers
    the song, giving the creator a framework for introducing scenes, characters,
    imagery, and visual changes as the music unfolds.
-6. **Synchronize and finish.** Import the lyrics, isolate the vocals with Demucs,
-   and use faster-whisper to help establish timing. Review the resulting
+6. **Synchronize and finish.** Import the lyrics. Both video editors skip lines
+   containing square-bracketed text. Isolate the vocals with Demucs and use
+   faster-whisper to help establish timing. Review the resulting
    subtitle cues, design a title card, and render an MP4 with FFmpeg using the
    original soundtrack and optional on-screen lyrics.
 
