@@ -124,7 +124,11 @@ Run `venice-ai-colorizer` to check repeated words across drafts offline. For a q
 2. Select the **Sample** dictionary and enable **Word frequency table**. Choose **Convert Queue**, then **Open HTML** on the completed row.
 3. Find the two uses of *ready*. In `projects/Draft review/markdown/keeper.md`, replace the second sentence with *The boat rocked in the shallows.* Save the file and choose **Regenerate All** to refresh every report. To refresh just one, select its row, choose **Requeue** and run **Convert Queue**.
 
-![Text Colorizer shows the document queue, dictionary selection and report outputs.](../images/text-colorizer.png)
+To highlight existing HTML exports in a shared project, select its `html/`
+folder directly with **Add Directory…**. Text Colorizer copies the inputs
+to `html/sources/` and gives each report a distinct filename.
+
+![Text Colorizer shows four HTML source copies and their separate report filenames.](../images/text-colorizer.png)
 
 For your own vocabulary, use **Dictionary → New Dictionary…**. Add a group for sea imagery and a pattern such as `\b(?:sea|tide|water)\b`. Paste a sample into **Regex Test**, validate, then save. The [dictionary instructions](venice-ai-image-to-text-user-manual.md#edit-groups-and-patterns) explain how to style each group. Reports live in the project's `html/` folder.
 

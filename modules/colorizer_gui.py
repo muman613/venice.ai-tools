@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from modules.colorizer_project import ColorizerProject
 from modules.dictionary_menu import DictionaryMenu
-from modules.document_queue import scan_directories, stored_path
+from modules.document_queue import stored_path
 from modules.suite_storage import project_directory
 from modules.qt_menus import RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
 from modules.qt_theme import add_theme_menu
@@ -307,8 +307,7 @@ class ColorizerWindow(QMainWindow):
         if not button.isEnabled():
             return
         try:
-            new_files = scan_directories(self.project, exclude=self.project.output_dir)
-            self.project.add_files(new_files)
+            new_files = self.project.rescan_directories()
         except (OSError, ValueError, RuntimeError) as exc:
             QMessageBox.warning(self, "Directory scan failed", str(exc))
             return

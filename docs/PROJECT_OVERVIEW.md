@@ -275,7 +275,9 @@ and HTML documents. Pick a dictionary from the same library used by Image to
 Text, Image Browser and Illustrated Story. The project keeps its own selection and queue. Each
 document produces a standalone HTML report with highlighted terms and an
 optional frequency table. The conversion runs locally and saves progress
-after each document. **Convert Queue** checks saved folders for new documents.
+after each document. Select the shared project's `html/` folder directly to
+import existing HTML files. Text Colorizer keeps the originals and generates
+separate reports. **Convert Queue** checks saved folders for new documents.
 **Regenerate All** also rebuilds completed HTML reports.
 [Text Colorizer manual](venice-ai-colorizer-user-manual.md)
 

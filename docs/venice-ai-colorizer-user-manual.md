@@ -7,7 +7,7 @@ Start **Venice AI Text Colorizer** from the applications menu or run
 `venice-ai-colorizer`. From a source checkout with the dependencies installed,
 run `python venice-ai-colorizer.py`.
 
-![Text Colorizer with four completed reports, the Sample dictionary and word frequencies enabled](../images/text-colorizer.png)
+![Text Colorizer with four HTML sources and separately named reports](../images/text-colorizer.png)
 
 ## Create a project and add documents
 
@@ -18,10 +18,23 @@ run `python venice-ai-colorizer.py`.
    scans a folder and its subfolders in path order. Both accept `.md`, `.txt`,
    `.html` and `.htm`, including uppercase extensions.
 3. Add more files or scan again to pick up new documents. The app skips
-   duplicates, the project's output folder and symbolic links during scans.
+   duplicates and symbolic links during scans.
    New projects copy Markdown into `markdown/`, plain text into `text/` and HTML sources into `html/sources/`. Hover over a source or output name to see its full path.
 4. Select one or more rows and click **Remove** to take them out of the queue.
    The source documents and any reports stay on disk.
+
+### Use HTML already in a shared project
+
+Select the project's `html/` directory directly with **Add Directory…** or
+choose specific HTML documents with **Add Files…**. A scan of the project
+root skips the report folder. When you select `html/` directly, the app
+copies eligible files into `html/sources/` and skips its own reports and
+managed source copies. For example, an existing `chapter.html` stays in
+place and its first colorized report uses `chapter-2.html` if available.
+
+**Convert Queue** and **Regenerate All** also rescan a saved `html/` folder.
+If the same text exists in Markdown and HTML, choose the source format you
+want to colorize. Each distinct source has its own report.
 
 ## Select a dictionary
 

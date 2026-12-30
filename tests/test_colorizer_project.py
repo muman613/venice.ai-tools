@@ -57,6 +57,37 @@ class ColorizerProjectTests(unittest.TestCase):
         self.assertEqual(self.project.add_files([self.project.jobs[0].output]), 0)
         self.assertEqual((self.project.output_dir / "chapter.html").read_text(), "Existing")
 
+    def test_explicit_shared_html_directory_keeps_sources_and_reports_separate(self):
+        """Import shared HTML exports once, including nested files, and rescan after reopening."""
+        project, path = ColorizerProject.create(self.root, "Shared", copy_sources=True)
+        html = project.output_dir
+        (html / "nested").mkdir()
+        first = html / "chapter.html"
+        second = html / "nested" / "chapter.HTM"
+        for source in (first, second):
+            source.write_text("<p>Ready</p>", encoding="utf-8")
+        self.assertEqual(project.add_directory(path.parent), 0)
+        self.assertEqual(project.add_directory(html), 2)
+        self.assertEqual(project.add_files([first, second]), 0)
+        self.assertEqual([job.origin for job in project.jobs], [first, second])
+        self.assertEqual(len({job.source for job in project.jobs}), 2)
+        for job in project.jobs:
+            self.assertEqual(job.source.parent, html / "sources")
+            self.assertNotIn(job.output, (first, second))
+            job.render(self.groups, include_frequencies=False)
+        self.assertEqual(first.read_text(), "<p>Ready</p>")
+        self.assertEqual(second.read_text(), "<p>Ready</p>")
+        project.save(path)
+        restored = ColorizerProject.load(path)
+        self.assertEqual(restored.rescan_directories(), 0)
+        (html / "new.HTML").write_text("<p>Color</p>", encoding="utf-8")
+        self.assertEqual(restored.rescan_directories(), 1)
+        self.assertEqual(restored.rescan_directories(), 0)
+        removed = restored.jobs.pop(0)
+        self.assertTrue(removed.output.is_file())
+        self.assertEqual(restored.rescan_directories(), 1)
+        self.assertEqual(restored.jobs[-1].origin, first)
+
     def test_reopen_and_requeue(self):
         """Restore running and missing reports and preserve results after a failed retry."""
         self.project.add_directory(self.root)
