@@ -145,7 +145,7 @@ On a small screen, scroll down to reach **Convert Queue** and **Play**. Use the 
 
 Use **Stop Queue** to interrupt narration after the current request. **Convert Queue** restarts the unfinished passage. To discard the project's recordings first, choose **Clear Output and Regenerate** and confirm. This deletes the assigned MP3s before conversion, so a failed request leaves that passage without audio.
 
-The app joins long passages into one MP3 per document. Reopen `project.venice-tts-project.json` with **File → Open Project…**. Both apps check folders added through **Add Directory** for new documents when you convert. **Convert Queue** skips completed rows. To record every passage again, choose **Regenerate All** and confirm the new Venice requests. New projects keep copies of external source documents in `markdown/`, `text/` or `html/`. Use the MP3s in chapter 6 or 9.
+The app joins long passages into one MP3 per document. Reopen `project.venice-tts-project.json` with **File → Open Project…**. Text to Speech scans a folder when you select it with **Add Directory**. To include new documents, select that folder again. **Convert Queue** processes pending and failed rows. To record every queued passage again, choose **Regenerate All** and confirm the new Venice requests. New projects keep copies of external source documents in `markdown/`, `text/` or `html/`. Use the MP3s in chapter 6 or 9.
 
 ## 3. Create and revise artwork
 

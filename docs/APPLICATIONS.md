@@ -33,7 +33,7 @@ Image to Text also accept [command-line options](#command-line-applications-cli)
 | Story Writer | `venice-ai-story-writer.py` | Resume a story project, save numbered Markdown and HTML responses, or create an MP3 narration. | [Story Writer](../README.md#story-writer) |
 | Suno AI Music Project | `suno-ai-music-project.py` | Generate Suno takes, import library tracks and lyrics, and embed Venice artwork in MP3s. | [Suno AI Music Project](suno-ai-music-project-user-manual.md) |
 | Text Colorizer | `venice-ai-colorizer.py` | Rescan saved folders and regenerate dictionary-highlighted HTML reports offline. | [Text Colorizer](venice-ai-colorizer-user-manual.md) |
-| Text to Speech | `venice-ai-tts.py` | Rescan saved folders and regenerate MP3s with a model and voice per document or across the queue. | [Text to Speech](../README.md#text-to-speech) |
+| Text to Speech | `venice-ai-tts.py` | Add documents or folders to a queue and generate MP3s with a model and voice per document or across the queue. | [Text to Speech](../README.md#text-to-speech) |
 | Video Generator | `venice-ai-video.py` | Generate clips with reusable characters from text or an image and join them into numbered MP4 renders. | [Video Generator](../README.md#video-generator) |
 | Video Project Builder | `venice-ai-video-project.py` | Plan video prompts from timed lyrics, align vocals, preview scenes and render a captioned video. | [Video Project Builder](venice-ai-video-project-user-manual.md) |
 

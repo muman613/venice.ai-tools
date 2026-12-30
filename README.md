@@ -1093,14 +1093,17 @@ Text to Speech sizes the window to fit the queue and controls. On smaller displa
    - **Apply Model to All** sets the displayed model for every document. Each document keeps its voice if the model supports it. Otherwise, it uses the displayed voice.
    - **Apply Model and Voice to All** gives every document the displayed model and voice. Both actions queue changed documents for conversion and preserve each document’s HTML review setting.
 4. Check **Output MP3** for the selected file. If two files share a name, the app assigns distinct filenames such as `chapter.mp3` and `chapter-2.mp3`. Projects write to their own `audio/` folder. For standalone queues, **Choose Output Directory** changes the destination and requeues the documents.
-5. Select **Convert Queue** to start. Unlock the shared keyring if prompted. The app rescans folders added through **Add Directory**, converts new and queued files, and retries failed files. Select a completed row to use **Play**, **Pause** or **Stop**.
-6. Select **Regenerate All** and confirm to narrate every document again, including completed ones. Each document keeps its model, voice, HTML review setting and MP3 filename. New files use the settings displayed when you start. Venice may charge for each new request.
+5. Select **Convert Queue** to start. Unlock the shared keyring if prompted. The app converts queued files and retries failed files already in the list. Select a completed row to use **Play**, **Pause** or **Stop**.
+6. Select **Regenerate All** and confirm to narrate every document in the queue again, including completed ones. Each document keeps its model, voice, HTML review setting and MP3 filename. Venice may charge for each new request.
 
 **Stop Queue** stops conversion after the current request returns. If an HTML review editor is open, close it to finish stopping. The app discards unfinished audio and queues the interrupted document. Use **Convert Queue** to resume from the start of that document. **Stop** beside **Pause** controls playback.
 
 To start with an empty set of recordings, wait for the queue to stop and click **Clear Output and Regenerate** beside **Output directory**. Confirm to permanently delete the queue's assigned MP3s, including recordings from earlier attempts, before sending new requests. Other files in the directory stay in place. If conversion fails, the deleted MP3 is gone. If a deletion fails, conversion stops and the documents stay queued.
 
-Both apps save the folders you scan, including empty folders. For older projects, use **Add Directory** (Text to Speech) or **Add Directory…** (Text Colorizer) once per folder to enable rescanning. A file removed from the queue can return on the next scan if it remains in a saved folder.
+Text to Speech scans a folder only when you select it through **Add Directory**.
+To narrate only the HTML originals in a shared project, choose `html/original/`
+directly. To pick up later additions, choose the directory again. Removed rows
+stay out of the queue until you add those files or their folder again.
 
 To remove several entries, Ctrl-click each row (Command-click on macOS) or Shift-click to select a range. Click **Remove** while the queue is idle. The source files and MP3s stay on disk.
 

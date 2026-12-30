@@ -745,12 +745,12 @@ text_file_to_mp3(
 | `TtsProject(output_dir=None, jobs=[], directories=[], source_root=None)` | Hold a destination directory, ordered `SpeechJob` entries and recursive scan roots. Each instance gets independent lists. |
 | `TtsProject.create(parent, name, *, copy_sources=False)` | Create the named directory, `audio/` and `project.venice-tts-project.json`. Return the project and manifest path. |
 | `project.add_files(files, *, model, voice, response_format, review_html)` | Add distinct supported files with the given settings and reserve unique MP3 names. Return the number added. |
-| `project.add_directory(directory, *, model, voice, response_format, review_html)` | Save the scan root and import its documents recursively with the supplied settings. Return the number added. |
+| `project.add_directory(directory, *, model, voice, response_format, review_html)` | Scan the selected folder once, append its documents recursively with the supplied settings and record the root. Return the number added. |
 | `project.save(filename, *, new=False)` | Atomically write the project JSON. |
 | `TtsProject.load(filename)` | Validate the JSON and return a project. Retain missing sources. Restore interrupted jobs and completed jobs with missing output as queued. |
 | `SpeechJob(source, output, model, voice, response_format, review_html, status="queued", error="", origin=None)` | Store the source and output as `Path` objects with per-file settings and state. |
 
-`TextToSpeechWindow.start_conversion(*, regenerate=False, clear_output=False)` scans the saved directories and applies the displayed settings to new documents. It processes queued and failed jobs. With `regenerate=True`, the window asks for confirmation and also queues completed jobs with their existing settings. With `clear_output=True`, it confirms regeneration and deletion together, saves the pending queue for an open project and deletes the assigned MP3s before starting the worker. A deletion error stops the run with the jobs queued.
+`TextToSpeechWindow.start_conversion(*, regenerate=False, clear_output=False)` processes queued and failed jobs from `project.jobs` without scanning folders. With `regenerate=True`, the window asks for confirmation and also queues completed jobs with their existing settings. With `clear_output=True`, it confirms regeneration and deletion together, saves the pending queue for an open project and deletes the assigned MP3s before starting the worker. A deletion error stops the run with the jobs queued.
 
 `TextToSpeechWindow.stop_queue()` signals the active worker and prevents the next job from starting. `conversion_cancelled(queue_index)` restores the interrupted job to `queued`. The next run starts that document from its first chunk.
 
@@ -3029,6 +3029,8 @@ paths and defaults to an empty list for older projects.
 scan results to `add_files`, records the root and returns the added count.
 `scan_directories(project, *, exclude=None)` returns new source paths in
 folder order, omitting queued sources and duplicates across overlapping trees.
+Text Colorizer uses this helper during conversion. Text to Speech retains
+the saved directory list for compatibility and scans only on **Add Directory**.
 
 This offline example creates a fresh project and renders its documents with
 the sample dictionary.
