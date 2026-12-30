@@ -37,7 +37,9 @@ A lighthouse keeper spots an empty boat at dusk. Who brought it ashore? In *Harb
 
 Make a folder called `Harbor Light` with subfolders `sources`, `projects` and `exports`. Save a copy of the [cover artwork](../images/manuals/harbor-light.png) as `sources/harbor-light.png`. It was created for this manual with OpenAI image generation. The screenshots show separate sample projects, so expect different names, files and model choices.
 
-Open **File → Storage Settings…** in any desktop app. Set **Projects** to `Harbor Light/projects` and click **Save**. Saving the setting records the parent path. The app creates resource folders when you name a project. Select the existing folder from the project name list to share media across apps. Spaces are preserved in folder names. Each app creates its own JSON file. To continue an existing project in that app, choose **Open Project**. Use **sources** for originals and choose **exports** when saving deliverables. Keep a working copy of any image you plan to archive or rename. When an app creates its own project folder, keep its files together.
+Open **File → Storage Settings…** in any desktop app. Use **Browse…** to select the `Harbor Light/projects` folder or choose its path from the **Projects** dropdown if you saved it recently. Click **Save**. The suite remembers the last five parent paths.
+
+The app creates resource folders when you name a project. Select the existing folder from the project name list to share media across apps. Spaces are preserved in folder names. Each app creates its own JSON file. To continue an existing project in that app, choose **Open Project**. Use **sources** for originals and choose **exports** when saving deliverables. Keep a working copy of any image you plan to archive or rename. When an app creates its own project folder, keep its files together.
 
 ### Install and launch
 

@@ -122,7 +122,8 @@ returns the About action in a Help menu, displays the application's name and
 purpose, and credits Michael Uman. Project actions use their native create,
 open and save handlers, including their existing validation and unsaved-work
 checks. A `budget_root` callback adds **Project Budget…** and resolves the active folder when the action runs. The File menu includes **Storage Settings…**. The action opens
-`modules.qt_menus.StorageDialog(parent)`, which saves the shared Projects root
+`modules.qt_menus.StorageDialog(parent)`, which offers the recent roots in an
+editable **Projects** dropdown, saves the shared Projects root
 and emits `saved` on success. A window with `refresh_storage_defaults()`
 can update its standalone form at that point.
 
@@ -157,7 +158,8 @@ explicit parents for embedding, tests and nested production projects.
 | --- | --- |
 | `settings_path()` | Return the shared `venice-ai-tools/settings.ini` path. |
 | `directories(projects=None)` | Return a mapping of directory keys to `Path` objects for the saved root or a proposed absolute root. |
-| `save_directories(values)` | Validate and persist `values["projects"]` without creating directories. Raises `ValueError` or `OSError` on failure. |
+| `recent_project_directories()` | Return up to five distinct saved Projects roots as a list of `Path` objects, newest first. Includes the current root from older settings files. |
+| `save_directories(values)` | Validate and persist `values["projects"]` without creating directories. Move the resolved root to the front of `directories/recent_projects` and retain up to five entries. Raises `ValueError` or `OSError` on failure. |
 | `document_queue.project_root(parent, name)` | Validate the name and return a path without creating the folder. Reject a symlink or a non-directory at the proposed path. |
 | `document_queue.create_project_root(parent, name)` | Create or reuse the named folder and ensure the six directories in `document_queue.RESOURCE_FOLDERS` exist. |
 | `document_queue.project_creation(parent, name, *, filename=None, suffix=None, folders=(), matches=None)` | Context manager yielding the shared root. Supply one fixed manifest filename or an app-specific suffix. Supply extra folders in parent-first order. An optional `matches` predicate recognizes older JSON records. On failure, remove only empty directories created by this attempt. |
