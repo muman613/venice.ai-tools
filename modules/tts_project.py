@@ -52,7 +52,7 @@ class TtsProject:
         return add_documents(self, files, ".mp3", make_job)
 
     def add_directory(self, directory, *, model, voice, response_format, review_html):
-        """Remember a recursive scan root and assign the supplied settings to new documents."""
+        """Import the folder's current documents recursively and remember the selected root."""
         def add_files(files):
             return self.add_files(files, model=model, voice=voice,
                                   response_format=response_format, review_html=review_html)

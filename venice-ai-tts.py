@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 
 from markdown import markdown
 
-from modules.document_queue import document_folder, scan_directories
+from modules.document_queue import document_folder
 from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules import qt_window
 from modules.suite_storage import project_directory, output_directory
@@ -297,15 +297,17 @@ class TextToSpeechWindow(QMainWindow):
         self.browse_button = QPushButton("Add Files")
         self.browse_button.clicked.connect(self.choose_source_files)
         self.directory_button = QPushButton("Add Directory")
+        self.directory_button.setToolTip("Add supported files from this folder and its subfolders now.")
         self.directory_button.clicked.connect(self.choose_directory)
         self.remove_button = QPushButton("Remove")
         self.remove_button.clicked.connect(self.remove_selected)
         self.output_button = QPushButton("Choose Output Directory")
         self.output_button.clicked.connect(self.choose_output_dir)
         self.convert_button = QPushButton("Convert Queue")
+        self.convert_button.setToolTip("Convert queued and failed documents already in the list.")
         self.convert_button.clicked.connect(self.start_conversion)
         self.regenerate_button = QPushButton("Regenerate All")
-        self.regenerate_button.setToolTip("Rescan folders and convert every document with its narration settings.")
+        self.regenerate_button.setToolTip("Convert every document in the queue with its saved narration settings.")
         self.regenerate_button.clicked.connect(lambda: self.start_conversion(regenerate=True))
         self.clear_output_button = QPushButton("Clear Output and Regenerate")
         self.clear_output_button.setToolTip("Delete this queue’s MP3s before converting every document again.")
@@ -936,24 +938,16 @@ class TextToSpeechWindow(QMainWindow):
         self.update_playback_buttons(self.player.playbackState())
 
     def start_conversion(self, *, regenerate=False, clear_output=False):
-        """Convert pending documents or regenerate all, optionally deleting existing MP3s first."""
-        if self.thread is not None:
+        """Convert only the current queue, optionally regenerating or clearing its recordings."""
+        if self.thread is not None or not self.project.jobs:
             return
         regenerate = regenerate or clear_output
         job = self.selected_job()
         if job and self.voice_combo.currentText().strip() != job.voice:
             QMessageBox.warning(self, "Invalid voice", "Choose a supported voice for the selected document.")
             return
-        try:
-            new_files = scan_directories(self.project, exclude=self.project.output_dir if self.project.source_root else None)
-        except OSError as exc:
-            QMessageBox.warning(self, "Directory scan failed", str(exc))
-            return
-        if new_files and not self.voice_supported(self.current_model(), self.voice_combo.currentText().strip()):
-            QMessageBox.warning(self, "Choose speech settings", "Select a supported model and voice for new files.")
-            return
         if regenerate:
-            count = len(self.project.jobs) + len(new_files)
+            count = len(self.project.jobs)
             message = f"Send new speech requests for {count} documents? Venice may charge for these requests."
             if clear_output:
                 message = (
@@ -968,16 +962,6 @@ class TextToSpeechWindow(QMainWindow):
                 message, QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
             ) != QMessageBox.Yes:
                 return
-        if new_files:
-            try:
-                self.project.add_files(new_files, **self._narration_settings())
-            except OSError as exc:
-                QMessageBox.warning(self, "Add files failed", str(exc))
-                return
-            self.output_dir_edit.setText(str(self.project.output_dir))
-            self.populate_rows()
-            if job is None:
-                self.queue_list.setCurrentItem(self.queue_list.topLevelItem(0))
         self._stop_requested.clear()
         for index, job in enumerate(self.project.jobs):
             if job.status == "failed" or (regenerate and job.status == "done"):
@@ -1150,7 +1134,7 @@ class TextToSpeechWindow(QMainWindow):
         self.clear_output_button.setEnabled(not processing and bool(self.project.jobs))
         self._update_bulk_controls()
         self.convert_button.setEnabled(
-            not processing and (bool(self.project.directories) or any(job.status != "done" for job in self.project.jobs))
+            not processing and any(job.status != "done" for job in self.project.jobs)
         )
         self.regenerate_button.setEnabled(
             not processing and any(job.status == "done" for job in self.project.jobs)

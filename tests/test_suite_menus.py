@@ -1720,7 +1720,7 @@ class SuiteMenuTests(unittest.TestCase):
                 self.assertEqual(window.queue_list.topLevelItem(1).text(2), "Alice")
 
     def test_text_to_speech_regenerates_completed_queue(self):
-        """Regenerate a reopened project with its own voices and preserve audio on failure."""
+        """Regenerate only the saved queue, preserving its voices and audio on failure."""
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-tts")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1742,7 +1742,7 @@ class SuiteMenuTests(unittest.TestCase):
                 with patch.object(window.player, "setSource"):
                     window.activate_project(module.TtsProject.load(path), path)
                 ending, intro = window.project.jobs
-                self.assertTrue(window.convert_button.isEnabled())
+                self.assertFalse(window.convert_button.isEnabled())
                 self.assertTrue(window.regenerate_button.isEnabled())
                 new_source = root / "extra.txt"
                 new_source.write_text("New text", encoding="utf-8")
@@ -1768,13 +1768,44 @@ class SuiteMenuTests(unittest.TestCase):
                         self.app.processEvents()
                 self.assertIsNone(window.thread)
                 self.assertEqual([(call.args[0], call.args[2]) for call in speech.call_args_list],
-                                 [(ending.source, ending.voice), (intro.source, intro.voice),
-                                  (new_source, ending.voice)])
+                                 [(ending.source, ending.voice), (intro.source, intro.voice)])
                 self.assertEqual(intro.output.read_bytes(), intro.voice.encode())
                 self.assertEqual(ending.output.read_bytes(), b"original")
-                self.assertEqual([job.status for job in module.TtsProject.load(path).jobs], ["failed", "done", "done"])
+                self.assertEqual([job.status for job in module.TtsProject.load(path).jobs], ["failed", "done"])
                 self.assertTrue(window.regenerate_button.isEnabled())
                 self.assertTrue(window.convert_button.isEnabled())
+                with patch.object(QFileDialog, "getExistingDirectory", return_value=directory):
+                    window.choose_directory()
+                self.assertEqual(window.project.jobs[-1].source, new_source)
+
+    def test_text_to_speech_converts_only_explicitly_queued_files(self):
+        """A saved parent folder cannot restore removed rows or add new ones during conversion."""
+        command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-tts")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with isolated_window(command, module, window_class, root) as (window, _):
+                project, path = module.TtsProject.create(root, "Narration", copy_sources=True)
+                original = path.parent / "html" / "original"
+                original.mkdir()
+                source = original / "chapter.html"
+                source.write_text("<p>Chapter</p>", encoding="utf-8")
+                (path.parent / "markdown" / "chapter.md").write_text("Chapter", encoding="utf-8")
+                window.activate_project(project, path)
+                with patch.object(QFileDialog, "getExistingDirectory", return_value=str(path.parent)):
+                    window.choose_directory()
+                self.assertEqual(len(project.jobs), 2)
+                window.queue_list.selectAll()
+                window.remove_selected()
+                self.assertFalse(window.convert_button.isEnabled())
+                with patch.object(QFileDialog, "getExistingDirectory", return_value=str(original)):
+                    window.choose_directory()
+                (original / "later.html").write_text("<p>Later</p>", encoding="utf-8")
+                window.open_project(path=path)
+                with patch.object(window, "process_next_queue_item") as start, \
+                        patch("modules.document_queue.scan_directory", side_effect=AssertionError("Unexpected scan")):
+                    window.convert_button.click()
+                start.assert_called_once()
+                self.assertEqual([job.source for job in window.project.jobs], [source])
 
     def test_text_to_speech_stop_and_clear_regenerate(self):
         """Stop between chunks, retain previous audio, then clear only assigned outputs and restart."""

@@ -432,7 +432,8 @@ Open the project folder and select its JSON file to resume work.
 The window opens at the size required by the queue and controls, with scrollbars
 when the available screen space is smaller.
 
-**Convert Queue** checks saved folders for new files and narrates pending documents.
+**Convert Queue** narrates pending documents already in the queue. Choose
+**Add Directory** again to include files added to a folder since the last scan.
 **Regenerate All** also narrates completed documents with their saved settings.
 **Stop Queue** interrupts narration between requests and leaves unfinished
 documents queued. **Clear Output and Regenerate** deletes the queue's MP3s
