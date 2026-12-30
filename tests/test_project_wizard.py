@@ -405,6 +405,44 @@ class ProjectWizardTests(unittest.TestCase):
         self.assertEqual([model.model_id for model in image_models], ["title-model"])
         self.assertEqual([(model.model_id, kind) for model, kind in video_models], [("scene-text-to-video", "text")])
 
+    def test_reference_generation_requires_images_only_for_pending_scenes(self):
+        """Catch missing reference images before billing while allowing cached clips and image chains."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = QSettings(str(root / "settings.ini"), QSettings.IniFormat)
+            window_class = self.project["ProjectWindow"]
+            with patch.dict(window_class.__init__.__globals__, {"QSettings": lambda *_: settings,
+                                                               "load_characters": list}):
+                window = window_class()
+            self.addCleanup(window.close)
+            window.api_key = ""
+            option = self.project["video"].VideoModelOption(
+                "happywan-reference-to-video", "HappyWan Reference", durations=("5s",), max_reference_images=1
+            )
+            image_model = self.project["video"].VideoModelOption("happywan-image-to-video", "HappyWan", durations=("5s",))
+            window.models_loaded([(option, "reference"), (image_model, "image")], "Loaded")
+            scenes = [Scene(1, 5, "Opening"), Scene(2, 5, "Crossing"), Scene(3, 5, "Closing", ["Mara"])]
+            window._apply_project(root / "Test.json", {"version": 2, "project_name": "Test",
+                                  "video_model": option.model_id, "video_model_kind": "reference"}, scenes)
+            window.characters = [Character("Mara", "Red coat")]
+            self.assertTrue(window.project_form.isRowVisible(window.reference_note))
+            paths = window.project_paths(create=True)
+            self.project["scene_clip_path"](paths, "Test", 1).touch()
+            with patch.dict(window_class.__init__.__globals__, {"probe_video_duration": lambda _: 5}), \
+                    patch.object(window, "ensure_api_key", return_value=True), \
+                    patch.object(QMessageBox, "warning") as warning:
+                window.generate_button.click()
+                warning.assert_called_once()
+                self.assertIn("Scenes 2, 3 need a reference image", warning.call_args.args[2])
+                self.assertIn("Image-to-video", warning.call_args.args[2])
+                self.assertIsNone(window.thread)
+                with self.assertRaisesRegex(ValueError, "Scenes 2, 3 need a reference image"):
+                    window.render_estimate_plan()()
+            window.model_combo.setCurrentIndex(1)
+            self.assertFalse(window.project_form.isRowVisible(window.reference_note))
+            self.assertEqual(window.validate_generation()[3], "image")
+            self.assertEqual(window.render_estimate_plan()()[1][0][0], "opening image")
+
     def test_generated_still_uses_selected_image_model_and_cache(self):
         """The wizard, reopened project, generation payload and estimate use the selected still model."""
         with tempfile.TemporaryDirectory() as directory:

@@ -166,8 +166,11 @@ the selected model's supported clip lengths. It saves the project as
    cinematography and recurring motifs.
 3. Open **Music & Subtitles** and import a prepared SRT or align the lyrics
    with **Transcribe / Align SRT**. Review the cue text and timing.
-4. On **Scenes & Characters**, select the recurring characters. Choose
-   **Plan Scene Prompts…** and add a **Planning brief** if needed. Use **Song
+4. On **Scenes & Characters**, select any recurring characters. For
+   **Reference-to-video**, select at least one character with an image in
+   every new scene. For continuous shots without character references, choose
+   **Image-to-video** on **Project** and leave **Starting image** blank.
+   Choose **Plan Scene Prompts…** and add a **Planning brief** if needed. Use **Song
    time** for an SRT timed from the song and **Video time** when the SRT
    includes the opening title.
 5. Select **Plan Prompts**. The model interprets the lyrics overlapping each

@@ -160,9 +160,9 @@ The project can generate an opening still or video title with its own selected
 Venice model.
 
 In image-to-video mode, the final frame of one scene becomes the starting frame
-of the next, helping build continuity across a longer sequence. Compatible
-reference-to-video models can use character images alongside descriptions to
-guide their appearance. Individual scene files are retained so valid footage can
+of the next, helping build continuity across a longer sequence. Each new
+reference-to-video scene requires an image from a selected character.
+Individual scene files are retained so valid footage can
 be reused when revisiting a production.
 
 This workflow is ideal for ambitious music videos, cinematic trailers, and

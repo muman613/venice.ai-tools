@@ -194,8 +194,8 @@ The model list comes from Venice at runtime, so its contents can change.
 - **Image-to-video** uses a supplied still or generates one from scene 1, the
   overall style, and character descriptions. Each later scene starts from the
   previous scene's final frame.
-- **Reference-to-video** receives the checked characters' reference images and
-  descriptions for each scene.
+- **Reference-to-video** requires a checked character with an image in each
+  scene that needs a new clip.
 - **Text-to-video** receives the written scene prompt and character
   descriptions.
 
@@ -330,8 +330,12 @@ confirmation. It does not delete the referenced image file.
 For each scene, check only the characters that appear in it. With a reference
 model, their images are uploaded in the displayed character order and prompt
 tags such as `<Image 1>` or `@Image1` are generated automatically. A model's
-reference-image limit applies separately to each scene. Generation is blocked
-if a scene exceeds that limit or a selected reference file is missing.
+reference-image limit applies separately to each scene. The builder checks
+pending scenes before estimating cost or generating clips. It lists scenes
+without images and blocks generation when a scene exceeds the limit or a
+selected file is missing. Reusable clips need no new images.
+
+![The Project tab shows the reference requirement below the model settings](../images/video-project/reference-requirement.png)
 
 The available front, side and back views are combined into one reference sheet
 per character. The prompt identifies them as views of the same character, and
@@ -504,7 +508,8 @@ Before selecting **Start Generation**, confirm that:
 - A live model is selected and supports every scene duration.
 - Referenced audio and image files still exist. Leave **Starting image** blank
   to generate the opening frame automatically.
-- Each reference-model scene is within the model's image limit.
+- Each new Reference-to-video scene has at least one character image and stays
+  within the model's image limit.
 - You are willing to replace the final project video if prompted.
 
 At the start of a build, the application opens **Status**, checks existing
@@ -596,9 +601,15 @@ inspect audio streams; FFmpeg joins clips and creates the final audio mix.
 
 ### A reference image is missing
 
-Edit the character and select its current image path, or remove the image from
-the character record. Loading a project does not copy or restore referenced
-files.
+For **Reference-to-video**, open **Scenes & Characters** and check a character
+with an image in each listed scene. Use **Inspect / Edit** to restore a missing
+image path.
+
+For a continuous sequence without characters, select an **Image-to-video**
+model in **Project** and leave **Starting image (optional)** blank. The builder
+generates an opening still from scene 1 and the overall style, then uses the
+last frame of each clip to start the next. Check that the new model supports
+the saved scene lengths before rendering.
 
 ### A video prompt exceeds the model's character limit
 
