@@ -93,6 +93,15 @@ class ImageToVideoProjectTests(unittest.TestCase):
             self.addCleanup(worker.session.close)
             references = worker.validate_pending_scenes([scene], {1: prompt})
             self.assertEqual(references, {"Mara": character.reference_image()})
+            # A valid first scene must not start billing if a later one lacks an image.
+            worker.scenes.append(project.Scene(2, 5, "Empty street"))
+            failures = []
+            worker.failed.connect(failures.append)
+            with patch.object(worker, "post_json") as post:
+                worker.run()
+            post.assert_not_called()
+            self.assertEqual(len(failures), 1)
+            self.assertIn("Scene 2 needs a reference image", failures[0])
             worker.reference_files = list(references.values())
             urls = [worker.image_to_data_url(path) for path in worker.reference_files]
             with patch.object(worker, "queue_video_segment") as queue:

@@ -173,6 +173,32 @@ def project_scene_prompt(overall_style, scene, characters, model_id, kind):
     )
 
 
+def reference_scene_characters(scenes, characters, option):
+    """Validate pending reference scenes and return the image-bearing characters by selection key."""
+    available = {character.selection_key: character for character in characters if character.reference_views}
+    selected = {}
+    missing = []
+    limit = option.max_reference_images
+    for scene in scenes:
+        keys = set(scene.character_names).intersection(available)
+        if not keys:
+            missing.append(scene.number)
+        if limit and len(keys) > limit:
+            raise ValueError(f"Scene {scene.number} exceeds the model's limit of {limit} character images.")
+        selected.update((key, available[key]) for key in keys)
+    if missing:
+        numbers = ", ".join(map(str, missing))
+        message = f"Scene {numbers} needs" if len(missing) == 1 else f"Scenes {numbers} need"
+        raise ValueError(
+            f"{option.label} requires a reference image for each new clip.\n"
+            f"{message} a reference image.\n\n"
+            "In Scenes & Characters, select a character with an image for each listed scene.\n\n"
+            "For continuous shots without character references, choose an Image-to-video model on the "
+            "Project tab. Leave Starting image blank to generate the first frame from scene 1."
+        )
+    return selected
+
+
 def project_prompt_limit(option):
     """Return the live model's prompt limit, including the known LongCat fallback."""
     limit = option.constraints.get("prompt_character_limit") or option.constraints.get("promptCharacterLimit")
@@ -452,6 +478,8 @@ def render_quote_requests(paths, slug, scenes, characters, style, model_data, fr
 
     pending = [scene for scene in scenes if scene.number not in reusable]
     if pending:
+        if kind == "reference":
+            reference_scene_characters(pending, characters, option)
         validate_video_framing(option, resolution, aspect_ratio)
         template = {"model": option.model_id}
         if resolution:
@@ -878,21 +906,14 @@ class ProjectGenerationWorker(ProjectMediaWorker):
         if self.is_image_to_video:
             return {}
 
+        if self.model_kind_value == "reference":
+            references = reference_scene_characters(scenes, self.characters, self.video_option)
+            return {key: character.reference_image(workspace) for key, character in references.items()}
         selected_names = {name for scene in scenes for name in scene.character_names}
-        selected = [character for character in self.characters if character.selection_key in selected_names]
-        referenced = [character for character in selected if character.reference_views]
-        if self.model_kind_value != "reference":
-            if referenced:
-                self.progress.emit(0, "The text-to-video model uses character descriptions.")
-            return {}
-        limit = self.video_option.max_reference_images
-        keys = {character.selection_key for character in referenced}
-        if limit and any(
-            sum(name in keys for name in set(scene.character_names)) > limit for scene in scenes
-        ):
-            raise ValueError(f"The selected model supports at most {limit} character images per scene.")
-        return {character.selection_key: character.reference_image(workspace)
-                for character in referenced}
+        if any(character.selection_key in selected_names and character.reference_views
+               for character in self.characters):
+            self.progress.emit(0, "The text-to-video model uses character descriptions.")
+        return {}
 
     def scan_reusable_scenes(self, prompts, image_clips):
         """Validate existing clips and find which scenes still need rendering."""
@@ -1692,6 +1713,9 @@ class ProjectWindow(QMainWindow):
         project_form.addRow(self.renderer_options)
         project_form.addRow("Starting image (optional)", self.starting_image_row)
         project_form.setRowVisible(self.starting_image_row, False)
+        self.reference_note = QLabel("Reference-to-video needs a character with an image in each new scene.")
+        self.reference_note.setWordWrap(True)
+        project_form.addRow(self.reference_note)
         self.model_combo.currentIndexChanged.connect(self.model_selected)
         self.starting_image_edit.textChanged.connect(self.clear_image_scene_status)
         self.style_edit.textChanged.connect(self.clear_image_scene_status)
@@ -2885,9 +2909,11 @@ class ProjectWindow(QMainWindow):
         self.duration_combo.blockSignals(False)
 
     def model_changed(self, *_args):
-        """Show the starting-image picker and update duration choices."""
+        """Show the selected model's visual input requirements and update durations."""
         model_data = self.model_combo.currentData()
         self.renderer_options.set_model(model_data[0] if model_data else None, self.render_settings)
+        kind = model_data[1] if model_data else self.saved_model_kind
+        self.project_form.setRowVisible(self.reference_note, kind == "reference")
         self.project_form.setRowVisible(self.starting_image_row, self.uses_image_model())
         if 0 <= self.current_scene_index < len(self.scenes):
             self.set_scene_duration_choices(self.scenes[self.current_scene_index].duration_seconds)
@@ -3549,6 +3575,9 @@ class ProjectWindow(QMainWindow):
         durations = self.scene_duration_choices()
         if self.render_settings and any(scene.duration_seconds not in durations for scene in self.scenes):
             raise ValueError("Adjust the scene lengths to fit the selected model and maximum segment length.")
+        if kind == "reference":
+            pending = self.scan_existing_scene_clips(log_results=False)
+            reference_scene_characters(pending, self.characters, option)
         return slug, audio_path, option, kind
 
     def validate_renderer_framing(self, option):

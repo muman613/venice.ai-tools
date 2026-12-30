@@ -1285,6 +1285,13 @@ with TemporaryDirectory() as directory:
     assert paths.scenes.is_dir()
 ```
 
+`reference_scene_characters(scenes, characters, option)` in
+`venice-ai-video-project.py` returns image-bearing characters by selection key
+for the pending scenes. It raises `ValueError` for missing images or a scene
+that exceeds the model's reference limit. The editor, quote plan and render
+worker check only scenes that need new clips. The worker resolves local and
+MediaMan images after validation.
+
 The desktop Video Project Builder also uses the generation worker from the Video Generator script for live video model discovery, queueing, quoting and retrieval. See the [Video Project Builder user manual](venice-ai-video-project-user-manual.md) for its complete scene and renderer workflow.
 
 In `ProjectWindow`, the **Project** tab's `refresh_models_button` triggers
