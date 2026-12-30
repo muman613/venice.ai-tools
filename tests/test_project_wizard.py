@@ -756,8 +756,12 @@ class ProjectWizardTests(unittest.TestCase):
                 dialog.brief.setPlainText("Follow the boat")
                 return QDialog.Accepted
 
+            # Keep the request independent of local credentials and expose worker errors in headless CI.
             with patch.object(self.project["ScenePlanningDialog"], "exec", accept), \
                     patch.object(window, "ensure_api_key", return_value=True), \
+                    patch("modules.venice_songwriting.get_venice_api_key", return_value="test"), \
+                    patch.object(QMessageBox, "critical") as error, \
+                    patch.object(QMessageBox, "warning") as warning, \
                     patch("modules.scene_planning.fetch_songwriting_models", return_value=[SongwritingModel("test", "Test")]), \
                     patch("modules.venice_songwriting.requests.post", return_value=response) as post:
                 window.plan_scene_button.click()
@@ -766,6 +770,8 @@ class ProjectWizardTests(unittest.TestCase):
                 QTimer.singleShot(3000, finished.quit)
                 finished.exec()
                 self.assertIsNone(window.thread)
+                error.assert_not_called()
+                warning.assert_not_called()
                 post.assert_called_once()
             context = json.loads(post.call_args.kwargs["json"]["messages"][1]["content"])
             self.assertEqual(context["requested_scenes"], [2, 3])
