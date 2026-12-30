@@ -31,6 +31,7 @@ from modules.dictionary_library import DictionaryLibrary
 from modules.project_browser import inspect_project
 from modules.qt_menus import StorageDialog, open_startup_project
 from modules.qt_theme import theme_palette
+from modules.slideshow_project import SlideshowProject
 from modules.video_project import Character, load_project_characters, save_characters
 
 
@@ -145,15 +146,87 @@ class SuiteMenuTests(unittest.TestCase):
             self.assertEqual({item.command for item in folder.documents}, commands)
             for item in folder.documents:
                 command, module, cls, handlers = specs[item.command]
-                with self.subTest(command=command), isolated_window(command, module, cls, root) as (window, _):
-                    startup = SimpleNamespace(arguments=lambda: [command, *map(str, item.arguments)])
-                    with patch.object(QFileDialog, "getOpenFileName", side_effect=AssertionError), \
+                for method in ("recent", "startup"):
+                    with self.subTest(command=command, method=method), isolated_window(
+                            command, module, cls, root) as (window, _), \
+                            patch.object(QFileDialog, "getOpenFileName", side_effect=AssertionError), \
                             patch.object(QFileDialog, "getExistingDirectory", side_effect=AssertionError):
-                        open_startup_project(startup, getattr(window, handlers[1]))
-                    if hasattr(window, "project_path"):
-                        self.assertEqual(window.project_path, item.path)
-                    else:
-                        self.assertEqual(window.project.root, folder.root)
+                        if method == "recent":
+                            recent = window.recent_projects.menu.actions()[0]
+                            self.assertEqual(recent.toolTip(), str(item.path))
+                            recent.trigger()
+                        else:
+                            startup = SimpleNamespace(arguments=lambda: [command, *map(str, item.arguments)])
+                            open_startup_project(startup, getattr(window, handlers[1]))
+                        if hasattr(window, "project_path"):
+                            self.assertEqual(window.project_path, item.path)
+                        else:
+                            self.assertEqual(window.project.root, folder.root)
+
+    def test_recent_projects_persist_per_app_and_follow_successful_opens(self):
+        """Reopen the last five slideshows, promote duplicates and drop missing files."""
+        slideshow = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-slideshow-project")
+        image = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-image")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [SlideshowProject.create(root, f"Walk {index}").file for index in range(6)]
+            with isolated_window(*slideshow, root) as (window, _):
+                for path in paths:
+                    window._choose_project(path=path)
+            with isolated_window(*image, root) as (window, _):
+                self.assertFalse(window.recent_projects.menu.actions()[0].isEnabled())
+            with isolated_window(*slideshow, root) as (window, _):
+                menu = window.recent_projects.menu
+                self.assertEqual([action.toolTip() for action in menu.actions()], list(map(str, paths[:0:-1])))
+                window.file_actions[1].setEnabled(False)
+                self.assertFalse(menu.isEnabled())
+                window.file_actions[1].setEnabled(True)
+                with patch.object(QFileDialog, "getOpenFileName", side_effect=AssertionError):
+                    menu.actions()[-1].trigger()
+                self.assertEqual(window.project.file, paths[1])
+                paths[3].unlink()
+                menu.aboutToShow.emit()
+                self.assertEqual([action.toolTip() for action in menu.actions()],
+                                 list(map(str, (paths[1], paths[5], paths[4], paths[2]))))
+
+    def test_cancelled_recent_project_switch_keeps_current_project(self):
+        """A recent image project still goes through the unsaved changes prompt."""
+        image = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-image")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with isolated_window(*image, root) as (window, _):
+                for name in ("Sunrise", "Sunset"):
+                    with patch("modules.qt_menus.QInputDialog.getItem", return_value=(name, True)):
+                        self.assertTrue(window.new_project())
+                current = window.project_path
+                window.filename_prefix_edit.setText("Changed")
+                menu = window.recent_projects.menu
+                with patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel) as prompt:
+                    menu.actions()[1].trigger()
+                prompt.assert_called_once()
+                self.assertEqual(window.project_path, current)
+                self.assertEqual(menu.actions()[0].toolTip(), str(current))
+                window.filename_prefix_edit.setText(window.saved_project_output[1])
+
+    def test_recent_projects_require_the_current_app_format(self):
+        """Filter by manifest contents even when files share a folder or change type."""
+        slideshow = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-slideshow-project")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = SlideshowProject.create(root, "Shared")
+            other = project.file.with_name("same-name.venice-slideshow-project.json")
+            other.write_text(json.dumps({"project_type": "suno-music"}), encoding="utf-8")
+            with isolated_window(*slideshow, root) as (window, _):
+                menu = window.recent_projects.menu
+                window.preferences.setValue("projects/recent", [str(other), str(project.file)])
+                menu.aboutToShow.emit()
+                self.assertEqual([action.toolTip() for action in menu.actions()], [str(project.file)])
+                project.file.write_bytes(other.read_bytes())
+                with patch.object(QMessageBox, "warning") as warning:
+                    menu.actions()[0].trigger()
+                warning.assert_called_once()
+                self.assertIsNone(window.project)
+                self.assertFalse(menu.actions()[0].isEnabled())
 
     def test_recent_project_directories(self):
         """Keep five distinct saved roots across dialogs and promote a reused path on Save."""
@@ -238,6 +311,7 @@ class SuiteMenuTests(unittest.TestCase):
                     self.assertIn("Help", menus)
                     actions = {action.text().replace("&", ""): action for action in menus["File"].actions()}
                     self.assertIn("Storage Settings…", actions)
+                    self.assertEqual("Recent Projects" in actions, bool(handlers) and command != "venice-ai-character-editor")
                     self.assertEqual("Project Browser…" in actions, command != "venice-ai-project-browser")
                     self.assertEqual(
                         actions["Quit"].shortcuts(),

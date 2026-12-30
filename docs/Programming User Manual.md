@@ -127,6 +127,20 @@ editable **Projects** dropdown, saves the shared Projects root
 and emits `saved` on success. A window with `refresh_storage_defaults()`
 can update its standalone form at that point.
 
+`modules.qt_menus.RecentProjects(file_menu, settings, open_action, opener, *, kind)`
+inserts **Recent Projects** after the supplied action and follows its enabled
+state. Keep the instance on the window. Pass the app's own `QSettings` and
+an opener that accepts `path=Path(...)` and performs the usual switch checks.
+Call `remember(path)` after a successful create, open or Save As. For a
+directory-based project, pass its manifest. The helper stores up to five
+distinct absolute paths in `projects/recent`. It checks each manifest against
+`kind` at registration, menu refresh and selection. The shared
+`modules.document_queue.project_type(data)` returns the declared project type,
+recognizes legacy formats by their fields and returns `None` for unknown data.
+Project Browser uses the same identification rules. Suno's
+`choose_project(*, path=None)` saves the active
+project before opening the supplied path or showing its file picker.
+
 `qt_menus.add_quit_action` also adds **File → Project Browser…** to other
 desktop tools. `choose_project_name(parent, title)` returns a name and a
 Boolean acceptance flag. Its editable list offers the existing folders.

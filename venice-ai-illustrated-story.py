@@ -21,7 +21,7 @@ from modules.illustrated_story import PAGE_SIZES, image_markdown, render_story
 from modules.illustrated_story_project import IllustratedStoryProject
 from modules.suite_storage import project_directory
 from modules.qt_menus import (
-    add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
+    RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
 )
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
@@ -161,8 +161,11 @@ class IllustratedStoryWindow(QMainWindow):
         self.add_image_action = menu.addAction("Add &Image…", self.add_image)
         self.refresh_action = menu.addAction("&Refresh Preview", self.refresh, QKeySequence.Refresh)
         self.export_action = menu.addAction("&Export PDF…", self.export_pdf, QKeySequence.SaveAs)
-        add_quit_action(self, menu)
         self.settings = QSettings("VeniceAI", "IllustratedStory")
+        add_quit_action(self, menu)
+        self.recent_projects = RecentProjects(
+            self.file_menu, self.settings, self.open_project_action, self.open_project, kind="venice-illustrated-story"
+        )
         self.dictionary_menu = DictionaryMenu(self)
         add_theme_menu(self, self.settings)
         add_full_screen_menu(self)
@@ -324,6 +327,7 @@ class IllustratedStoryWindow(QMainWindow):
         self.save_action.setText("&Save Project")
         self.setWindowTitle(f"{project.name}[*] — Venice AI Illustrated Story")
         self._start_preview(reset_page=force)
+        self.recent_projects.remember(project.file if force else None)
 
     def close_project(self):
         """Close a project after resolving unsaved edits."""

@@ -489,6 +489,9 @@ To move a project to another location, keep the JSON file and its subdirectories
 together. Use **Open Project…** to reopen the saved document, or pass its path
 when starting the application.
 
+For a project you recently worked on, select **File → Recent Projects**.
+Suno saves the current draft before switching to the selected project.
+
 ```bash
 suno-ai-music-project \
   "$HOME/Music/Projects/Northern Lights/Northern-Lights.suno-music-project.json"

@@ -54,7 +54,7 @@ from modules.venice_credentials import has_venice_credentials, require_venice_ap
 from modules.venice_budget import ProjectBudget
 from modules.suite_storage import project_directory, output_directory
 from modules.qt_menus import (
-    add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
+    RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
 )
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 
@@ -715,6 +715,9 @@ class StoryWriterWindow(QMainWindow):
         file_menu.addSeparator()
         self.save_story_action = file_menu.addAction("Save Story…", self.save_story, "Ctrl+S")
         add_quit_action(self, file_menu, budget_root=lambda: self.project.root if self.project else None)
+        self.recent_projects = RecentProjects(
+            self.file_menu, self.settings, self.open_project_action, self.open_project, kind="venice-story-writer"
+        )
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Story Writer",
                        "Write and revise stories with Venice text models, export documents and create narration.")
@@ -1239,6 +1242,7 @@ class StoryWriterWindow(QMainWindow):
             self.refresh_response_display(self.current_entry.response)
         self.update_cost_estimate()
         self.status_label.setText(f"Output folder {project.output_dir}" if project else "Ready")
+        self.recent_projects.remember(project.file if project else None)
 
     def _formats_changed(self):
         if not self.md_checkbox.isChecked() and not self.html_checkbox.isChecked():

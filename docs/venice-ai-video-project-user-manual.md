@@ -409,7 +409,8 @@ processing paths, title-card settings, and subtitle font/size. Version-2
 resource paths inside the project are saved relative to the project root.
 Existing version-1 JSON files continue to load and are upgraded when next saved.
 
-Select **File → Open Project…** to restore those fields. Loaded scenes resolve
+Select **File → Open Project…** or choose a document in **File → Recent Projects**
+to restore those fields. Loaded scenes resolve
 character selections against the global library and the project-local library
 in `characters/`. Move the whole project directory to retain its local characters.
 Keep the global library available as well for scenes that use global characters.

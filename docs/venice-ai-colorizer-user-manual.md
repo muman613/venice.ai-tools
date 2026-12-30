@@ -73,8 +73,8 @@ the source, select its row, click **Requeue**, then **Convert Queue**.
 ## Resume a project
 
 The app saves queue changes and each result automatically. **File → Save Project**
-also writes the manifest. Use **File → Open Project…** and select the JSON file
-to resume. Interrupted jobs and completed rows with missing reports return to
+also writes the manifest. To resume, choose **File → Recent Projects** or
+select the JSON file with **File → Open Project…**. Interrupted jobs and completed rows with missing reports return to
 the queue. Missing source files stay listed so you can restore them in place.
 
 New projects read the copies inside the project. Edit those copies to refresh

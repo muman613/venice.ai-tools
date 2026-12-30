@@ -27,6 +27,10 @@ Use **File → New Project** (`Ctrl+N`), **Open Project…** (`Ctrl+O`), or
 the program description and author credit.
 Use **View → Toggle Full Screen** (`F11`) to enter or leave full-screen mode.
 
+In the standalone editor, **File → Recent Projects** reopens one of the last
+five standalone timelines. Reopen a production cut through Production Project
+or Project Browser to retain its media folder and lyrics.
+
 ![Editor window with media bin, preview, clip properties and timeline](../images/nonlinear-video-editor/editor.png)
 
 The media bin is on the left, the program preview is in the center, and the

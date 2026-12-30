@@ -73,8 +73,8 @@ image in **Destination**. Each result gets a new filename such as
 
 The screenshot uses the local Harbor Light artwork as a sample response.
 
-Use **Save Project** to keep edits without generating. Choose
-**Open Project…** and select the project directory to resume. The JSON stores
+Use **Save Project** to keep edits without generating. Resume from
+**File → Recent Projects** or select the project directory with **Open Project…**. The JSON stores
 character selection keys, local image paths and MediaMan resource references. Keep the project's `characters/`
 folder alongside the JSON. Files inside the project use relative paths.
 External inputs and destinations need to stay accessible at their saved

@@ -110,6 +110,15 @@ for filenames inside the folder.
 Each app saves its own JSON file. If that app already has a project in
 the folder, use **Open Project** to resume it.
 
+Choose **File → Recent Projects** to reopen one of the last five projects
+you created or opened in that editor. Each editor keeps its own list across
+restarts, newest first. Hover over an entry to see its full path. Reopening
+a project moves it to the top. The menu checks the project format and drops
+missing files or documents for another editor when it refreshes.
+If you move a project, use **Open Project** once to record the new location.
+
+![Music Slideshow showing five recent slideshow projects](images/slideshow-project/recent-projects.png)
+
 For example, set **Projects** to `~/projects` and create `demo-1` in
 Illustrated Story. Enter `demo-1` in Music Slideshow to add a slideshow
 to the same folder.
