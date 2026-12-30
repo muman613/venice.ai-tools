@@ -383,7 +383,7 @@ class ProjectWizardTests(unittest.TestCase):
             window.close()
 
     def test_model_refresh_discovers_title_image_options(self):
-        """The regular model refresh discovers image options along with scene video models."""
+        """Refresh from the Project tab and keep the Tools action in sync with the worker."""
         image_response = Mock()
         image_response.json.return_value = {"data": [{
             "id": "title-model", "type": "image", "model_spec": {"name": "Title model",
@@ -395,15 +395,31 @@ class ProjectWizardTests(unittest.TestCase):
                 "model_type": "text-to-video", "durations": ["10s"],
             }},
         }]}
-        worker = self.project["ProjectModelsWorker"]("unused")
-        image_models, video_models = [], []
-        worker.image_models_ready.connect(image_models.extend)
-        worker.finished.connect(lambda models, _message: video_models.extend(models))
-        with patch.object(self.project["requests"], "get", side_effect=[image_response, video_response]) as get:
-            worker.run()
-        self.assertEqual([call.kwargs["params"]["type"] for call in get.call_args_list], ["image", "video"])
-        self.assertEqual([model.model_id for model in image_models], ["title-model"])
-        self.assertEqual([(model.model_id, kind) for model, kind in video_models], [("scene-text-to-video", "text")])
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, {"VENICE_CREDENTIAL_SOURCE": "environment", "VENICE_API_KEY": "test"}), \
+                patch.object(self.project["requests"], "get", side_effect=[image_response, video_response]) as get:
+            settings = QSettings(str(Path(directory) / "settings.ini"), QSettings.IniFormat)
+            window_class = self.project["ProjectWindow"]
+            with patch.dict(window_class.__init__.__globals__, {"QSettings": lambda *_: settings,
+                                                               "load_characters": list}):
+                window = window_class()
+            self.addCleanup(window.close)
+            window.tabs.setCurrentWidget(window.project_tab)
+            self.assertTrue(window.refresh_models_button.isVisibleTo(window.project_tab))
+            window.refresh_models_button.click()
+            self.assertFalse(window.refresh_models_button.isEnabled())
+            self.assertFalse(window.refresh_models_action.isEnabled())
+            finished = QEventLoop()
+            window.model_thread.finished.connect(finished.quit)
+            QTimer.singleShot(3000, finished.quit)
+            finished.exec()
+            self.assertIsNone(window.model_thread)
+            self.assertTrue(window.refresh_models_button.isEnabled())
+            self.assertTrue(window.refresh_models_action.isEnabled())
+            self.assertEqual([call.kwargs["params"]["type"] for call in get.call_args_list], ["image", "video"])
+            self.assertEqual(window.current_model_id(), "scene-text-to-video")
+            self.assertEqual(window.title_video.selection()[0], "scene-text-to-video")
+            self.assertEqual(window.title_image_model.itemData(0)[0], "title-model")
 
     def test_generated_still_uses_selected_image_model_and_cache(self):
         """The wizard, reopened project, generation payload and estimate use the selected still model."""

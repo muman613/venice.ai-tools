@@ -156,6 +156,8 @@ to draft the action and camera movement for each scene. The queue determines
 the cuts.
 Text-to-video, image-to-video, and reference-to-video models open up different
 approaches to visual storytelling.
+The **Project** tab's **Refresh Models** button updates the video and title
+image catalogs.
 The project can generate an opening still or video title with its own selected
 Venice model.
 
