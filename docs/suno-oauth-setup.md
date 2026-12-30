@@ -31,7 +31,7 @@ Open **Suno AI Music Project** from the applications menu or run:
 suno-ai-music-project
 ```
 
-![Suno Music Project startup window showing the Suno account status and Connect / Refresh Models button](../images/suno-music-project/01-startup.png)
+![Suno Music Project startup window showing Suno Library, account status and Connect / Refresh Models](../images/suno-music-project/01-startup.png)
 
 1. Open **Settings → Suno Authorization Browser…**.
 2. Choose **System default browser** or an installed Google Chrome profile. If

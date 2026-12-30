@@ -9,7 +9,7 @@ import subprocess
 import time
 from io import BytesIO
 import os
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, asynccontextmanager, contextmanager
 from pathlib import Path
 import sys
 import tempfile
@@ -295,6 +295,44 @@ class SuiteMenuTests(unittest.TestCase):
                         narrator.project.create(projects, "demo-1")
                     with self.assertRaises(ValueError):
                         suite_storage.new_project_file("../outside", ".json")
+
+    def test_suno_library_browsing_before_opening_a_project(self):
+        """Show the account library from startup and require a project for downloads."""
+        from tests.test_suno_library import FakeSession, result
+
+        spec = next(spec[:3] for spec in self.specs if spec[0] == "suno-ai-music-project")
+        module = spec[1]
+        track = {"id": "track-1", "title": "Harbor", "duration": 120}
+
+        @asynccontextmanager
+        async def connect(**kwargs):
+            yield FakeSession([result({"items": [track]}), result({"status": "requires_credit"})])
+
+        def inspect_dialog(dialog):
+            self.assertTrue(dialog.worker.wait(5000))
+            self.app.processEvents()
+            self.assertIsNone(dialog.worker)
+            self.assertEqual(dialog.table.rowCount(), 1)
+            self.assertEqual(dialog.table.item(0, dialog.TITLE).text(), "Harbor")
+            self.assertEqual(dialog.table.item(0, dialog.DOWNLOAD).text(), "Requires credit")
+            dialog.table.selectRow(0)
+            self.assertEqual(dialog.download_button.isEnabled(), dialog.project is not None)
+            self.assertEqual(dialog.table.isColumnHidden(dialog.LOCAL), dialog.project is None)
+            if dialog.project is None:
+                dialog.download_selected()
+                self.assertIsNone(dialog.worker)
+
+        with tempfile.TemporaryDirectory() as directory, isolated_window(*spec, Path(directory)) as (window, _), \
+                patch.object(module, "connect_suno", connect), \
+                patch.object(module.SunoLibraryDialog, "exec", inspect_dialog), \
+                patch.object(module, "import_library_track") as download:
+            self.assertTrue(window.library_action.isEnabled())
+            self.assertTrue(window.library_button.isEnabled())
+            window.library_button.click()
+            self.assertIsNone(window.project)
+            window._show_project(module.MusicProject.create(directory, "Harbor"))
+            window.library_action.trigger()
+            download.assert_not_called()
 
     def test_every_desktop_application_has_standard_file_view_and_help_actions(self):
         """Every GUI can toggle full screen, quit, and show its author credit."""

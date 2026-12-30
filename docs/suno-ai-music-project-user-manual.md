@@ -50,7 +50,10 @@ Use the File menu to create, open or save a project, or quit the application.
 Use **View → Toggle Full Screen** (`F11`) to enter or leave full-screen mode.
 The Help menu provides **About Suno AI Music Project…**.
 
-![The initial Suno music project window with the project creation and account controls available](../images/suno-music-project/01-startup.png)
+![Suno Music Project startup with the Suno Library button and account controls](../images/suno-music-project/01-startup.png)
+
+Choose **Suno Library…** on the top row or **File → Suno Library…** to browse
+your account before opening a project.
 
 Use **Song Draft** to write and submit a song, **Takes** to track downloads and
 listen, and **Cover Art** to create artwork for a downloaded take. The status
@@ -171,9 +174,14 @@ definitions and images will reside in the project's `characters/` directory.
 
 ### Import tracks from your Suno library
 
-1. Create or open a project, then choose **File → Suno Library…**. Authorize
-   your Suno account if prompted. The dialog loads all pages of the library and
-   checks download eligibility for the selected **Format**.
+You can browse without a project. To download tracks, close the library, open
+or create a project and reopen the library.
+
+![Browsing a Suno library before opening a project](../images/suno-music-project/library-browse.png)
+
+1. Choose **Suno Library…** on the top row or **File → Suno Library…**.
+   Authorize your Suno account if prompted. The dialog loads all pages of the
+   library and checks download eligibility for the selected **Format**.
 2. Choose **MP3** or **WAV**. The **Download** filter offers **All tracks**,
    **Free to download** and **Requires credit**. Checks use no download credits.
    Tracks still being checked, preparing or unavailable appear under **All tracks**.
@@ -510,7 +518,8 @@ moving the entire directory.
 | Venice returns incomplete lyrics or invalid song text. | Refine the song prompt or choose a different Venice text model and generate again. Existing text is retained when the request fails. |
 | The Suno browser sign-in does not return to the application. | Use a browser on the same computer, or use the manual terminal authorization procedure in section 3. |
 | The Suno model list is empty or outdated. | Select **Connect / Refresh Models** again. The account default is also available. |
-| **Suno Library…** is disabled. | Create or open a project and wait for the current task to finish. |
+| **Suno Library…** is disabled. | Wait for the current task to finish. |
+| **Download Selected** is disabled. | Open or create a project, reopen the library and select a visible track. |
 | A track is missing from the free or paid filter. | Select **All tracks** to see its status. Choose **Refresh Library** to check the current offer for the selected format. |
 | The request is interrupted or paused. | Select the request and use **Resume / Download**. Check Suno's library first if an unconfirmed submission is more than 24 hours old. |
 | A WAV file shows `requires_credit`. | Use **Resume / Download** and approve the requested credit, or use the available MP3. |

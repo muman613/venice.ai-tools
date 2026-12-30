@@ -936,7 +936,8 @@ downloads and playback controls.
 Download availability and credits depend on your Suno plan, and the application
 asks for permission if Suno requires a download credit.
 
-To bring existing songs into the project, open **File → Suno Library…**. Choose
+Choose **Suno Library…** on the top row or **File → Suno Library…** to browse
+your account. Open or create a project before downloading tracks. Choose
 MP3 or WAV, filter by **Free to download** or **Requires credit**, and click
 **Created** or **Duration** to sort. Select one or more tracks and choose
 **Download Selected**. The app asks before spending a credit and saves audio
