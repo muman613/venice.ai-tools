@@ -219,14 +219,14 @@ def document_folder(source, *, html_reports=False):
     return "text"
 
 
-def add_documents(project, files, extension, make_job, *, exclude_output=False):
-    """Append distinct documents with stable, collision-free output names."""
+def add_documents(project, files, extension, make_job, *, exclude_output=False, copy_shared_html=False):
+    """Append distinct documents, optionally copying shared HTML inputs away from reports."""
     sources = _sources(project)
     excluded = project.output_dir.resolve() if exclude_output or project.source_root else None
     added = []
     for filename in files:
         source = Path(filename).resolve(strict=True)
-        if excluded and source.is_relative_to(excluded):
+        if excluded and source.is_relative_to(excluded) and not copy_shared_html:
             continue
         if source in sources or not source.is_file() or source.suffix.lower() not in SOURCE_SUFFIXES:
             continue
@@ -242,12 +242,14 @@ def add_documents(project, files, extension, make_job, *, exclude_output=False):
     jobs = []
     for source in added:
         origin = None
-        if project.source_root and not source.is_relative_to(project.source_root):
+        shared = copy_shared_html and source.is_relative_to(project.output_dir)
+        if shared or (project.source_root and not source.is_relative_to(project.source_root)):
             from modules.video_project import project_asset
 
             origin = source
             folder = document_folder(origin, html_reports=exclude_output)
-            source = project_asset(project.source_root, origin, folder, reuse=False)
+            root = project.output_dir.parent if shared else project.source_root
+            source = project_asset(root, origin, folder, reuse=False, copy_local=shared)
         name = f"{source.stem}{extension}"
         number = 2
         while name.casefold() in reserved:

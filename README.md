@@ -1068,7 +1068,10 @@ resume with **File → Open Project…**.
 
 **Convert Queue** rescans saved folders and processes new, queued and failed
 documents. **Regenerate All** also rebuilds completed HTML reports using the
-current dictionary and word frequency setting. The app skips its output folder.
+current dictionary and word frequency setting. To colorize HTML already in a
+shared project, select its `html/` folder directly with **Add Directory…**.
+The app copies those inputs to `html/sources/` and reserves separate report
+names. Scanning the project root skips `html/`.
 
 See the [Text Colorizer user manual](docs/venice-ai-colorizer-user-manual.md)
 for dictionary management, report options and retries.

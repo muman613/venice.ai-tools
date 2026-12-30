@@ -712,11 +712,11 @@ def _remove_original_assets(sources, original_versions):
     return remaining
 
 
-def project_asset(root, source, folder, *, reuse=True):
-    """Keep local assets in place and copy external files into a managed project."""
+def project_asset(root, source, folder, *, reuse=True, copy_local=False):
+    """Copy an asset into a project, retaining local paths unless a separate copy is requested."""
     root = Path(root).resolve()
     source = Path(source).expanduser().resolve(strict=True)
-    if source.is_relative_to(root):
+    if source.is_relative_to(root) and not copy_local:
         return source
     directory = root / folder
     if not directory.resolve().is_relative_to(root):

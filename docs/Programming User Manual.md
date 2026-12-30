@@ -184,7 +184,7 @@ explicit parents for embedding, tests and nested production projects.
 | `output_directory(kind)` | Return the Projects root for standalone file dialogs, falling back to the home directory if the root is missing. |
 | `new_project_file(name, suffix, *, matches=None)` | Prepare a shared directory and return the unused app manifest path. The caller publishes the initial file exclusively. |
 | `project_destination(root, directory)` | Resolve a local destination and reject paths outside the project. |
-| `video_project.project_asset(root, source, folder, *, reuse=True)` | Return an existing internal path or copy a local source to a project subfolder. Reuse identical files by default and suffix name conflicts. |
+| `video_project.project_asset(root, source, folder, *, reuse=True, copy_local=False)` | Return an existing internal path or copy a local source to a project subfolder. Set `copy_local=True` to copy a project-local source into the target folder. Reuse identical files by default and suffix name conflicts. |
 
 For example, create a queue using the desktop parent with
 `TtsProject.create(project_directory(create=True), "Narration", copy_sources=True)`.
@@ -2997,7 +2997,8 @@ paths are absolute.
 | --- | --- |
 | `ColorizerProject(output_dir, dictionary_uuid=SAMPLE_UUID, include_frequencies=True, jobs=[], directories=[], source_root=None)` | Hold the project options and independent lists of jobs and scan roots. |
 | `ColorizerProject.create(parent, name, *, copy_sources=False)` | Create the named folder and return the project and manifest path. |
-| `project.add_files(files)` / `project.add_directory(directory)` | Append distinct documents from paths or a recursive scan, skipping the output folder. The directory method also records the scan root. Both return the added count. |
+| `project.add_files(files)` / `project.add_directory(directory)` | Append distinct documents. A scan of the project root skips the output folder. An explicit selection within `html/` copies eligible HTML inputs to `html/sources/` and excludes reports. The directory method records the scan root. Both return the added count. |
+| `project.rescan_directories()` | Apply the same rules to saved scan roots and return the number of newly queued documents. |
 | `project.configure(dictionary_uuid, include_frequencies, *, rules_changed=False)` | Update the options and requeue all jobs when either option changes or the rules have been edited. |
 | `project.save(filename, *, new=False)` / `ColorizerProject.load(filename)` | Atomically save or validate and restore the project. Interrupted jobs and missing completed outputs return to the queue. |
 | `ColorizerJob(source, output, status="queued", error="", origin=None)` | Hold source and report paths, a status and a diagnostic string. |
@@ -3019,8 +3020,11 @@ project with its output folder and returns the project and manifest path. With
 `document_folder(source, *, html_reports=False)` returns `markdown`, `text`
 or `html`. Text Colorizer uses `html/sources` for copied HTML inputs so
 reports can be written to `html/`.
-`add_documents(project, files, extension, make_job, *, exclude_output=False)`
+`add_documents(project, files, extension, make_job, *, exclude_output=False, copy_shared_html=False)`
 calls `make_job(source, output)` for each new document and returns the count.
+Text Colorizer sets `copy_shared_html=True` for the shared `html/` folder after
+filtering out reports and managed copies. It retains each original path in
+`job.origin` for deduplication.
 
 Both version 1 manifests store scan roots in `directories` using the same
 path rules as source files. `read_directories(data, root)` returns a list of

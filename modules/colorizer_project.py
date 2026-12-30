@@ -74,12 +74,42 @@ class ColorizerProject:
         return create_project(cls, parent, name, "html", PROJECT_FILE, copy_sources=copy_sources)
 
     def add_files(self, files):
-        """Append supported documents once, excluding the output folder, and return the count."""
-        return add_documents(self, files, ".html", ColorizerJob, exclude_output=True)
+        """Queue documents once, keeping shared HTML inputs separate from generated reports."""
+        shared = self.output_dir.name == "html"
+        if shared:
+            reports = {job.output for job in self.jobs}
+            files = [path for path in files if self._is_input(Path(path), reports)]
+        return add_documents(self, files, ".html", ColorizerJob, exclude_output=True, copy_shared_html=shared)
+
+    def _is_input(self, path, reports):
+        path = path.resolve(strict=True)
+        if not path.is_relative_to(self.output_dir):
+            return True
+        if path in reports or path.is_relative_to(self.output_dir / "sources"):
+            return False
+        if path.suffix.lower() not in {".html", ".htm"} or not path.is_file():
+            return False
+        # Removing a job leaves its report on disk. Do not feed it back into a saved scan.
+        with path.open("rb") as stream:
+            header = stream.read(65536)
+        return not (b"</h1><h2>Highlighted Text</h2>" in header and b'<pre class="extracted-text">' in header)
+
+    def _scan_exclusion(self, directory):
+        # A project-wide scan still skips reports. An explicit scan of the shared HTML
+        # folder can pick up exports from other tools, but never the managed input copies.
+        if self.output_dir.name == "html" and Path(directory).resolve().is_relative_to(self.output_dir):
+            return self.output_dir / "sources"
+        return self.output_dir
 
     def add_directory(self, directory):
         """Remember a recursive scan root and return the number of new documents."""
-        return document_queue.add_directory(self, directory, self.add_files, exclude=self.output_dir)
+        return document_queue.add_directory(self, directory, self.add_files, exclude=self._scan_exclusion(directory))
+
+    def rescan_directories(self):
+        """Queue new documents in the saved directories using the original scan rules."""
+        files = [path for root in self.directories
+                 for path in scan_directory(root, exclude=self._scan_exclusion(root))]
+        return self.add_files(files)
 
     def configure(self, dictionary_uuid, include_frequencies, *, rules_changed=False):
         """Queue all documents again when the dictionary, its rules or report settings change."""
