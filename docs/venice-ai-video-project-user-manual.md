@@ -181,6 +181,8 @@ final mux trims it to the exact soundtrack duration.
 Selecting another soundtrack or **Rebuild from Audio** rebuilds the scene durations.
 Existing prompts and character selections are preserved by scene position when
 possible. Extra old scenes are discarded; newly required scenes start empty.
+After changing clip lengths, choose **Plan Scene Prompts…** to write a fresh
+prompt for every scene at the new timing.
 
 If you switch models or change the maximum segment length after selecting a
 soundtrack, choose **Rebuild from Audio** or
@@ -245,14 +247,14 @@ camera language, pacing, wardrobe rules, and recurring locations.
    subtitle timing separately before burning captions into the final MP4.
 4. Optionally describe the story, recurring imagery, camera movement or ending
    in **Planning brief**. Choose **Plan Prompts**. The count shows how many
-   scenes will receive a prompt. The default fills blank prompts. Check
-   **Replace existing prompts for scenes without clips** to revise written
-   prompts. The planner skips reusable clips in both cases.
+   scenes will receive a prompt. Planning replaces every scene prompt,
+   including edited prompts and prompts for scenes with cached clips. The
+   new request uses the current timing, style, brief, characters and lyrics.
 5. Review the saved prompts in **Scenes & Characters**. The Venice text model
    uses credits for planning. Check **File → Project Budget…** for usage.
    **Start Generation** is a separate step.
 
-![Plan Scene Prompts with an opening title, a directing brief and three blank scenes](../images/video-project/plan-scene-prompts.png)
+![Plan Scene Prompts with an opening title, a directing brief and 22 scenes](../images/video-project/plan-scene-prompts.png)
 
 Each scene gets one moving shot for its full display window. For example,
 a lyric from 7 to 18 seconds informs both the 0–10 and 10–20 second scenes.
@@ -261,6 +263,9 @@ surrounding scenes. The final window ends with the song, even if the clip
 length rounds up to a supported duration. Image-to-video planning continues
 the action from the prior frame. Independent scenes include their own opening
 composition. Cancellation or an incomplete response preserves the existing plan.
+Planning leaves previous clips on disk. A new plan uses a separate cache for
+independent shots. Image-to-video reuses a clip only when its inputs, including
+the prompt and preceding frame, still match.
 
 ### Scene prompts
 

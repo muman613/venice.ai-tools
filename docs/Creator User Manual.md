@@ -433,6 +433,8 @@ On **Music & Subtitles**, use **Import Lyrics...**, choose **Extract Vocals**, t
 
 On **Scenes & Characters**, select Mara only where she appears. With **Reference-to-video**, each new scene needs at least one selected character with an image. For shots without characters, use **Image-to-video** and leave **Starting image** blank to generate the opening frame. Check that the queue covers the song, then choose **Plan Scene Prompts…**. For the **Planning brief**, try *Follow Mara as she returns to the harbor at dusk. Begin with a wide shot of the coast and finish on the folded note in her hand.* Select **Plan Prompts** and review each shot. The model uses the lyrics across each scene’s full duration. [Scene planning guide](venice-ai-video-project-user-manual.md#plan-scene-prompts-from-lyrics)
 
+If you change the scene lengths, use **Rebuild from Audio** and then **Plan Scene Prompts…**. Each successful plan replaces every prompt, including your edits, using the new timing.
+
 On **Render**, choose a font and size and enable caption burn-in if wanted. Use **Preview Title Card** to check placement. Select **Estimate Cost**, save the project, then choose **Start Generation**. Keep the window open as the scenes finish. Check the status log for the output path.
 
 Look in `video/scenes/` for individual shots and `video/output/` for the assembled movie. If generation stops, reopen the saved project and inspect the unfinished scenes. The builder can reuse valid scene files. For a caption correction, keep the cached clips and review the updated render.

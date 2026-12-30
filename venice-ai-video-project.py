@@ -21,6 +21,7 @@ from fractions import Fraction
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 import requests
 from PySide6.QtCore import QObject, QProcess, QSettings, QSignalBlocker, Qt, QThread, QTimer, QUrl, Signal, Slot
@@ -420,6 +421,14 @@ class ImageSceneClips:
         return self.directory / f"{self.slug}-scene-{scene.number}-{digest}.mp4"
 
 
+def independent_scene_cache_key(model_id, resolution, aspect_ratio, render_settings, plan_id):
+    """Keep legacy clip paths until a new plan gives independent shots their own cache."""
+    framing = (model_id, resolution, aspect_ratio)
+    if plan_id:
+        return (*framing, plan_id)
+    return framing if render_settings else None
+
+
 def inventory_scene_clips(paths, slug, scenes, framing, image_clips=None, prompts=None):
     """Validate cached scene files, stopping at the first gap in a chained sequence."""
     reusable, missing, invalid = {}, [], []
@@ -815,7 +824,11 @@ class ProjectGenerationWorker(ProjectMediaWorker):
         self.model_kind_value = model_kind_value
         self.project_file = project_file
         self.project_data = project_data
-        self.framing = (video_option.model_id, resolution, aspect_ratio) if (project_data or {}).get("render_settings") else None
+        cache_settings = project_data or {}
+        self.framing = independent_scene_cache_key(
+            video_option.model_id, resolution, aspect_ratio,
+            cache_settings.get("render_settings"), cache_settings.get("scene_plan_id"),
+        )
         self.title_duration = float(title_duration)
         self.title_asset = project_title_asset(
             project_paths, project_name, title_image, self.title_duration, title_still_request, title_video_request,
@@ -1164,14 +1177,14 @@ class ProjectGenerationWorker(ProjectMediaWorker):
 class ScenePlanningDialog(QDialog):
     """Choose the creative direction and subtitle clock for a scene plan."""
 
-    def __init__(self, parent, pending, brief, has_srt, subtitle_offset, title_seconds):
+    def __init__(self, parent, scenes, brief, has_srt, subtitle_offset, title_seconds):
         super().__init__(parent)
         self.setWindowTitle("Plan Scene Prompts")
         self.resize(540, 310)
         layout = QVBoxLayout(self)
-        note = QLabel("Venice’s default text model uses the overall video style, selected characters and "
-                      "timed lyrics to plan one shot per scene. Planning uses credits. Scene lengths and "
-                      "reusable clips stay in place.")
+        note = QLabel("Plan every scene again using its current length, the overall style, characters and "
+                      "timed lyrics. Planning uses credits and replaces all scene prompts. Existing clips "
+                      "stay on disk. Rendering the new plan may require new clips.")
         note.setWordWrap(True)
         layout.addWidget(note)
         self.timing = QComboBox()
@@ -1187,22 +1200,11 @@ class ScenePlanningDialog(QDialog):
         self.brief = QPlainTextEdit(brief)
         self.brief.setPlaceholderText("Describe the story, recurring imagery, camera movement and ending…")
         layout.addWidget(self.brief)
-        self.replace_prompts = QCheckBox("Replace existing prompts for scenes without clips")
-        self.replace_prompts.setVisible(any(scene.prompt.strip() for scene in pending))
-        layout.addWidget(self.replace_prompts)
         buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
-        plan = buttons.addButton("Plan Prompts", QDialogButtonBox.AcceptRole)
+        buttons.addButton(f"Plan Prompts ({len(scenes)})", QDialogButtonBox.AcceptRole)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
-
-        def update_count():
-            count = sum(self.replace_prompts.isChecked() or not scene.prompt.strip() for scene in pending)
-            plan.setText(f"Plan Prompts ({count})")
-            plan.setEnabled(count > 0)
-
-        self.replace_prompts.toggled.connect(update_count)
-        update_count()
 
 
 class ScenePlanningWorker(QObject):
@@ -2490,7 +2492,7 @@ class ProjectWindow(QMainWindow):
         self.set_generating(False)
 
     def plan_scene_prompts(self):
-        """Collect planning choices and start a text-only request for the pending scenes."""
+        """Request a fresh prompt for every scene in the current queue."""
         if self.thread or self.music_thread or self.title_thread or self.cost_is_manual or self.model_thread:
             return
         srt = self.srt_edit.toPlainText().strip()
@@ -2499,22 +2501,21 @@ class ProjectWindow(QMainWindow):
             QMessageBox.information(self, "Plan Scene Prompts",
                                     "Import an SRT or use Transcribe / Align SRT in Music & Subtitles first.")
             return
-        pending = self.scan_existing_scene_clips(log_results=False)
-        if not pending:
-            QMessageBox.information(self, "Plan Scene Prompts", "Every scene already has a reusable clip.")
+        if not self.scenes:
+            QMessageBox.information(self, "Plan Scene Prompts", "Add scenes or choose Rebuild from Audio first.")
             return
-        dialog = ScenePlanningDialog(self, pending, self.planning_brief, bool(srt),
+        self.commit_scene_editor()
+        dialog = ScenePlanningDialog(self, self.scenes, self.planning_brief, bool(srt),
                                      self.srt_offset_seconds, self.title_card_seconds())
         accepted = dialog.exec()
         direction = dialog.brief.toPlainText().strip()
-        replace_existing = dialog.replace_prompts.isChecked()
         subtitle_offset = dialog.timing.currentData()
         dialog.deleteLater()
         if not accepted:
             return
         try:
             windows = scene_windows(self.scenes, self.characters, srt, self.audio_seconds,
-                                    subtitle_offset=subtitle_offset, locked=self.ready_scene_paths)
+                                    subtitle_offset=subtitle_offset)
             style = self.style_edit.toPlainText().strip()
             root = self.project_paths().root
         except (OSError, ValueError) as exc:
@@ -2523,8 +2524,7 @@ class ProjectWindow(QMainWindow):
         if not self.ensure_api_key():
             return
         operation = partial(plan_video_prompts, windows, self.api_key, overall_style=style, brief=direction,
-                            continuous=self.uses_image_model(), budget=ProjectBudget(root, "Video Project Builder"),
-                            replace_existing=replace_existing)
+                            continuous=self.uses_image_model(), budget=ProjectBudget(root, "Video Project Builder"))
         self.thread = QThread(self)
         self.worker = ScenePlanningWorker(operation, direction, subtitle_offset)
         self.worker.moveToThread(self.thread)
@@ -2546,16 +2546,18 @@ class ProjectWindow(QMainWindow):
         """Apply the complete response to the scene queue and save the project."""
         if self.worker.cancel_event.is_set():
             return
-        updated = [replace(scene, prompt=prompts.get(scene.number, scene.prompt)) for scene in self.scenes]
+        if prompts.keys() != {scene.number for scene in self.scenes}:
+            self.generation_failed("The plan did not cover every scene. Try planning again.")
+            return
+        updated = [replace(scene, prompt=prompts[scene.number]) for scene in self.scenes]
         model = self.model_combo.currentData()
         if model:
             option, kind = model
             try:
                 for scene in updated:
-                    if scene.number in prompts:
-                        text = project_scene_prompt(self.style_edit.toPlainText(), scene, self.characters,
-                                                    option.model_id, kind)
-                        validate_project_video_prompt(option, text, f"Scene {scene.number}")
+                    text = project_scene_prompt(self.style_edit.toPlainText(), scene, self.characters,
+                                                option.model_id, kind)
+                    validate_project_video_prompt(option, text, f"Scene {scene.number}")
             except ValueError as exc:
                 self.generation_failed(str(exc))
                 return
@@ -2563,6 +2565,8 @@ class ProjectWindow(QMainWindow):
         self.planning_brief = self.worker.brief
         self.srt_offset_seconds = self.worker.subtitle_offset
         self.scenes = updated
+        self.scene_plan_id = uuid4().hex
+        self.ready_scene_paths.clear()
         self.current_scene_index = -1
         self.refresh_scene_list()
         self.scene_list.setCurrentRow(max(0, row))
@@ -2942,9 +2946,9 @@ class ProjectWindow(QMainWindow):
 
     def independent_scene_framing(self):
         """Return the model and framing used to find configured independent scene clips."""
-        if self.render_settings:
-            return self.current_model_id(), *self.renderer_framing()
-        return None
+        return independent_scene_cache_key(
+            self.current_model_id(), *self.renderer_framing(), self.render_settings, self.scene_plan_id,
+        )
 
     def current_model_id(self):
         """Return the live model ID or the saved ID awaiting refresh."""
@@ -3072,6 +3076,7 @@ class ProjectWindow(QMainWindow):
         self.render_settings = None
         self.saved_model_kind = ""
         self.planning_brief = ""
+        self.scene_plan_id = ""
         self.srt_offset_seconds = 0
         self.current_scene_index = -1
         self.scenes.clear()
@@ -3185,6 +3190,8 @@ class ProjectWindow(QMainWindow):
         }
         if self.srt_path_edit.text():
             data["music_video"]["srt_offset_seconds"] = self.srt_offset_seconds
+        if self.scene_plan_id:
+            data["scene_plan_id"] = self.scene_plan_id
         if self.render_settings is not None:
             data["render_settings"] = self.render_settings.copy()
         model_data = self.model_combo.currentData()
@@ -3460,6 +3467,7 @@ class ProjectWindow(QMainWindow):
         self.remove_audio_checkbox.setChecked(bool(data.get("remove_generated_audio", True)))
         self.style_edit.setPlainText(str(data.get("overall_style", "")))
         self.planning_brief = str(data.get("planning_brief", ""))
+        self.scene_plan_id = str(data.get("scene_plan_id") or "")
         music = data.get("music_video", {}) if isinstance(data.get("music_video", {}), dict) else {}
         self.lyrics_edit.setPlainText(str(music.get("lyrics_text", "")))
         self.lyrics_path = loaded_path(music.get("lyrics_path", ""))

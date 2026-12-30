@@ -34,6 +34,7 @@ class ScenePlanningTests(unittest.TestCase):
         """Use song-relative windows, preserve rendered clips and carry direction across batches."""
         scenes = [Scene(i, 5) for i in range(1, 36)]
         scenes[0].prompt = "A fixed opening"
+        scenes[1].prompt = "Over 45s, cross the bridge."
         scenes[1].character_names = ["Mara"]
         srt = "1\n00:00:00,000 --> 00:00:05,000\nFirst\n\n2\n00:00:05,000 --> 00:00:07,000\nSecond"
         windows = scene_windows(scenes, [Character("Mara", "Blue coat")], srt, 174.5, locked={1})
@@ -52,15 +53,25 @@ class ScenePlanningTests(unittest.TestCase):
                 patch("modules.scene_planning.request_text_completion") as request:
             request.side_effect = [reply(range(2, 34)), reply([34, 35])]
             prompts = plan_video_prompts(windows, "key", threading.Event(), lambda _: None,
-                                         overall_style="Film", continuous=True, replace_existing=True)
+                                         overall_style="Film", continuous=True)
             self.assertEqual(set(prompts), set(range(2, 36)))
+            first = json.loads(request.call_args_list[0].args[3])
+            self.assertEqual(first["timeline"][0]["direction"], "A fixed opening")
+            self.assertNotIn("direction", first["timeline"][1])
+            self.assertEqual(first["timeline"][1]["duration_seconds"], 5)
             second = json.loads(request.call_args.args[3])
             self.assertEqual(second["timeline"][0]["direction"], "Shot 33")
+            self.assertEqual(second["timeline"][-1]["duration_seconds"], 4.5)
             self.assertIn("preceding final frame", request.call_args.args[2])
-            request.side_effect = [reply(range(2, 34)), reply([34])]
+            request.side_effect = [reply(range(3, 35)), reply([])]
             with self.assertRaisesRegex(ValueError, "omitted scene 35"):
-                plan_video_prompts(windows, "key", threading.Event(), lambda _: None, overall_style="Film")
-        self.assertTrue(all(not scene.prompt for scene in scenes[1:]))
+                plan_video_prompts(windows, "key", threading.Event(), lambda _: None,
+                                   overall_style="Film", replace_existing=False)
+            first = json.loads(request.call_args_list[2].args[3])
+            self.assertEqual(first["timeline"][1]["direction"], scenes[1].prompt)
+            self.assertNotIn(2, first["requested_scenes"])
+        self.assertEqual(windows[1]["direction"], "Over 45s, cross the bridge.")
+        self.assertTrue(all(not scene.prompt for scene in scenes[2:]))
 
 
 @unittest.skipUnless(QApplication, "requires PySide6")
@@ -780,7 +791,7 @@ class ProjectWizardTests(unittest.TestCase):
             window.close()
 
     def test_plan_scene_prompts_from_edited_subtitles(self):
-        """Plan blank scenes, honor the title offset and persist the complete result."""
+        """Replan all scenes, honor the title offset and persist the complete result."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             settings = QSettings(str(root / "settings.ini"), QSettings.IniFormat)
@@ -794,9 +805,13 @@ class ProjectWizardTests(unittest.TestCase):
             data = {"version": 2, "project_name": "Test", "output_directory": ".", "audio_seconds": 14.5,
                     "overall_style": "Night photography", "music_video": {"title_source": "generate_image",
                     "title_duration_seconds": 5, "srt_offset_seconds": 5, "lyrics_text": "A distant call"}}
-            scenes = [self.project["Scene"](1, 5, "A harbor"), self.project["Scene"](2, 5),
-                      self.project["Scene"](3, 5)]
+            scenes = [self.project["Scene"](1, 5, "Over 45s, show a harbor"), self.project["Scene"](2, 5),
+                      self.project["Scene"](3, 5, "Old ending")]
             window._apply_project(file, data, scenes)
+            cached = self.project["scene_clip_path"](window.project_paths(), "Test", 1)
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            cached.touch()
+            window.ready_scene_paths[1] = cached
             window.tabs.setCurrentWidget(window.scenes_tab)
             with patch.object(QMessageBox, "information") as notice:
                 window.plan_scene_button.click()
@@ -804,7 +819,8 @@ class ProjectWizardTests(unittest.TestCase):
             self.assertIs(window.tabs.currentWidget(), window.music_tab)
             window.srt_edit.setPlainText("1\n00:00:09,000 --> 00:00:12,000\nA distant call")
             response = Mock(headers={"X-Request-Id": "test"})
-            reply = {"prompts": [{"scene": 3, "prompt": "The camera rises"}, {"scene": 2, "prompt": "A boat turns"}]}
+            reply = {"prompts": [{"scene": 3, "prompt": "The camera rises"}, {"scene": 2, "prompt": "A boat turns"},
+                                 {"scene": 1, "prompt": "A boat enters the harbor"}]}
             response.json.return_value = {"choices": [{"message": {"content": json.dumps(reply)}}],
                                           "usage": {"total_tokens": 98}, "cost": {"usd": 0.002}}
 
@@ -831,14 +847,22 @@ class ProjectWizardTests(unittest.TestCase):
                 warning.assert_not_called()
                 post.assert_called_once()
             context = json.loads(post.call_args.kwargs["json"]["messages"][1]["content"])
-            self.assertEqual(context["requested_scenes"], [2, 3])
+            self.assertEqual(context["requested_scenes"], [1, 2, 3])
+            self.assertTrue(all("direction" not in w and "fixed_media" not in w for w in context["timeline"]))
             self.assertEqual(context["overall_style"], "Night photography")
             self.assertEqual([w["lyrics"] for w in context["timeline"]], [["A distant call"], ["A distant call"], []])
             self.assertEqual(context["timeline"][-1]["end_seconds"], 14.5)
             self.assertIs(window.tabs.currentWidget(), window.scenes_tab)
             saved = json.loads(file.read_text())
             self.assertEqual(saved["planning_brief"], "Follow the boat")
-            self.assertEqual([s["prompt"] for s in saved["scenes"]], ["A harbor", "A boat turns", "The camera rises"])
+            self.assertEqual([s["prompt"] for s in saved["scenes"]],
+                             ["A boat enters the harbor", "A boat turns", "The camera rises"])
+            self.assertTrue(saved["scene_plan_id"])
+            self.assertTrue(cached.is_file())
+            self.assertFalse(window.ready_scene_paths)
+            window._apply_project(file, saved, [Scene.from_dict(s) for s in saved["scenes"]])
+            self.assertFalse(window.ready_scene_paths)
+            self.assertEqual(window.independent_scene_framing()[-1], saved["scene_plan_id"])
             self.assertEqual([s["duration_seconds"] for s in saved["scenes"]], [5, 5, 5])
             self.assertEqual(read_budget(root)[0].total_tokens, 98)
 
