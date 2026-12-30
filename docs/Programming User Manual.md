@@ -1287,6 +1287,11 @@ with TemporaryDirectory() as directory:
 
 The desktop Video Project Builder also uses the generation worker from the Video Generator script for live video model discovery, queueing, quoting and retrieval. See the [Video Project Builder user manual](venice-ai-video-project-user-manual.md) for its complete scene and renderer workflow.
 
+In `ProjectWindow`, the **Project** tab's `refresh_models_button` triggers
+`refresh_models_action`, the same action exposed in **Tools**. It calls
+`load_models()` to fetch video and title image choices in the background.
+The editor disables both controls during discovery and generation.
+
 ## 10. Video project wizard
 
 Source file [modules/project_wizard.py](../modules/project_wizard.py).

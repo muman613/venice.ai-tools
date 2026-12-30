@@ -425,7 +425,9 @@ Run `venice-ai-video-project` and choose **New Project**. Select the project nam
 
 Choose **Image-to-video** for continuity from the preceding frame, **Reference-to-video** for character images, or **Text-to-video** for descriptions. For image mode, select the cover as your starting image. Add a title card if desired. Keep **Remove audio from generated clips** enabled for a clean soundtrack. Select **Create Project**.
 
-![The project wizard shows model choices for a title image.](../images/video-project/title-image-model.png)
+To update the model list after creating or reopening the project, select **Refresh Models** beside **Video model** on the **Project** tab. This also updates the title choices on **Render**.
+
+![The Render tab shows model choices for a title image.](../images/video-project/title-image-model.png)
 
 On **Music & Subtitles**, use **Import Lyrics...**, choose **Extract Vocals**, then **Transcribe / Align SRT**. The vocal stem supplies timing. The full song plays in the movie. Review repeated choruses and gaps between lines. Use **Import SRT...** to substitute a prepared subtitle file.
 

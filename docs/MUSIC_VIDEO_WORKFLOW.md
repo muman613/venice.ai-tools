@@ -160,7 +160,9 @@ the selected model's supported clip lengths. It saves the project as
 
 ### Scene-planning guidelines
 
-1. Enter a project name and choose the soundtrack. Use **Rebuild from Audio**
+1. Enter a project name and choose the soundtrack. To reload available models
+   in the editor, select **Refresh Models** beside **Video model** on the
+   **Project** tab. Use **Rebuild from Audio**
    after changing the model or maximum segment length.
 2. Set **Overall video style** on **Project**. Describe the palette, mood,
    cinematography and recurring motifs.

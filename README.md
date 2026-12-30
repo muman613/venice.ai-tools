@@ -727,6 +727,9 @@ Vocal isolation and local speech-to-text use Demucs and faster-whisper, which ar
 included in the shared `requirements.txt`. Manual SRT import, editing, and
 export are also available.
 
+On the **Project** tab, select **Refresh Models** beside **Video model** to update
+the available scene and title models. **Tools → Refresh Models** runs the same refresh.
+
 This application is intended for longer videos authored scene by scene:
 
 1. Open an existing project or choose **New Project**. The wizard displays the suite project directory. Type a name or select an existing folder.

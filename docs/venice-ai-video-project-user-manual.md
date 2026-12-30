@@ -64,8 +64,8 @@ the project and opens it in the editor.
 
 With a configured environment-mode API key, the renderer page loads models and
 their advertised settings from Venice automatically. In keyring mode, choose
-**Refresh Models…** in the wizard or **Tools → Refresh Models** in the editor to
-request the catalog and unlock if necessary. You can set up
+**Refresh Models…** in the wizard or **Refresh Models** beside **Video model**
+on the **Project** tab to request the catalog and unlock if necessary. You can set up
 a project offline with the built-in default and refresh before rendering.
 
 The window is divided into five tabs: **Project**, **Scenes & Characters**,
@@ -189,7 +189,12 @@ enough visual footage to cover the soundtrack.
 
 ### Video model, resolution, and aspect ratio
 
-The model list comes from Venice at runtime, so its contents can change.
+On the **Project** tab, select **Refresh Models** beside **Video model** to
+reload the scene video, title video and title image choices. **Tools → Refresh Models**
+starts the same request. Both controls are unavailable while the refresh runs.
+Check **Status** for the model counts or an error message.
+
+![Refresh Models beside the Video model selector in the Project tab](../images/video-project/refresh-models.png)
 
 - **Image-to-video** uses a supplied still or generates one from scene 1, the
   overall style, and character descriptions. Each later scene starts from the
@@ -466,7 +471,7 @@ MP4s in its saved output directory. Valid, correctly timed clips receive check
 marks, and the status log reports how many scenes are reusable, missing, or
 invalid. This inventory determines which scenes are included in a cost estimate.
 
-After loading, refresh the model list if necessary. The saved model is selected
+After loading, use **Refresh Models** on the **Project** tab if necessary. The saved model is selected
 only if its ID exists in the current live list. Also verify that the soundtrack
 still exists: loading displays the saved duration but does not probe the file
 again until you rebuild the scene plan or generate.
@@ -573,14 +578,14 @@ resubmitted with the required consent record.
 
 ### No models appear
 
-Check the keyring or environment credential and network connection, then select **Tools → Refresh Models**. The
+Check the keyring or environment credential and network connection, then select **Refresh Models** on the **Project** tab. The
 tool accepts Text-to-video, Reference-to-video, and single-starting-frame
 Image-to-video models with advertised clip lengths.
 
 ### “Refresh and select a current video model”
 
 The text initially visible in the model box is not a loaded model record. Use
-**Tools → Refresh Models**, wait for the completion message, and choose an entry.
+**Refresh Models** beside **Video model**, wait for the completion message, and choose an entry.
 
 ### A scene duration is unsupported
 
