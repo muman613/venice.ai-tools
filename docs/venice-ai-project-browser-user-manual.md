@@ -17,8 +17,9 @@ From a source checkout, activate the suite's virtual environment and run
 `python venice-ai-project-browser.py`.
 
 The path at the top is the configured **Projects** directory. To switch,
-choose **File → Storage Settings…**, select the parent directory and click
-**Save**. The browser lists its immediate subfolders, including folders
+choose **File → Storage Settings…**. Select a recent parent from the
+**Projects** dropdown or use **Browse…**, then click **Save**. The browser
+lists its immediate subfolders, including folders
 without a recognized project. It skips symbolic links to project folders.
 Use **Refresh** or **F5** after saving changes in an editor or moving files.
 The scan creates no folders, manifests, media or index files.

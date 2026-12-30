@@ -26,7 +26,8 @@ View menu toggles full-screen mode with `F11`. The
 File menu also provides Light and Dark themes, with the selected appearance
 remembered for each application. The project editors use the File menu to
 create and open their native projects. **File → Storage Settings…** configures
-one shared project directory. Saving the setting creates no project folders.
+one shared project directory. The **Projects** dropdown lists the five most
+recently saved roots across the suite. Saving the setting creates no project folders.
 Apps can share a named folder. Each app adds its own manifest and any
 missing `video/`, `audio/`, `images/`, `markdown/`, `html/` and `text/`
 folders. To resume work, open that app’s existing project. See the [storage guide](../README.md#project-storage).

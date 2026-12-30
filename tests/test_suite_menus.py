@@ -155,8 +155,38 @@ class SuiteMenuTests(unittest.TestCase):
                     else:
                         self.assertEqual(window.project.root, folder.root)
 
+    def test_recent_project_directories(self):
+        """Keep five distinct saved roots across dialogs and promote a reused path on Save."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [root / f"Workspace {index}" for index in range(6)]
+            with patch("modules.suite_storage.settings_path", return_value=root / "suite.ini"):
+                legacy = QSettings(str(root / "suite.ini"), QSettings.IniFormat)
+                legacy.setValue("directories/projects", str(paths[0]))
+                legacy.sync()
+                self.assertEqual(suite_storage.recent_project_directories(), paths[:1])
+                for path in paths[1:]:
+                    suite_storage.save_directories({"projects": path})
+
+                dialog = StorageDialog(None)
+                choices = dialog.findChild(QComboBox)
+                self.assertEqual([choices.itemText(i) for i in range(choices.count())],
+                                 list(map(str, paths[:0:-1])))
+                choices.setCurrentIndex(2)
+                dialog.reject()
+                self.assertEqual(suite_storage.project_directory(), paths[5])
+                dialog = StorageDialog(None)
+                dialog.findChild(QComboBox).setCurrentIndex(2)
+                dialog.accept()
+                with self.assertRaises(ValueError):
+                    suite_storage.save_directories({"projects": "relative"})
+                self.assertEqual(suite_storage.project_directory(), paths[3])
+                self.assertEqual(suite_storage.recent_project_directories(),
+                                 [paths[3], paths[5], paths[4], paths[2], paths[1]])
+                self.assertFalse(any(path.exists() for path in paths))
+
     def test_storage_settings_persist_and_are_shared_across_apps(self):
-        """Save only the Projects root and create resources when a project is named."""
+        """Save the Projects root and create resources when a project is named."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             image = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-image")
