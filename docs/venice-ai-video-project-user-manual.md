@@ -363,11 +363,13 @@ effect only when the returned clips actually contain audio.
 
 In **Music & Subtitles**, enter the actual sung lyrics with one intended cue per
 line, or leave the editor empty to use speech-to-text wording as a draft.
-Choose a `.txt` or `.md` lyrics file on the wizard's **Project media** page to
-prefill the editor. Markdown imports remove formatting, headings, bracketed
-directions such as `[Chorus]`, metadata lines such as `**Style:**`, and trailing
-backslashes. You can also use **Import Lyrics** in the editor to load a file
-after project creation.
+Choose a `.txt`, `.md` or `.markdown` lyrics file on the wizard's **Project media**
+page or use **Import Lyrics...** in the editor. Both skip entire lines containing
+square-bracketed text, including `[Chorus]`, `Sing [softly] here` and Markdown links.
+Put directions on their own lines to keep the sung words. Markdown imports also
+remove formatting, headings, metadata lines such as `**Style:**` and trailing
+backslashes.
+
 **Extract Vocals** runs Demucs locally and retains `audio/<song>-vocals.wav`.
 Select **Open in Audacity** beside **Vocal stem** to edit that WAV. Silence
 unwanted passages to preserve timing, then export the edited WAV over the same

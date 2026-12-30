@@ -1314,7 +1314,7 @@ The internal `_PathField(title, filters=None)` widget exposes `text()` and `_bro
 
 ### Module function
 
-`read_lyrics_file(path)` reads a UTF-8 or UTF-8-with-BOM text file. Plain text is returned directly. Markdown is cleaned of headings, metadata lines, bracketed directions and formatting while retaining distinct lyric lines and paragraph breaks.
+`read_lyrics_file(path)` reads UTF-8 lyrics with an optional BOM. It drops any source line containing a matching square bracket pair, including inline directions and Markdown links. Plain text retains the remaining lines and whitespace. For `.md` and `.markdown`, the loader then removes headings, metadata lines and formatting while preserving distinct lyric lines and paragraph breaks.
 
 ### Example — populate renderer settings from a local model object
 

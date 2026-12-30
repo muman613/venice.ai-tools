@@ -724,6 +724,8 @@ This application is intended for longer videos authored scene by scene:
 5. For a music video, enter or import lyrics, optionally isolate vocals with Demucs, and review timed SRT subtitles before rendering.
 6. Select **Estimate Cost** for a live Venice quote. **Start Generation** saves and renders the project. Reusable scenes are stored in `video/scenes`, final videos in `video/output`, and lyrics and subtitles in `metadata`.
 
+Video Project Builder and Music Slideshow skip any line containing square-bracketed text when importing `.txt`, `.md` or `.markdown` lyrics. This includes inline directions and Markdown links. Keep sung lines on separate lines from directions.
+
 Imported media keeps its original name when available. The builder reuses identical files and adds a numeric suffix to conflicting filenames. Each render or vocal extraction uses its own temporary subfolder.
 
 When an existing project has misplaced files or missing resource folders, the

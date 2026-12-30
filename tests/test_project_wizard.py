@@ -44,11 +44,13 @@ class ProjectWizardTests(unittest.TestCase):
                 "**Style:** Slow acoustic ballad\n"
                 "- **Tempo**: 72 BPM\n\n"
                 "### Verse\n\n"
-                "**First lyric** [softly] line\\\n"
+                "**First lyric** line\\\n"
+                "Skip this [softly] line\\\n"
                 "[Hold [two beats]]\n"
                 "_Second lyric line_ \\\\  \n\n"
                 "[Chorus]\n"
-                "[Third lyric line](https://example.org)\\\n"
+                "[Skip this link](https://example.org)\\\n"
+                "Third lyric line\\\n"
                 "**Remember this: we sing it together**\n"
                 "**Style:**",
                 encoding="utf-8-sig",
@@ -138,11 +140,12 @@ class ProjectWizardTests(unittest.TestCase):
             self.assertTrue(reopened.uses_image_model())
 
             plain_file = root / "plain.txt"
-            plain_lyrics = "[Verse]\n*A literal asterisk*\\\nAnother line\n"
+            plain_lyrics = "[Verse]\n*A literal asterisk*\\\nSkip [quietly] this line\nAnother line\n"
             plain_file.write_text(plain_lyrics, encoding="utf-8")
             with patch.object(QFileDialog, "getOpenFileName", return_value=(str(plain_file), "")):
                 reopened.import_lyrics()
-            self.assertEqual(reopened.lyrics_edit.toPlainText(), plain_lyrics)
+            self.assertEqual(reopened.lyrics_edit.toPlainText(), "*A literal asterisk*\\\nAnother line\n")
+            self.assertEqual(plain_file.read_text(encoding="utf-8"), plain_lyrics)
             reopened.close()
             window.close()
 
