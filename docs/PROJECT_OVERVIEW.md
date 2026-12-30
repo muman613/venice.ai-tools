@@ -26,7 +26,8 @@ View menu toggles full-screen mode with `F11`. The
 File menu also provides Light and Dark themes, with the selected appearance
 remembered for each application. The project editors use the File menu to
 create and open their native projects. **File → Storage Settings…** configures
-one shared project directory. Saving the setting creates no project folders.
+one shared project directory. The **Projects** dropdown lists the five most
+recently saved roots across the suite. Saving the setting creates no project folders.
 Apps can share a named folder. Each app adds its own manifest and any
 missing `video/`, `audio/`, `images/`, `markdown/`, `html/` and `text/`
 folders. To resume work, open that app’s existing project. See the [storage guide](../README.md#project-storage).
@@ -86,8 +87,9 @@ ready to review and share.
    Project Builder or Music Slideshow. Both can prepare a timeline that covers
    the song, giving the creator a framework for introducing scenes, characters,
    imagery, and visual changes as the music unfolds.
-6. **Synchronize and finish.** Import the lyrics, isolate the vocals with Demucs,
-   and use faster-whisper to help establish timing. Review the resulting
+6. **Synchronize and finish.** Import the lyrics. Both video editors skip lines
+   containing square-bracketed text. Isolate the vocals with Demucs and use
+   faster-whisper to help establish timing. Review the resulting
    subtitle cues, design a title card, and render an MP4 with FFmpeg using the
    original soundtrack and optional on-screen lyrics.
 

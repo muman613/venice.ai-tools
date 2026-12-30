@@ -90,9 +90,11 @@ class OrganizeProjectDialog(QDialog):
 
 
 def read_lyrics_file(path):
-    """Read UTF-8 lyrics and clean Markdown without joining distinct lyric lines."""
+    """Drop bracketed lines from UTF-8 lyrics before interpreting any Markdown."""
     path = Path(path).expanduser()
     text = path.read_text(encoding="utf-8-sig")
+    # Filter the source lines first so Markdown cannot consume the brackets.
+    text = "".join(line for line in text.splitlines(keepends=True) if not re.search(r"\[.*\]", line))
     if path.suffix.lower() not in {".md", ".markdown"}:
         return text
 
@@ -111,10 +113,7 @@ def read_lyrics_file(path):
     for paragraph in document.find_all("p"):
         paragraph.append("\n")
 
-    direction = r"\[(?:[^\[\]]|\[[^\[\]]*\])*\]"
-    lyrics = re.sub(rf"^[ \t]*{direction}[ \t]*$\n?", "", document.get_text(), flags=re.MULTILINE)
-    lyrics = re.sub(direction, "", lyrics)
-    lyrics = "\n".join(" ".join(line.split()) for line in lyrics.split("\n"))
+    lyrics = "\n".join(" ".join(line.split()) for line in document.get_text().split("\n"))
     return re.sub(r"\n{3,}", "\n\n", lyrics).strip()
 
 

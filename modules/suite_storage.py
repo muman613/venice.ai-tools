@@ -6,6 +6,9 @@ from PySide6.QtCore import QSettings, QStandardPaths
 
 from modules.document_queue import project_creation
 
+_RECENT_PROJECTS_KEY = "directories/recent_projects"
+_RECENT_LIMIT = 5
+
 
 def settings_path():
     """Locate the same INI file regardless of the calling application's name."""
@@ -31,16 +34,35 @@ def directories(projects=None):
     return {"projects": root}
 
 
+def recent_project_directories():
+    """Return up to five saved Projects roots, newest first, including legacy settings."""
+    settings = _settings()
+    saved = settings.value(_RECENT_PROJECTS_KEY, [], type=list) or []
+    current = settings.value("directories/projects", "", str)
+    roots = []
+    for value in [current, *saved]:
+        if not isinstance(value, str):
+            continue
+        path = Path(value).expanduser()
+        if path.is_absolute() and path not in roots:
+            roots.append(path)
+            if len(roots) == _RECENT_LIMIT:
+                break
+    return roots
+
+
 def save_directories(values):
-    """Validate and save the Projects root without initializing a project."""
+    """Validate and save the Projects root and its history without initializing a project."""
     root = directories(str(values["projects"]).strip())["projects"]
     if root.exists() and not root.is_dir():
         raise NotADirectoryError(root)
     settings = _settings()
+    history = [root, *(path for path in recent_project_directories() if path != root)]
     # Remove obsolete path preferences without touching files in those locations.
     for key in ("video", "audio", "images", "markdown", "html"):
         settings.remove(f"directories/{key}")
     settings.setValue("directories/projects", str(root))
+    settings.setValue(_RECENT_PROJECTS_KEY, [str(path) for path in history[:_RECENT_LIMIT]])
     settings.sync()
     if settings.status() != QSettings.NoError:
         raise OSError(f"Could not save {settings_path()}")

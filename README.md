@@ -91,12 +91,15 @@ explains how to create, store and select global and project-local characters.
 
 Open **File → Storage Settings…** in any desktop app. Set **Projects** to the
 suite's shared project directory. The default is `~/Venice AI/Projects`.
-**Save** records only that path in `venice-ai-tools/settings.ini` in the
-platform configuration directory. It creates no project folders. On Linux
+Type a path, click **Browse…**, or choose one of the last five saved roots
+from the **Projects** dropdown. Click **Save** to use that root across the
+suite and move it to the top of the list. Saving creates no project folders.
+The suite stores the selection and history in `venice-ai-tools/settings.ini`
+in the platform configuration directory. On Linux
 the file is normally `~/.config/venice-ai-tools/settings.ini` or
 `$XDG_CONFIG_HOME/venice-ai-tools/settings.ini`.
 
-![Storage Settings with one Projects field](images/storage-settings.png)
+![Storage Settings with the Projects dropdown and Browse button](images/storage-settings.png)
 
 Choose **New Project…** and enter a name. The app creates or reuses the
 named folder under **Projects** and adds any missing resource folders.
@@ -732,6 +735,8 @@ This application is intended for longer videos authored scene by scene:
 4. Select **Create Project** to save the project JSON and open the editor. Add an overall visual style, create or select recurring global or project-local characters, and write each scene prompt.
 5. For a music video, enter or import lyrics, optionally isolate vocals with Demucs, and review timed SRT subtitles before rendering.
 6. Select **Estimate Cost** for a live Venice quote. **Start Generation** saves and renders the project. Reusable scenes are stored in `video/scenes`, final videos in `video/output`, and lyrics and subtitles in `metadata`.
+
+Video Project Builder and Music Slideshow skip any line containing square-bracketed text when importing `.txt`, `.md` or `.markdown` lyrics. This includes inline directions and Markdown links. Keep sung lines on separate lines from directions.
 
 Imported media keeps its original name when available. The builder reuses identical files and adds a numeric suffix to conflicting filenames. Each render or vocal extraction uses its own temporary subfolder.
 

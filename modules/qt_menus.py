@@ -8,7 +8,7 @@ import sys
 from PySide6.QtCore import QProcess, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox,
+    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QMenu, QMessageBox,
     QPushButton,
 )
 
@@ -142,12 +142,17 @@ class StorageDialog(QDialog):
         self.setWindowTitle("Storage Settings")
         self.resize(620, 0)
         layout = QFormLayout(self)
-        field = QLineEdit(str(suite_storage.project_directory()))
-        self.fields = {"projects": field}
+        projects = QComboBox()
+        projects.setEditable(True)
+        projects.setInsertPolicy(QComboBox.NoInsert)
+        projects.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        projects.addItems([str(path) for path in suite_storage.recent_project_directories()])
+        projects.setEditText(str(suite_storage.project_directory()))
+        self.fields = {"projects": projects.lineEdit()}
         browse = QPushButton("Browse…")
         browse.clicked.connect(self._browse)
         row = QHBoxLayout()
-        row.addWidget(field)
+        row.addWidget(projects, 1)
         row.addWidget(browse)
         layout.addRow("Projects", row)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
