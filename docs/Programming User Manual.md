@@ -1219,14 +1219,19 @@ title. The planner subtracts this offset only in memory.
 | Signature | Behavior |
 | --- | --- |
 | `timed_windows(items, intervals, cues, characters, *, unit, locked=())` | Associates one-based slide or scene numbers with `(start, end)` display intervals. Includes lyric text on positive overlap, existing directions and selected descriptions. Marks locked items as fixed media. |
-| `scene_windows(scenes, characters, srt_text, audio_seconds, *, subtitle_offset=0, locked=())` | Validates the SRT and queue, derives song-relative intervals and trims the last interval to the soundtrack. With zero audio seconds, uses the queue length. Pass reusable clip numbers in `locked`. |
-| `plan_video_prompts(windows, api_key, cancel, progress, *, overall_style, brief="", continuous=False, budget=None, replace_existing=False)` | Returns one prompt per eligible scene keyed by number. Use `continuous=True` for image-to-video continuity. Pass the project's `ProjectBudget` to record text usage. |
+| `scene_windows(scenes, characters, srt_text, audio_seconds, *, subtitle_offset=0, locked=())` | Validates the SRT and queue, derives song-relative intervals and records each display length as `duration_seconds`. The final interval ends with the soundtrack. With zero audio seconds, uses the queue length. Explicitly locked windows are fixed context. |
+| `plan_video_prompts(windows, api_key, cancel, progress, *, overall_style, brief="", continuous=False, budget=None, replace_existing=True)` | Returns one prompt per eligible scene keyed by number. Replacement omits old directions for the scenes being rewritten. Pass `replace_existing=False` to fill only blank prompts. Use `continuous=True` for image-to-video continuity. Pass the project's `ProjectBudget` to record text usage. |
 | `plan_prompts(windows, context, instructions, unit, api_key, cancel, progress, *, budget, replace_existing=False)` | Requests up to 32 prompts per completion and carries the preceding direction into the next batch. Rejects missing, duplicate, unexpected and empty entries. Returns only a complete mapping. |
 
-The editor's `ScenePlanningDialog` collects the timing and brief.
+The editor's `ScenePlanningDialog(parent, scenes, brief, has_srt, subtitle_offset, title_seconds)`
+collects the timing and brief for the entire queue, including scenes with cached clips.
 `ScenePlanningWorker` runs the request on a background thread. The editor
 validates the combined prompts against the current video model's limit before
 saving. Planning leaves the original scene lengths and the SRT intact.
+On success, the editor stores a new `scene_plan_id` in the project JSON.
+`independent_scene_cache_key(model_id, resolution, aspect_ratio, render_settings, plan_id)`
+uses that ID for independent clips. Older projects without an ID retain their
+existing cache paths until the next successful plan.
 
 ### Example — model-aware scene planning and prompts
 

@@ -736,6 +736,8 @@ This application is intended for longer videos authored scene by scene:
 5. On **Scenes & Characters**, select recurring characters and choose **Plan Scene Prompts…**. Add an optional **Planning brief** and choose **Plan Prompts**. The Venice text model uses the style and lyrics overlapping each scene to draft a moving shot. Review the saved prompts before rendering. [Scene planning guide](docs/venice-ai-video-project-user-manual.md#plan-scene-prompts-from-lyrics)
 6. Select **Estimate Cost** for a live Venice quote. **Start Generation** saves and renders the project. Reusable scenes are stored in `video/scenes`, final videos in `video/output`, and lyrics and subtitles in `metadata`.
 
+After changing scene lengths, use **Rebuild from Audio**, then **Plan Scene Prompts…**. Planning replaces every video scene prompt using the current timing, including prompts for scenes with cached clips.
+
 Video Project Builder and Music Slideshow skip any line containing square-bracketed text when importing `.txt`, `.md` or `.markdown` lyrics. This includes inline directions and Markdown links. Keep sung lines on separate lines from directions.
 
 Imported media keeps its original name when available. The builder reuses identical files and adds a numeric suffix to conflicting filenames. Each render or vocal extraction uses its own temporary subfolder.

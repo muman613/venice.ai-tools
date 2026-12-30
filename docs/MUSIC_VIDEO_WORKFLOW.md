@@ -170,7 +170,8 @@ the selected model's supported clip lengths. It saves the project as
    **Plan Scene Prompts…** and add a **Planning brief** if needed. Use **Song
    time** for an SRT timed from the song and **Video time** when the SRT
    includes the opening title.
-5. Select **Plan Prompts**. The model interprets the lyrics overlapping each
+5. Select **Plan Prompts** to replace all prompts using the current scene lengths.
+   The model interprets the lyrics overlapping each
    scene as one shot with a beginning, action and ending. Scene durations set
    the cuts. Review and refine the prompts before rendering.
 6. Choose **Estimate Cost** for the remaining clips, then **Start Generation**.

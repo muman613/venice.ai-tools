@@ -152,8 +152,8 @@ The **Suno Library CLI** can search and export the completed-song catalog, displ
 The **Video Project Builder** gives creators scene-by-scene control over a
 long-form visual production. Choose an overall visual style and recurring
 characters. **Plan Scene Prompts…** uses timed lyrics and an optional brief
-to draft the action and camera movement for each scene. The queue determines
-the cuts.
+to replace every scene prompt. The current queue determines the cuts and
+the length of each shot.
 Text-to-video, image-to-video, and reference-to-video models open up different
 approaches to visual storytelling.
 The project can generate an opening still or video title with its own selected

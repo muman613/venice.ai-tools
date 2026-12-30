@@ -56,7 +56,10 @@ def scene_windows(scenes, characters, srt_text, audio_seconds, *, subtitle_offse
     if audio_seconds and start + 0.05 < audio_seconds:
         raise ValueError("The scenes do not cover the soundtrack. Adjust the queue or choose Rebuild from Audio.")
     validate_cues(cues, audio_seconds or start)
-    return timed_windows(scenes, intervals, cues, characters, unit="scene", locked=locked)
+    windows = timed_windows(scenes, intervals, cues, characters, unit="scene", locked=locked)
+    for window in windows:
+        window["duration_seconds"] = round(window["end_seconds"] - window["start_seconds"], 3)
+    return windows
 
 
 def _parse_prompts(content, expected, unit):
@@ -120,15 +123,24 @@ def plan_prompts(windows, context, instructions, unit, api_key, cancel, progress
 
 
 def plan_video_prompts(windows, api_key, cancel, progress, *, overall_style, brief="", continuous=False,
-                       budget=None, replace_existing=False):
+                       budget=None, replace_existing=True):
     """Write one moving shot per eligible scene, using the current queue as the only cut schedule."""
+    if replace_existing:
+        # A rebuilt timeline can retain directions written for different cuts. Keep only fixed clips as context.
+        windows = [
+            window if window.get("fixed_media") else {
+                key: value for key, value in window.items() if key != "direction"
+            }
+            for window in windows
+        ]
     if not (overall_style.strip() or brief.strip() or any(w["lyrics"] or w.get("direction") for w in windows)):
         raise ValueError("Enter an overall video style, a planning brief or timed lyrics.")
     instructions = (
         "Direct a coherent music video. Write one concise, self-contained video prompt for each requested "
         "scene. Use the brief, overall style and existing scene directions for continuity. Describe the "
         "opening composition, subject movement, camera movement and final frame. Pace the action for "
-        "the entire scene duration. Never split a scene at a lyric change or alter the scene timing. "
+        "the entire display interval given by duration_seconds. Never split a scene at a lyric change or alter its timing. "
+        "Describe the shot without writing clip lengths, scene numbers or timestamps in the prompt. "
         "Use the selected characters by name. Do not repeat the overall style or character descriptions "
         "because the renderer adds them. Keep each prompt under 65 words."
     )
