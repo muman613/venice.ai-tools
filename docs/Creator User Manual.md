@@ -423,9 +423,9 @@ Choose **Image-to-video** for continuity from the preceding frame, **Reference-t
 
 ![The project wizard shows model choices for a title image.](../images/video-project/title-image-model.png)
 
-On **Scenes & Characters**, give each scene one action. For the opening, try *The beam sweeps over the water.* For the next scene, try *Mara kneels by the boat and lifts a folded note.* Select Mara only where she appears. Check that the total duration covers the song.
+On **Music & Subtitles**, use **Import Lyrics...**, choose **Extract Vocals**, then **Transcribe / Align SRT**. The vocal stem supplies timing. The full song plays in the movie. Review repeated choruses and gaps between lines. Use **Import SRT...** to substitute a prepared subtitle file.
 
-On **Music & Subtitles**, use **Import Lyrics...**, choose **Extract Vocals**, then **Transcribe / Align SRT**. The vocal stem supplies timing. The full song plays in the movie. Review repeated choruses and gaps between lines. Use **Import SRT** to substitute a prepared subtitle file.
+On **Scenes & Characters**, select Mara only where she appears. Check that the queue covers the song, then choose **Plan Scene Prompts…**. For the **Planning brief**, try *Follow Mara as she returns to the harbor at dusk. Begin with a wide shot of the coast and finish on the folded note in her hand.* Select **Plan Prompts** and review each shot. The model uses the lyrics across each scene’s full duration. [Scene planning guide](venice-ai-video-project-user-manual.md#plan-scene-prompts-from-lyrics)
 
 On **Render**, choose a font and size and enable caption burn-in if wanted. Use **Preview Title Card** to check placement. Select **Estimate Cost**, save the project, then choose **Start Generation**. Keep the window open as the scenes finish. Check the status log for the output path.
 

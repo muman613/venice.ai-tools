@@ -73,7 +73,7 @@ short descriptions and links to each user manual.
 | Image Browser | `venice-ai-image-browser` | Browse local Directory Catalog images and search their saved descriptions and filenames offline. |
 | Character Editor | `venice-ai-character-editor` | Manage global and project-local characters, generate matching front, side and back views from text or reference images, and refine each image. |
 | Video Generator | `venice-ai-video` | Create a video with reusable characters, stitch sequential clips and keep numbered renders. |
-| Video Project Builder | `venice-ai-video-project` | Build music videos with reusable scenes, vocal isolation, lyric SRT timing, title cards, previews, and captioned renders. |
+| Video Project Builder | `venice-ai-video-project` | Plan scene prompts from timed lyrics, reuse clips, isolate vocals, and render captioned music videos. |
 | Music Slideshow | `venice-ai-slideshow-project` | Plan scenes from timed lyrics and combine WAV or MP3 soundtracks with stills, MP4 clips, transitions and titles. |
 | Non-linear Video Editor (NLVE) | `venice-ai-nlve` | Assemble video, still images, mono and stereo audio, title cards and subtitles on a multitrack timeline, mix tracks with live volume and balance, apply clip fades and reverb, and render MP4. |
 | Suno Music Project | `suno-ai-music-project` | Generate songs, import library tracks and lyrics, and embed Venice cover art in MP3s. |
@@ -720,8 +720,8 @@ This application is intended for longer videos authored scene by scene:
 1. Open an existing project or choose **New Project**. The wizard displays the suite project directory. Type a name or select an existing folder.
 2. Describe the overall video style, then choose your video model, resolution, aspect ratio, and maximum segment length. For **Image-to-video**, choose a starting image or generate it from the first scene at render time. Each later scene starts from the previous scene's final frame.
 3. Optionally choose an MP3 or WAV soundtrack and a title card with a caption. Supply a still image, leave it blank and choose a **Title image model** to generate a still from the overall style, or choose a text-to-video model to generate a video title. A soundtrack creates a scene queue sized to cover its duration.
-4. Select **Create Project** to save the project JSON and open the editor. Add an overall visual style, create or select recurring global or project-local characters, and write each scene prompt.
-5. For a music video, enter or import lyrics, optionally isolate vocals with Demucs, and review timed SRT subtitles before rendering.
+4. Select **Create Project** to save the project JSON and open the editor. On **Music & Subtitles**, import an SRT or enter lyrics, extract vocals and align the subtitles.
+5. On **Scenes & Characters**, select recurring characters and choose **Plan Scene Prompts…**. Add an optional **Planning brief** and choose **Plan Prompts**. The Venice text model uses the style and lyrics overlapping each scene to draft a moving shot. Review the saved prompts before rendering. [Scene planning guide](docs/venice-ai-video-project-user-manual.md#plan-scene-prompts-from-lyrics)
 6. Select **Estimate Cost** for a live Venice quote. **Start Generation** saves and renders the project. Reusable scenes are stored in `video/scenes`, final videos in `video/output`, and lyrics and subtitles in `metadata`.
 
 Imported media keeps its original name when available. The builder reuses identical files and adds a numeric suffix to conflicting filenames. Each render or vocal extraction uses its own temporary subfolder.

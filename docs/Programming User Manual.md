@@ -224,6 +224,7 @@ python -m pydoc modules.music_video
 python -m pydoc modules.suno_music_project
 python -m pydoc modules.suno_library
 python -m pydoc modules.venice_budget
+python -m pydoc modules.scene_planning
 ```
 
 The reference below omits inherited library methods and lists locally defined APIs. Constructor signatures are shown alongside the class descriptions, computed properties are labeled as properties, and underscore-prefixed implementation routines are described for maintenance.
@@ -268,8 +269,8 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Image Browser | [venice-ai-image-browser.py](../venice-ai-image-browser.py) | `image_catalog`, `image_catalog_browser_gui`, `image_edit_gui`, `qt_theme`, `qt_window`. An optional argument opens a catalog file or directory. |
 | Character Editor | [venice-ai-character-editor.py](../venice-ai-character-editor.py) | `character_editor`, `character_editor_gui`, `video_project`, `slideshow_project`, `image_edit`, `image_edit_gui`, `qt_theme`. |
 | Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution, `video_project` for duration choices and exclusive file publication, `mediaman` for remote selection and transfers. The Project Builder reuses the video generation worker. |
-| Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `music_video`, `project_wizard`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
-| Music Slideshow | [venice-ai-slideshow-project.py](../venice-ai-slideshow-project.py) | `slideshow_project`, `slideshow_planning`, `image_edit`, `music_video`, `video_project`, `project_wizard`, `title_preview`, `tts`, `qt_theme`. |
+| Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `scene_planning`, `music_video`, `project_wizard`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
+| Music Slideshow | [venice-ai-slideshow-project.py](../venice-ai-slideshow-project.py) | `slideshow_project`, `slideshow_planning`, `scene_planning`, `image_edit`, `music_video`, `video_project`, `project_wizard`, `title_preview`, `tts`, `qt_theme`. |
 | Suno Library CLI | [suno-library.py](../suno-library.py) | `suno_library`, `suno_mcp`, SQLite, CSV, JSON. |
 | Production Project | [venice-ai-production.py](../venice-ai-production.py) | `production_project`, `production_project_gui`, `suno_music_project`, `audio_post_processing`, `video_editor`. |
 | Non-linear Video Editor | [venice-ai-nlve.py](../venice-ai-nlve.py) | `video_editor`, `video_editor_preview`, `video_editor_gui`, `music_video`, `qt_theme`, `qt_window`. |
@@ -328,7 +329,7 @@ for argument types, return values, error handling and file ownership.
 | Narrate a document | `tts.text_file_to_mp3`, `tts_project.TtsProject` | [6](#6-text-to-speech) |
 | Read HTML | `html_text_extractor.extract_text_from_html` | [7](#7-html-text-extraction) |
 | Align lyrics | `music_video.align_lyrics_to_words` | [8](#8-music-video-and-subtitle-processing) |
-| Plan scenes and characters | `video_project.plan_scene_durations`, `character_editor.generate_character_views` | [9](#9-video-project-management) |
+| Plan scenes and characters | `video_project.plan_scene_durations`, `scene_planning.plan_video_prompts`, `character_editor.generate_character_views` | [9](#9-video-project-management) |
 | Create a project wizard | `project_wizard.NewProjectWizard` | [10](#10-video-project-wizard) |
 | Preview a title | `title_preview.StillTitlePreview` | [11](#11-still-title-preview) |
 | Render a slideshow | `slideshow_project.render_slideshow` | [12](#12-slideshow-projects) |
@@ -1189,6 +1190,27 @@ Both input and output must be distinct files for muxing. The output slot is clea
 | `_install_project_asset(source, directory, *, link=False, reuse=False, preferred_name="")` | Allocate a collision-safe destination and install the resource, optionally linking or reusing identical content. |
 | `publish_new_file(source, destination)` | Publish a file exclusively by hard link, falling back to `_copy_new_file` when links are unsupported. An occupied destination raises `FileExistsError`. |
 | `_asset_version(path)`, `_remove_original_assets(sources, original_versions)` | Track original filesystem identity/version and remove an original only while its recorded version is still current and its destination is present. |
+
+### Timed scene prompts
+
+[modules/scene_planning.py](../modules/scene_planning.py) shares the lyric
+overlap and structured completion logic between Video Project Builder and Music
+Slideshow. The video document stores `planning_brief` at the top level and
+`music_video.srt_offset_seconds` for the subtitle clock. The offset is zero
+for song-relative cues and the title duration for automatic alignment with a
+title. The planner subtracts this offset only in memory.
+
+| Signature | Behavior |
+| --- | --- |
+| `timed_windows(items, intervals, cues, characters, *, unit, locked=())` | Associates one-based slide or scene numbers with `(start, end)` display intervals. Includes lyric text on positive overlap, existing directions and selected descriptions. Marks locked items as fixed media. |
+| `scene_windows(scenes, characters, srt_text, audio_seconds, *, subtitle_offset=0, locked=())` | Validates the SRT and queue, derives song-relative intervals and trims the last interval to the soundtrack. With zero audio seconds, uses the queue length. Pass reusable clip numbers in `locked`. |
+| `plan_video_prompts(windows, api_key, cancel, progress, *, overall_style, brief="", continuous=False, budget=None, replace_existing=False)` | Returns one prompt per eligible scene keyed by number. Use `continuous=True` for image-to-video continuity. Pass the project's `ProjectBudget` to record text usage. |
+| `plan_prompts(windows, context, instructions, unit, api_key, cancel, progress, *, budget, replace_existing=False)` | Requests up to 32 prompts per completion and carries the preceding direction into the next batch. Rejects missing, duplicate, unexpected and empty entries. Returns only a complete mapping. |
+
+The editor's `ScenePlanningDialog` collects the timing and brief.
+`ScenePlanningWorker` runs the request on a background thread. The editor
+validates the combined prompts against the current video model's limit before
+saving. Planning leaves the original scene lengths and the SRT intact.
 
 ### Example — model-aware scene planning and prompts
 

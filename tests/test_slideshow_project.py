@@ -91,9 +91,9 @@ class SlideshowProjectTests(unittest.TestCase):
         project.settings.update(audio_seconds=20, planning_brief="A keeper returns home", overall_style="Woodcut")
         before = project.payload()
         reply = {"prompts": [{"slide": 4, "prompt": "A boat at dawn"}, {"slide": 2, "prompt": "A lantern"}]}
-        with patch("modules.slideshow_planning.fetch_songwriting_models",
+        with patch("modules.scene_planning.fetch_songwriting_models",
                    return_value=[SongwritingModel("test-model", "Test", True)]), \
-                patch("modules.slideshow_planning.request_text_completion", return_value=json.dumps(reply)) as request:
+                patch("modules.scene_planning.request_text_completion", return_value=json.dumps(reply)) as request:
             prompts = plan_image_prompts(project, [], "key", self.cancel, lambda _: None)
         self.assertEqual(prompts, {2: "A lantern", 4: "A boat at dawn"})
         context = json.loads(request.call_args.args[3])
@@ -108,9 +108,9 @@ class SlideshowProjectTests(unittest.TestCase):
         project = self.project
         project.slides = plan_slides(12, 6)
         project.settings.update(audio_seconds=12, overall_style="Monochrome")
-        with patch("modules.slideshow_planning.fetch_songwriting_models",
+        with patch("modules.scene_planning.fetch_songwriting_models",
                    return_value=[SongwritingModel("test-model", "Test")]), \
-                patch("modules.slideshow_planning.request_text_completion") as request:
+                patch("modules.scene_planning.request_text_completion") as request:
             entry = {"slide": 1, "prompt": "The shore"}
             for entries in ([entry], [entry, entry], [entry, {"slide": 2, "prompt": " "}]):
                 request.return_value = json.dumps({"prompts": entries})

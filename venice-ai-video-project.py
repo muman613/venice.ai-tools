@@ -89,6 +89,7 @@ from modules.project_wizard import (
     read_lyrics_file,
 )
 from modules.slideshow_project import DEFAULT_TEXT_MODEL, fetch_text_image_models, text_image_payload
+from modules.scene_planning import plan_video_prompts, scene_windows
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import project_directory
 from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
@@ -1139,6 +1140,85 @@ class ProjectGenerationWorker(ProjectMediaWorker):
                 workspace.cleanup()
 
 
+class ScenePlanningDialog(QDialog):
+    """Choose the creative direction and subtitle clock for a scene plan."""
+
+    def __init__(self, parent, pending, brief, has_srt, subtitle_offset, title_seconds):
+        super().__init__(parent)
+        self.setWindowTitle("Plan Scene Prompts")
+        self.resize(540, 310)
+        layout = QVBoxLayout(self)
+        note = QLabel("Venice’s default text model uses the overall video style, selected characters and "
+                      "timed lyrics to plan one shot per scene. Planning uses credits. Scene lengths and "
+                      "reusable clips stay in place.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.timing = QComboBox()
+        self.timing.addItem("Song time", 0)
+        offset = subtitle_offset or title_seconds
+        if has_srt and offset:
+            self.timing.addItem(f"Video time (includes {offset:g} s opening title)", offset)
+            self.timing.setCurrentIndex(1 if subtitle_offset else 0)
+            form = QFormLayout()
+            form.addRow("SRT timing", self.timing)
+            layout.addLayout(form)
+        layout.addWidget(QLabel("Planning brief (optional)"))
+        self.brief = QPlainTextEdit(brief)
+        self.brief.setPlaceholderText("Describe the story, recurring imagery, camera movement and ending…")
+        layout.addWidget(self.brief)
+        self.replace_prompts = QCheckBox("Replace existing prompts for scenes without clips")
+        self.replace_prompts.setVisible(any(scene.prompt.strip() for scene in pending))
+        layout.addWidget(self.replace_prompts)
+        buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        plan = buttons.addButton("Plan Prompts", QDialogButtonBox.AcceptRole)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+        def update_count():
+            count = sum(self.replace_prompts.isChecked() or not scene.prompt.strip() for scene in pending)
+            plan.setText(f"Plan Prompts ({count})")
+            plan.setEnabled(count > 0)
+
+        self.replace_prompts.toggled.connect(update_count)
+        update_count()
+
+
+class ScenePlanningWorker(QObject):
+    """Plan a snapshot of the queue without editing widgets on the worker thread."""
+
+    progress = Signal(str)
+    finished = Signal(object)
+    failed = Signal(str)
+    cancelled = Signal(str)
+
+    def __init__(self, operation, brief, subtitle_offset):
+        super().__init__()
+        self.operation = operation
+        self.brief = brief
+        self.subtitle_offset = subtitle_offset
+        self.cancel_event = threading.Event()
+
+    def cancel(self):
+        """Stop before the next request or discard a response still in flight."""
+        self.cancel_event.set()
+
+    @Slot()
+    def run(self):
+        """Return the full plan or a single error to the editor."""
+        try:
+            prompts = self.operation(self.cancel_event, self.progress.emit)
+        except Exception as exc:
+            if not self.cancel_event.is_set() and not isinstance(exc, OperationCancelled):
+                self.failed.emit(str(exc))
+                return
+        else:
+            if not self.cancel_event.is_set():
+                self.finished.emit(prompts)
+                return
+        self.cancelled.emit("Scene planning cancelled.")
+
+
 class MusicPreparationWorker(QObject):
     """Extract vocals and create a draft SRT without blocking the GUI."""
 
@@ -1450,6 +1530,8 @@ class ProjectWindow(QMainWindow):
 
         self.scene_list = QListWidget()
         self.scene_list.currentRowChanged.connect(self.scene_changed)
+        self.plan_scene_button = QPushButton("Plan Scene Prompts…")
+        self.plan_scene_button.clicked.connect(self.plan_scene_prompts)
         add_scene_button = QPushButton("Add Scene")
         add_scene_button.clicked.connect(self.add_default_scene)
         remove_scene_button = QPushButton("Remove Scene")
@@ -1612,10 +1694,11 @@ class ProjectWindow(QMainWindow):
         project_layout.addStretch(1)
         self.tabs.addTab(self.project_tab, "Project")
 
-        scenes_tab = QWidget()
+        self.scenes_tab = QWidget()
         scene_left = QWidget()
         scene_left_layout = QVBoxLayout(scene_left)
         scene_left_layout.addWidget(QLabel("Scene queue"))
+        scene_left_layout.addWidget(self.plan_scene_button)
         scene_left_layout.addWidget(self.scene_list, 1)
         scene_left_layout.addLayout(self.scene_buttons)
         scene_left_layout.addWidget(self.preview_button)
@@ -1644,12 +1727,12 @@ class ProjectWindow(QMainWindow):
         content_splitter.addWidget(character_widget)
         content_splitter.setStretchFactor(0, 3)
         content_splitter.setStretchFactor(1, 1)
-        scenes_layout = QVBoxLayout(scenes_tab)
+        scenes_layout = QVBoxLayout(self.scenes_tab)
         scenes_layout.addWidget(content_splitter)
-        self.tabs.addTab(scenes_tab, "Scenes & Characters")
+        self.tabs.addTab(self.scenes_tab, "Scenes & Characters")
 
-        music_tab = QWidget()
-        music_layout = QVBoxLayout(music_tab)
+        self.music_tab = QWidget()
+        music_layout = QVBoxLayout(self.music_tab)
         music_actions = QHBoxLayout()
         music_actions.addWidget(self.import_lyrics_button)
         music_actions.addWidget(self.extract_vocals_button)
@@ -1678,7 +1761,7 @@ class ProjectWindow(QMainWindow):
         lyric_splitter.addWidget(lyrics_widget)
         lyric_splitter.addWidget(srt_widget)
         music_layout.addWidget(lyric_splitter, 1)
-        self.tabs.addTab(music_tab, "Music & Subtitles")
+        self.tabs.addTab(self.music_tab, "Music & Subtitles")
 
         self.render_tab = QWidget()
         render_layout = QVBoxLayout(self.render_tab)
@@ -2209,6 +2292,7 @@ class ProjectWindow(QMainWindow):
             destination = paths.metadata / f"{project_slug(self.project_name_edit.text())}.srt"
             destination.write_text(format_srt(cues), encoding="utf-8")
             self.srt_path_edit.setText(str(destination))
+            self.srt_offset_seconds = 0
             self.srt_edit.setPlainText(format_srt(cues))
         except Exception as exc:
             QMessageBox.critical(self, "Could not import SRT", str(exc))
@@ -2304,6 +2388,7 @@ class ProjectWindow(QMainWindow):
         if transcript and not self.lyrics_edit.toPlainText().strip():
             self.lyrics_edit.setPlainText(transcript)
         if srt_path:
+            self.srt_offset_seconds = self.music_worker.subtitle_offset
             self.srt_path_edit.setText(srt_path)
             self.srt_edit.setPlainText(Path(srt_path).read_text(encoding="utf-8"))
             self.append_log(f"Created subtitles: {srt_path}")
@@ -2324,10 +2409,20 @@ class ProjectWindow(QMainWindow):
             music = data.get("music_video")
             if not isinstance(music, dict):
                 music = data["music_video"] = {}
-            if music.get("srt_path") != stored:
-                music["srt_path"] = stored
+            previous = music.copy()
+            music["srt_path"] = stored
+            if self.srt_offset_seconds:
+                music["srt_offset_seconds"] = self.srt_offset_seconds
+            else:
+                music.pop("srt_offset_seconds", None)
+            if music != previous:
                 save_project(project_file, data)
-            self.saved_project_data["music_video"]["srt_path"] = stored_project_path(srt_path, root)
+            saved = self.saved_project_data["music_video"]
+            saved["srt_path"] = stored_project_path(srt_path, root)
+            if self.srt_offset_seconds:
+                saved["srt_offset_seconds"] = self.srt_offset_seconds
+            else:
+                saved.pop("srt_offset_seconds", None)
         except (OSError, ValueError, TypeError) as exc:
             self.append_log(f"Subtitles were saved, but the project could not record their path: {exc}")
 
@@ -2361,6 +2456,86 @@ class ProjectWindow(QMainWindow):
         self.music_worker = None
         self.music_thread = None
         self.set_generating(False)
+
+    def plan_scene_prompts(self):
+        """Collect planning choices and start a text-only request for the pending scenes."""
+        if self.thread or self.music_thread or self.title_thread or self.cost_is_manual or self.model_thread:
+            return
+        srt = self.srt_edit.toPlainText().strip()
+        if not srt and self.lyrics_edit.toPlainText().strip():
+            self.tabs.setCurrentWidget(self.music_tab)
+            QMessageBox.information(self, "Plan Scene Prompts",
+                                    "Import an SRT or use Transcribe / Align SRT in Music & Subtitles first.")
+            return
+        pending = self.scan_existing_scene_clips(log_results=False)
+        if not pending:
+            QMessageBox.information(self, "Plan Scene Prompts", "Every scene already has a reusable clip.")
+            return
+        dialog = ScenePlanningDialog(self, pending, self.planning_brief, bool(srt),
+                                     self.srt_offset_seconds, self.title_card_seconds())
+        accepted = dialog.exec()
+        direction = dialog.brief.toPlainText().strip()
+        replace_existing = dialog.replace_prompts.isChecked()
+        subtitle_offset = dialog.timing.currentData()
+        dialog.deleteLater()
+        if not accepted:
+            return
+        try:
+            windows = scene_windows(self.scenes, self.characters, srt, self.audio_seconds,
+                                    subtitle_offset=subtitle_offset, locked=self.ready_scene_paths)
+            style = self.style_edit.toPlainText().strip()
+            root = self.project_paths().root
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Cannot plan scenes", str(exc))
+            return
+        if not self.ensure_api_key():
+            return
+        operation = partial(plan_video_prompts, windows, self.api_key, overall_style=style, brief=direction,
+                            continuous=self.uses_image_model(), budget=ProjectBudget(root, "Video Project Builder"),
+                            replace_existing=replace_existing)
+        self.thread = QThread(self)
+        self.worker = ScenePlanningWorker(operation, direction, subtitle_offset)
+        self.worker.moveToThread(self.thread)
+        self.thread.started.connect(self.worker.run)
+        self.worker.progress.connect(self.append_log)
+        self.worker.finished.connect(self._apply_scene_prompts)
+        self.worker.failed.connect(self.generation_failed)
+        self.worker.cancelled.connect(self.generation_cancelled)
+        self.worker.finished.connect(self.thread.quit)
+        self.worker.failed.connect(self.thread.quit)
+        self.worker.cancelled.connect(self.thread.quit)
+        self.thread.finished.connect(self.clear_worker)
+        self.progress.setRange(0, 0)
+        self.set_generating(True)
+        self.thread.start()
+
+    @Slot(object)
+    def _apply_scene_prompts(self, prompts):
+        """Apply the complete response to the scene queue and save the project."""
+        if self.worker.cancel_event.is_set():
+            return
+        updated = [replace(scene, prompt=prompts.get(scene.number, scene.prompt)) for scene in self.scenes]
+        model = self.model_combo.currentData()
+        if model:
+            option, kind = model
+            try:
+                for scene in updated:
+                    if scene.number in prompts:
+                        text = project_scene_prompt(self.style_edit.toPlainText(), scene, self.characters,
+                                                    option.model_id, kind)
+                        validate_project_video_prompt(option, text, f"Scene {scene.number}")
+            except ValueError as exc:
+                self.generation_failed(str(exc))
+                return
+        row = self.current_scene_index
+        self.planning_brief = self.worker.brief
+        self.srt_offset_seconds = self.worker.subtitle_offset
+        self.scenes = updated
+        self.current_scene_index = -1
+        self.refresh_scene_list()
+        self.scene_list.setCurrentRow(max(0, row))
+        self.append_log(f"Planned {len(prompts)} scene prompts. Review them in Scenes & Characters.")
+        self.save_project_dialog()
 
     def add_scene(self, duration, prompt="", character_names=None):
         self.commit_scene_editor()
@@ -2862,6 +3037,8 @@ class ProjectWindow(QMainWindow):
         self.pending_title_document = None
         self.render_settings = None
         self.saved_model_kind = ""
+        self.planning_brief = ""
+        self.srt_offset_seconds = 0
         self.current_scene_index = -1
         self.scenes.clear()
         self.ready_scene_paths.clear()
@@ -2949,6 +3126,7 @@ class ProjectWindow(QMainWindow):
             "video_model": self.current_model_id(),
             "starting_image_path": stored_project_path(self.starting_image_edit.text(), root),
             "overall_style": self.style_edit.toPlainText(),
+            "planning_brief": self.planning_brief,
             "scenes": [asdict(scene) for scene in self.scenes],
             "music_video": {
                 "lyrics_text": lyrics_text,
@@ -2971,6 +3149,8 @@ class ProjectWindow(QMainWindow):
                 "title_caption_alignment": self.title_alignment_combo.currentData(),
             },
         }
+        if self.srt_path_edit.text():
+            data["music_video"]["srt_offset_seconds"] = self.srt_offset_seconds
         if self.render_settings is not None:
             data["render_settings"] = self.render_settings.copy()
         model_data = self.model_combo.currentData()
@@ -3244,6 +3424,7 @@ class ProjectWindow(QMainWindow):
         self.audio_info.setText(f"{self.audio_seconds:.2f} seconds" if self.audio_seconds else "No audio selected")
         self.remove_audio_checkbox.setChecked(bool(data.get("remove_generated_audio", True)))
         self.style_edit.setPlainText(str(data.get("overall_style", "")))
+        self.planning_brief = str(data.get("planning_brief", ""))
         music = data.get("music_video", {}) if isinstance(data.get("music_video", {}), dict) else {}
         self.lyrics_edit.setPlainText(str(music.get("lyrics_text", "")))
         self.lyrics_path = loaded_path(music.get("lyrics_path", ""))
@@ -3287,6 +3468,7 @@ class ProjectWindow(QMainWindow):
             self.live_models, model_id=str(music.get("title_video_model", "")),
             duration=title_duration if title_source == "generate" else None,
         )
+        self.srt_offset_seconds = float(music.get("srt_offset_seconds", self.title_card_seconds() if srt_path else 0))
         self.title_image_model.set_models(self.live_image_models, model_id=str(music.get("title_image_model") or PROJECT_IMAGE_MODEL))
         if title_source == "generate_image":
             self.rendered_title_edit.setText(title_image)
@@ -3669,6 +3851,7 @@ class ProjectWindow(QMainWindow):
         worker.cancel()
 
     def clear_worker(self):
+        planning = isinstance(self.worker, ScenePlanningWorker)
         if self.worker:
             self.worker.deleteLater()
         if self.thread:
@@ -3677,6 +3860,10 @@ class ProjectWindow(QMainWindow):
         self.thread = None
         self.billed_generation_active = False
         self.set_generating(False)
+        if planning:
+            self.progress.setRange(0, 100)
+            self.progress.reset()
+            self.tabs.setCurrentWidget(self.scenes_tab)
         self.refresh_balance()
 
     def set_generating(self, generating):
@@ -3706,6 +3893,7 @@ class ProjectWindow(QMainWindow):
         self.organize_action.setEnabled(not busy and self.current_project_file is not None)
         self.refresh_models_action.setDisabled(generating or self.model_thread is not None)
         self.generate_button.setDisabled(busy)
+        self.plan_scene_button.setEnabled(not busy and not self.model_thread and bool(self.scenes))
         self.estimate_button.setDisabled(busy or self.cost_thread is not None)
         self.cancel_button.setEnabled(generating)
 
