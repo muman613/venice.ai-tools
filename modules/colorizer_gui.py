@@ -15,7 +15,7 @@ from modules.colorizer_project import ColorizerProject
 from modules.dictionary_menu import DictionaryMenu
 from modules.document_queue import scan_directories, stored_path
 from modules.suite_storage import project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
+from modules.qt_menus import RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 
@@ -58,6 +58,9 @@ class ColorizerWindow(QMainWindow):
         self.open_action = menu.addAction("&Open Project…", self.open_project, QKeySequence.Open)
         self.save_action = menu.addAction("&Save Project", self.save_project, QKeySequence.Save)
         add_quit_action(self, menu)
+        self.recent_projects = RecentProjects(
+            self.file_menu, self.settings, self.open_action, self.open_project, kind="venice-colorizer"
+        )
         add_theme_menu(self, self.settings)
         self.dictionary_menu = DictionaryMenu(self, project_selection=True)
         add_full_screen_menu(self)
@@ -176,6 +179,7 @@ class ColorizerWindow(QMainWindow):
         self.frequencies.setChecked(project.include_frequencies)
         self.frequencies.blockSignals(False)
         self.dictionary_menu.set_project_dictionary(None if new else project.dictionary_uuid)
+        self.recent_projects.remember(path)
 
     def save_project(self):
         """Save the current queue, retaining unsaved changes in memory on failure."""

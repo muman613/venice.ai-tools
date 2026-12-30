@@ -20,7 +20,7 @@ from modules.music_video import ProjectPaths
 from modules.qt_credentials import api_key_field
 from modules.suite_storage import project_destination, project_directory
 from modules.qt_menus import (
-    add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
+    RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
 )
 from modules.qt_theme import add_theme_menu
 from modules.qt_worker import RequestWorker
@@ -47,6 +47,9 @@ class ReferenceToImageWindow(QMainWindow):
         self.open_action = menu.addAction("&Open Project…", self.open_project, QKeySequence.Open)
         self.save_action = menu.addAction("&Save Project", self.save_project, QKeySequence.Save)
         add_quit_action(self, menu, budget_root=lambda: self.project.root if self.project else None)
+        self.recent_projects = RecentProjects(
+            self.file_menu, self.settings, self.open_action, self.open_project, kind="venice-reference-to-image"
+        )
         add_theme_menu(self, self.settings)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Reference to Image",
@@ -203,6 +206,7 @@ class ReferenceToImageWindow(QMainWindow):
         self._dirty = False
         self._update_controls()
         self.statusBar().showMessage(str(project.file))
+        self.recent_projects.remember(project.file)
 
     def new_project(self):
         """Create a named project in the suite project directory."""

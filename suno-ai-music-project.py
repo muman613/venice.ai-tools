@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
+from modules.qt_menus import RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
 from modules.suno_guitar_drums import (
     DEFAULT_DRUM_STYLE, guitar_drum_paths, import_guitar, parse_alignment, run_guitar_drums,
 )
@@ -752,6 +752,9 @@ class MusicProjectWindow(QMainWindow):
         self.drums_action = self._action("Guitar to Drums…", self.open_guitar_drums)
         self.folder_action = self._action("Open Project Folder", self.open_folder)
         add_quit_action(self, self.file_menu, budget_root=lambda: self.project.paths.root if self.project else None)
+        self.recent_projects = RecentProjects(
+            self.file_menu, self.settings, self.open_action, self.choose_project, kind="suno-music"
+        )
         add_full_screen_menu(self)
 
         settings_menu = self.menuBar().addMenu("&Settings")
@@ -1163,6 +1166,7 @@ class MusicProjectWindow(QMainWindow):
         self._set_draft(project.data["draft"])
         self._refresh_history()
         self._update_controls()
+        self.recent_projects.remember(project.file)
 
     def _update_project_label(self):
         project = self.project
@@ -1198,12 +1202,15 @@ class MusicProjectWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.warning(self, "Cannot create project", str(exc))
 
-    def choose_project(self):
-        """Choose an existing Suno project document from the filesystem."""
+    def choose_project(self, *, path=None):
+        """Save the current project and open a supplied path or a file chosen by the user."""
         if self.project and not self.save_project():
             return
-        file, _ = QFileDialog.getOpenFileName(self, "Open Suno Music Project",
-                  str(project_directory()), f"Suno Music Projects (*{PROJECT_SUFFIX})")
+        if path is None:
+            file, _ = QFileDialog.getOpenFileName(self, "Open Suno Music Project",
+                                                  str(project_directory()), f"Suno Music Projects (*{PROJECT_SUFFIX})")
+        else:
+            file = path
         if file:
             self.open_project(file)
 

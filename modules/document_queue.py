@@ -88,6 +88,25 @@ def read_path(value, root):
     return root / path
 
 
+def project_type(data):
+    """Identify a suite manifest by its declared type or its legacy document fields."""
+    if not isinstance(data, dict):
+        return None
+    if "project_type" in data:
+        return data["project_type"]
+    if data.get("format") == "venice-nlve":
+        return "venice-nlve"
+    if "scenes" in data and ("project_name" in data or "video_model" in data):
+        return "venice-video-project"
+    if "renders" in data and "model" in data and "output_directory" in data:
+        return "venice-video-generator"
+    if "tracks" in data and "source" in data and "model" in data:
+        return "venice-audio-post-processing"
+    if "filename_prefix" in data and "output_dir" in data:
+        return "venice-image-generator"
+    return None
+
+
 def project_root(parent, name):
     """Resolve a named project folder without creating it or following a child symlink."""
     name = name.strip()

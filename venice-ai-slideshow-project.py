@@ -26,7 +26,7 @@ from modules.music_video import OperationCancelled, TITLE_CAPTION_POSITIONS, par
 from modules.project_wizard import read_lyrics_file
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
+from modules.qt_menus import RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
 from modules.qt_theme import add_theme_menu
 from modules.slideshow_planning import plan_image_prompts
 from modules.slideshow_project import (
@@ -238,6 +238,9 @@ class SlideshowWindow(QMainWindow):
             action.setShortcut(shortcut)
             self.file_actions.append(action)
         add_quit_action(self, menu, budget_root=lambda: self.project.paths.root if self.project else None)
+        self.recent_projects = RecentProjects(
+            self.file_menu, self.preferences, self.file_actions[1], self._choose_project, kind="venice-slideshow"
+        )
         add_full_screen_menu(self)
         settings_menu = self.menuBar().addMenu("Settings")
         self.key_action = settings_menu.addAction("Venice API Key…", self._change_key)
@@ -443,8 +446,9 @@ class SlideshowWindow(QMainWindow):
             self._populate_project()
         self._guard(create)
 
-    def _choose_project(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Open Slideshow Project", str(project_directory()), PROJECT_FILTER)
+    def _choose_project(self, *, path=None):
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(self, "Open Slideshow Project", str(project_directory()), PROJECT_FILTER)
         if path:
             self._guard(lambda: self._open_project(path))
 
@@ -496,6 +500,7 @@ class SlideshowWindow(QMainWindow):
         self._enable_project(True)
         self.tabs.setCurrentIndex(0)
         self.log.appendPlainText(f"Opened {self.project.file.name}")
+        self.recent_projects.remember(self.project.file)
 
     def _sync_settings(self):
         settings = self.project.settings

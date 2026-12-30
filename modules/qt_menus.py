@@ -1,16 +1,19 @@
 """Provide consistent File and Help menu actions for the desktop suite."""
 
 from html import escape
+import json
 from pathlib import Path
 import sys
 
 from PySide6.QtCore import QProcess, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLineEdit, QMessageBox, QPushButton,
+    QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QMessageBox,
+    QPushButton,
 )
 
 from modules import suite_storage
+from modules.document_queue import project_type
 
 
 def launch_app(command, *arguments):
@@ -45,6 +48,88 @@ def choose_project_name(parent, title):
         return "", False
     return QInputDialog.getItem(parent, title, "Project name (type a name or select a folder)",
                                 ["", *names], 0, True)
+
+
+class RecentProjects:
+    """Keep five project documents in the application's settings, newest first."""
+
+    KEY = "projects/recent"
+    LIMIT = 5
+
+    def __init__(self, file_menu, settings, open_action, opener, *, kind):
+        """Insert Recent Projects after the open action and call opener(path=Path(...))."""
+        self.settings = settings
+        self.open_action = open_action
+        self.opener = opener
+        self.kind = kind
+        self.menu = QMenu("Recent Projects", file_menu)
+        self.menu.setToolTipsVisible(True)
+        actions = file_menu.actions()
+        index = actions.index(open_action) + 1
+        if index < len(actions):
+            file_menu.insertMenu(actions[index], self.menu)
+        else:
+            file_menu.addMenu(self.menu)
+        open_action.changed.connect(self._update_enabled)
+        self._update_enabled()
+        self.menu.aboutToShow.connect(self._refresh)
+        self._refresh()
+
+    def _update_enabled(self):
+        self.menu.setEnabled(self.open_action.isEnabled())
+
+    def _matches(self, path):
+        if not path.is_absolute():
+            return False
+        try:
+            with path.open(encoding="utf-8") as stream:
+                return project_type(json.load(stream)) == self.kind
+        except (OSError, ValueError, RecursionError):
+            return False
+
+    def _refresh(self, current=None):
+        # Other windows of this application may have opened projects since our last read.
+        self.settings.sync()
+        saved = self.settings.value(self.KEY, [], type=list) or []
+        paths = [current] if current else []
+        for value in saved:
+            if len(paths) == self.LIMIT:
+                break
+            if not isinstance(value, str) or value in paths:
+                continue
+            path = Path(value)
+            if self._matches(path):
+                paths.append(value)
+        if paths != saved:
+            self.settings.setValue(self.KEY, paths)
+            self.settings.sync()
+
+        self.menu.clear()
+        if not paths:
+            self.menu.addAction("No recent projects").setEnabled(False)
+        for value in paths:
+            path = Path(value)
+            label = f"{path.parent.name} / {path.name}" if path.parent.name else path.name
+            action = self.menu.addAction(label.replace("&", "&&"))
+            action.setToolTip(value)
+            action.triggered.connect(lambda checked=False, path=path: self._open(path))
+
+    def _open(self, path):
+        if not self.open_action.isEnabled():
+            return
+        if not self._matches(path):
+            self._refresh()
+            QMessageBox.warning(self.menu.parentWidget(), "Recent Projects",
+                                f"The project is missing or has changed format.\n{path}")
+            return
+        self.opener(path=path)
+
+    def remember(self, path):
+        """Promote a successfully opened or created project document to the top."""
+        if path:
+            path = Path(path).resolve()
+            if self._matches(path):
+                self._refresh(str(path))
 
 
 class StorageDialog(QDialog):

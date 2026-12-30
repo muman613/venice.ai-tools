@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import json
 from pathlib import Path
 
-from modules.document_queue import read_path
+from modules.document_queue import project_type, read_path
 from modules.image_catalog import DATABASE_NAME
 from modules.music_video import resolve_project_path
 from modules.production_project import PROJECT_FILE, ProductionProject, owned_path
@@ -173,8 +173,7 @@ def _generator(folder, file, data):
     folder.add_document("Video Generator", file, "venice-ai-video", flagged=True)
 
 
-def _documents(folder, file, data):
-    kind = data.get("project_type")
+def _documents(folder, file, data, kind):
     if kind == "venice-illustrated-story":
         folder.check(data["draft"])
         for value in (*data["inputs"], *data["images"]):
@@ -210,7 +209,7 @@ def _documents(folder, file, data):
         for value in data["outputs"]:
             folder.check(value, output=True)
         folder.add_document("Reference to Image", file, "venice-ai-reference-to-image", flagged=True)
-    elif "filename_prefix" in data and "output_dir" in data:
+    elif kind == "venice-image-generator":
         folder.add_document("Image Generator", file, "venice-ai-image", flagged=True)
         directory = read_path(data["output_dir"], folder.root)
         if directory.is_dir() and directory.resolve().is_relative_to(folder.root):
@@ -227,23 +226,23 @@ def _inspect(folder, file):
         if file.name.endswith(("-project.json", ".nlve.json", ".venice-suite.json", ".venice-render.json")):
             raise ValueError("Expected a project JSON object.")
         return
-    kind = data.get("project_type")
+    kind = project_type(data)
     if kind == "venice-production":
         _production(folder, file)
     elif kind == "suno-music":
         _music(folder, file)
     elif kind == "venice-slideshow":
         _slideshow(folder, file)
-    elif data.get("format") == "venice-nlve":
+    elif kind == "venice-nlve":
         _timeline(folder, file, f"NLVE · {file.name.removesuffix('.nlve.json')}")
-    elif "scenes" in data and ("project_name" in data or "video_model" in data):
+    elif kind == "venice-video-project":
         _video(folder, file, data)
-    elif "renders" in data and "model" in data and "output_directory" in data:
+    elif kind == "venice-video-generator":
         _generator(folder, file, data)
-    elif "tracks" in data and "source" in data and "model" in data:
+    elif kind == "venice-audio-post-processing":
         _audio(folder, file, data, "Audio Post-Processing")
     else:
-        _documents(folder, file, data)
+        _documents(folder, file, data, kind)
 
 
 def _exports(folder):

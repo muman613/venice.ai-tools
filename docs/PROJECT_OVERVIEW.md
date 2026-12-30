@@ -31,6 +31,11 @@ Apps can share a named folder. Each app adds its own manifest and any
 missing `video/`, `audio/`, `images/`, `markdown/`, `html/` and `text/`
 folders. To resume work, open that app’s existing project. See the [storage guide](../README.md#project-storage).
 
+**File → Recent Projects** lists up to five project documents in order of
+most recent use. Each editor stores its own history in its local settings.
+The list includes only the editor's own project format, even in a shared
+folder. A production timeline stays within its production session.
+
 **File → Project Browser…** lists the folders under **Projects**. Search for an
 editor or project name, inspect recent outputs and check references before
 moving a folder. The browser can reopen a saved production cut with its take’s

@@ -260,7 +260,7 @@ level or filter-transient differences around edits and loud peaks.
 
 Select **File → Save Project** (`Ctrl+S`) or **Save project** to write
 recording associations, mixer settings and timeline edit history to `project.json`.
-Use **File → Open Project…** (`Ctrl+O`) or **Open project…** to reopen that
+Use **File → Open Project…** (`Ctrl+O`), **File → Recent Projects** or **Open project…** to reopen that
 file. All recording assets, stem files and settings are retained in the same
 portable folder. Older single-recording projects can be opened directly, with
 their existing edits retained. Version 1 projects start with an empty edit

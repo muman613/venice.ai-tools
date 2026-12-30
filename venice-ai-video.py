@@ -68,7 +68,7 @@ from modules.qt_window import fit_window_to_available_screen
 from modules.document_queue import write_new_file
 from modules.suite_storage import new_project_file, project_destination, project_directory
 from modules.qt_menus import (
-    add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
+    RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
 )
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_budget import ProjectBudget
@@ -3351,6 +3351,9 @@ class VideoWindow(QMainWindow):
         self.retry_upload_action.setEnabled(False)
         file_menu.addSeparator()
         add_quit_action(self, file_menu, budget_root=lambda: self.project_path.parent if self.project_path else None)
+        self.recent_projects = RecentProjects(
+            self.file_menu, self.settings, self.project_actions[1], self.open_project, kind="venice-video-generator"
+        )
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Video Generator",
                        "Create variable-length image-to-video and text-to-video productions with Venice models.")
@@ -3865,6 +3868,7 @@ class VideoWindow(QMainWindow):
             self.restore_project(project)
         action = "created" if new_project is not None else "opened"
         self.status_label.setText(f"Project {action}: {path.name}")
+        self.recent_projects.remember(path)
         return True
 
     def restore_project(self, project):

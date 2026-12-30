@@ -11,7 +11,7 @@ choose **Venice AI Image to Text** in the applications menu. From the source
 checkout, activate the shared Python environment and run
 `python venice-ai-image-to-text.py`.
 
-Use **File → New Project…**, **Open Project…**, **Save Project**,
+Use **File → New Project…**, **Open Project…**, **Recent Projects**, **Save Project**,
 **Save Project As…**, **Close Project**,
 **Open Image…**, **Scan Directory…**, **Save HTML…**, **Save Prompt…**, or **Quit**. Use
 **Help → About Venice AI Image to Text…** for the application information.

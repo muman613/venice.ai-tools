@@ -39,6 +39,8 @@ Make a folder called `Harbor Light` with subfolders `sources`, `projects` and `e
 
 Open **File → Storage Settings…** in any desktop app. Set **Projects** to `Harbor Light/projects` and click **Save**. Saving the setting records the parent path. The app creates resource folders when you name a project. Select the existing folder from the project name list to share media across apps. Spaces are preserved in folder names. Each app creates its own JSON file. To continue an existing project in that app, choose **Open Project**. Use **sources** for originals and choose **exports** when saving deliverables. Keep a working copy of any image you plan to archive or rename. When an app creates its own project folder, keep its files together.
 
+Use **File → Recent Projects** to return to one of the last five projects you opened or created in the current app. Each app remembers its own list after you close it. Hover over a name to check the full path.
+
 ### Install and launch
 
 On Ubuntu or Debian, open a terminal in the [source checkout](https://github.com/muman613/venice.ai-tools) and run the following. Use Python 3.10 or later. Allow several gigabytes for the runtime and media libraries.
@@ -80,7 +82,7 @@ Enter this in **Request** and select **Send** or press Ctrl+Enter.
 
 Look for `Harbor story/markdown/Harbor story-1.md` and `Harbor story/html/Harbor story-1.html`. Read the result aloud. If the ending gives away too much, replace the request with *Keep the opening. Rewrite the final two sentences so the keeper recognizes the oar.* Send the revision to create the second pair of files. The conversation supplies the earlier draft.
 
-Use **Open Project…** and select the *Harbor story* folder to resume later. The project keeps every submitted prompt and restores the request editor and active conversation. **Clear Prompt** keeps the conversation. **Clear Response** starts a fresh conversation and leaves the saved drafts on disk.
+To resume later, choose *Harbor story* in **File → Recent Projects** or select its folder with **Open Project…**. The project keeps every submitted prompt and restores the request editor and active conversation. **Clear Prompt** keeps the conversation. **Clear Response** starts a fresh conversation and leaves the saved drafts on disk.
 
 Choose **Export Directory…** to set the folder for manual exports. Select **MD** under **Save as** and use **Save Story** to save the latest response as `keeper.md`. Use **Export Session** for the active conversation or select a speech model and voice and use **Save Audio** to write an MP3.
 

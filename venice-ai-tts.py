@@ -43,7 +43,7 @@ from modules.document_queue import document_folder, scan_directories
 from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules import qt_window
 from modules.suite_storage import project_directory, output_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project
+from modules.qt_menus import RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.tts_project import TtsProject
 from modules.video_project import project_asset
@@ -247,6 +247,9 @@ class TextToSpeechWindow(QMainWindow):
             file_menu.addAction("Add Directory…", self.choose_directory),
         ])
         add_quit_action(self, file_menu, budget_root=lambda: self.project_path.parent if self.project_path else None)
+        self.recent_projects = RecentProjects(
+            self.file_menu, self.settings, self.project_actions[1], self.open_project, kind="venice-tts"
+        )
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Text to Speech",
                        "Convert text and HTML documents to narrated MP3 audio with Venice speech models.")
@@ -533,6 +536,7 @@ class TextToSpeechWindow(QMainWindow):
         self.player.setSource(QUrl())
         self.project = project
         self.project_path = path
+        self.recent_projects.remember(path)
         self.dirty = False
         self.setWindowModified(False)
         self.setWindowTitle(f"Text to Speech — {path.parent.name}[*]" if path else "Text to Speech[*]")

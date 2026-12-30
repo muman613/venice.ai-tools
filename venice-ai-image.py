@@ -53,7 +53,7 @@ from modules.venice_credentials import has_venice_credentials, require_venice_ap
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import new_project_file, output_directory, project_destination, project_directory
 from modules.qt_menus import (
-    add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
+    RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
 )
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_pricing import image_unit_price, model_pricing
@@ -856,6 +856,9 @@ class ImageGenerationWindow(QMainWindow):
             project_menu.addAction(action)
             self.project_actions.append(action)
         add_quit_action(self, project_menu, budget_root=lambda: self.project_path.parent if self.project_path else None)
+        self.recent_projects = RecentProjects(
+            self.file_menu, self.settings, self.project_actions[1], self.open_project, kind="venice-image-generator"
+        )
         add_full_screen_menu(self)
 
         prompt_menu = self.menuBar().addMenu("Prompt")
@@ -1309,6 +1312,7 @@ class ImageGenerationWindow(QMainWindow):
         self.output_dir_edit.setText(directory)
         self.filename_prefix_edit.setText(prefix)
         self.setWindowTitle(f"Venice AI Image Generator — {path.stem.removesuffix('.venice-image-project')}")
+        self.recent_projects.remember(path)
 
     def save_project(self):
         """Save the active project or prompt for its filename."""

@@ -91,7 +91,7 @@ from modules.project_wizard import (
 from modules.slideshow_project import DEFAULT_TEXT_MODEL, fetch_text_image_models, text_image_payload
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action
 from modules.qt_theme import add_theme_menu, theme_stylesheet
 from modules.venice_credentials import (
     CredentialError, VeniceRequestAuth, get_environment_api_key, keyring_enabled,
@@ -1400,6 +1400,9 @@ class ProjectWindow(QMainWindow):
         self.organize_action.triggered.connect(self.organize_current_project)
         file_menu.addActions([self.new_action, self.open_action, self.save_action, self.organize_action])
         add_quit_action(self, file_menu, budget_root=lambda: self.project_paths().root if self.current_project_file else None)
+        self.recent_projects = RecentProjects(
+            self.file_menu, self.settings, self.open_action, self.load_project, kind="venice-video-project"
+        )
         add_full_screen_menu(self)
         tools_menu = self.menuBar().addMenu("&Tools")
         self.refresh_models_action = QAction("&Refresh Models", self)
@@ -2995,6 +2998,7 @@ class ProjectWindow(QMainWindow):
         self.current_project_file = project_file
         self.saved_project_data = payload
         self._update_project_actions()
+        self.recent_projects.remember(project_file)
         self.append_log(f"Saved project: {project_file}")
 
     def review_project_organization(self, project_file, data, *, manual=False):
@@ -3321,6 +3325,7 @@ class ProjectWindow(QMainWindow):
         self.saved_project_data = self.project_payload()
         self._update_project_actions()
         self.append_log(f"Opened project: {project_file}")
+        self.recent_projects.remember(project_file)
         self.scan_existing_scene_clips()
 
     def validate_generation(self):
@@ -3629,6 +3634,8 @@ class ProjectWindow(QMainWindow):
     @Slot(str)
     def generation_project_saved(self, path):
         """Keep the render's autosave file as the active project document."""
+        if self.current_project_file != Path(path):
+            self.recent_projects.remember(path)
         self.current_project_file = Path(path)
         self.saved_project_data = self.worker.project_data
         self.append_log(f"Saved project: {path}")

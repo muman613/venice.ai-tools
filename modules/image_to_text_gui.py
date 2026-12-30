@@ -29,7 +29,7 @@ from modules.qt_worker import RequestWorker
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import project_directory, output_directory
 from modules.qt_menus import (
-    add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
+    RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project,
 )
 from modules.qt_theme import add_theme_menu
 from modules.tts import get_venice_api_key
@@ -61,6 +61,9 @@ class ImageToTextWindow(QMainWindow):
         self.save_action = file_menu.addAction("Save HTML…", self._save_html, "Ctrl+S")
         self.save_prompt_action = file_menu.addAction("Save Prompt…", self._save_prompt)
         add_quit_action(self, file_menu, budget_root=lambda: self.project.root if self.project else None)
+        self.recent_projects = RecentProjects(
+            self.file_menu, self.settings, self.open_project_action, self._open_project, kind="venice-image-to-text"
+        )
         self.edit_menu = self.menuBar().addMenu("&Edit")
         add_full_screen_menu(self)
         self.settings_menu = self.menuBar().addMenu("&Settings")
@@ -488,6 +491,7 @@ class ImageToTextWindow(QMainWindow):
     def _update_project_identity(self):
         project = self.project
         self.project_label.setText(project.name if project else "No project open")
+        self.recent_projects.remember(project.file if project else None)
         self.project_label.setToolTip(str(project.root) if project else "")
         self.save_button.setText("Save HTML" if project else "Save HTML…")
         self.save_action.setText(self.save_button.text())

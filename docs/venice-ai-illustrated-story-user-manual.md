@@ -22,7 +22,7 @@ Ubuntu, install `libpango-1.0-0` and `libpangoft2-1.0-0` for text layout.
 3. Choose **Add Image** to copy another illustration into `images/` and
    insert its reference at the cursor. Both import actions save the draft.
    Use **Save Markdown** or **File → Save Project** to save typing changes.
-4. Choose **Open Project…** and select the named folder to resume. Use
+4. Resume from **File → Recent Projects** or select the named folder with **Open Project…**. Use
    **File → Close Project** to return to standalone Markdown editing.
 
 For example, after importing `keeper.md` and adding `harbor-light.png`,

@@ -33,7 +33,7 @@ from modules.audio_timeline_gui import AudioTimelineWidget
 from modules.music_video import OperationCancelled
 from modules.qt_theme import add_theme_menu
 from modules.suite_storage import project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action
+from modules.qt_menus import RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action
 
 
 class AudioWorker(QThread):
@@ -404,6 +404,9 @@ class AudioPostProcessingWindow(QMainWindow):
         self.save_action.setShortcut(QKeySequence.Save)
         self.save_action.triggered.connect(self._save_project)
         self.quit_action = add_quit_action(self, project_menu)
+        self.recent_projects = RecentProjects(
+            self.file_menu, self.settings, self.open_action, self._open_project, kind="venice-audio-post-processing"
+        )
         add_full_screen_menu(self)
         self.about_action = add_about_menu(
             self, "Audio Post-Processing", "Local audio waveform editing, stem separation, mixing and enhancement.",
@@ -810,12 +813,14 @@ class AudioPostProcessingWindow(QMainWindow):
 
     def _new_project_ready(self, project):
         self._apply_project(project)
+        self.recent_projects.remember(project.project_file)
         self.status.setText("Original audio imported. Extract stems or enhance the full recording.")
 
-    def _open_project(self):
+    def _open_project(self, *, path=None):
         if not self._confirm_leave():
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Open audio project", str(project_directory()), "Audio project (project.json);;JSON (*.json)")
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(self, "Open audio project", str(project_directory()), "Audio project (project.json);;JSON (*.json)")
         if path:
             self._load_project(path)
 
@@ -823,6 +828,7 @@ class AudioPostProcessingWindow(QMainWindow):
         try:
             self._apply_project(AudioProject.load(path))
             self.status.setText("Project opened.")
+            self.recent_projects.remember(self.project.project_file)
         except Exception as exc:
             QMessageBox.critical(self, "Open failed", str(exc))
 

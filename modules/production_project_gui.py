@@ -18,7 +18,7 @@ from modules.production_project import PROJECT_FILE, ProductionProject, read_sun
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, launch_app
+from modules.qt_menus import RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, launch_app
 from modules.suno_music_project import PROJECT_SUFFIX
 
 
@@ -37,6 +37,9 @@ class ProductionWindow(QMainWindow):
         self.new_action = menu.addAction("New Production…", self._new, "Ctrl+N")
         self.open_action = menu.addAction("Open Production…", self._open, "Ctrl+O")
         add_quit_action(self, menu, budget_root=lambda: self.project.root if self.project else None)
+        self.recent_projects = RecentProjects(
+            self.file_menu, self.settings, self.open_action, self._open, kind="venice-production"
+        )
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Production Project",
                        "Organize Suno recordings, editable audio mixes, and portable non-linear video timelines.")
@@ -113,10 +116,13 @@ class ProductionWindow(QMainWindow):
         except (OSError, ValueError) as exc:
             self._error(exc)
 
-    def _open(self):
-        starting_dir = str(project_directory())
-        file, _ = QFileDialog.getOpenFileName(self, "Open Production", starting_dir,
-                                             f"Production manifest ({PROJECT_FILE})")
+    def _open(self, *, path=None):
+        if path is None:
+            starting_dir = str(project_directory())
+            file, _ = QFileDialog.getOpenFileName(self, "Open Production", starting_dir,
+                                                 f"Production manifest ({PROJECT_FILE})")
+        else:
+            file = path
         if file:
             try:
                 self._set_project(ProductionProject.load(file))
@@ -128,6 +134,7 @@ class ProductionWindow(QMainWindow):
         self.title.setText(project.name)
         self._refresh_takes()
         self.statusBar().showMessage(f"Opened {project.name}.")
+        self.recent_projects.remember(project.file)
 
     def _refresh_takes(self, take_id=None):
         with QSignalBlocker(self.take):

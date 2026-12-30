@@ -26,7 +26,7 @@ from modules.video_project import project_asset
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
 from modules.suite_storage import new_project_file, output_directory, project_directory
-from modules.qt_menus import add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
+from modules.qt_menus import RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
 from modules.video_editor_preview import LivePreviewPlayer, prepare_track_preview
 from modules.video_editor import (
     AUDIO_TRACK_KINDS, Clip, DEFAULT_REVERB_DECAY, EFFECTS, FPS, MAX_BALANCE, MAX_GAIN_DB,
@@ -665,12 +665,16 @@ class VideoEditorWindow(QMainWindow):
         self.addToolBar(bar)
         if self.production_root is None:
             self._action(file_menu, "New Project", self._new, "Ctrl+N")
-            self._action(file_menu, "Open Project…", self._open, "Ctrl+O", bar)
+            self.open_action = self._action(file_menu, "Open Project…", self._open, "Ctrl+O", bar)
         self._action(file_menu, "Save", self._save, "Ctrl+S", bar)
         if self.production_root is None:
             self._action(file_menu, "Save as…", self._save_as, "Ctrl+Shift+S")
         self._action(file_menu, "Output size…", self._output_size)
         add_quit_action(self, file_menu)
+        if self.production_root is None:
+            self.recent_projects = RecentProjects(
+                self.file_menu, self.settings, self.open_action, self._open, kind="venice-nlve"
+            )
         add_full_screen_menu(self)
         add_about_menu(self, "Non-linear Video Editor",
                        "Edit multitrack video, stills, titles, subtitles and audio, and render local MP4 files.")
@@ -1041,16 +1045,19 @@ class VideoEditorWindow(QMainWindow):
         self._invalidate_preview()
         self._refresh()
         self._fit_timeline()
+        if self.production_root is None:
+            self.recent_projects.remember(path)
 
     def _new(self):
         if self._confirm_leave():
             self._save_as(VideoEditorProject())
 
-    def _open(self):
+    def _open(self, *, path=None):
         if not self._confirm_leave():
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Open editor project", str(project_directory()),
-                                              "Editor project (*.nlve.json *.json)")
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(self, "Open editor project", str(project_directory()),
+                                                  "Editor project (*.nlve.json *.json)")
         if path:
             self._load_project(path)
 
