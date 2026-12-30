@@ -89,10 +89,10 @@ when a compact screen cannot show an entire editor page at once.
    and an MP3 or WAV soundtrack. Set whether to remove audio from generated clips
    and select **Create Project**.
 4. Create any recurring characters in the character library.
-5. Work through the scene queue. Write a prompt for every scene and check the
-   characters that appear in it.
-6. In **Music & Subtitles**, enter or import the actual sung lyrics. Select
-   **Extract Vocals**, then **Transcribe / Align SRT**, and review the editable SRT.
+5. In **Music & Subtitles**, import an SRT or enter the sung lyrics, select
+   **Extract Vocals**, then **Transcribe / Align SRT**. Review the editable SRT.
+6. In **Scenes & Characters**, select the characters for each shot and choose
+   **Plan Scene Prompts…** or write each prompt by hand.
 7. In **Render**, choose subtitle font, size, and whether to burn song captions.
 8. Select **Estimate Cost** to quote pending scenes without generating video.
 9. Select **File → Save Project**, then select **Start Generation**.
@@ -222,6 +222,40 @@ film grain, realistic anatomy, and consistent wardrobe throughout.
 
 Useful global details include visual medium, period, palette, lighting, lens,
 camera language, pacing, wardrobe rules, and recurring locations.
+
+### Plan scene prompts from lyrics
+
+1. Set the video style on **Project** and check the scene durations in
+   **Scenes & Characters**. Use **Rebuild from Audio** before planning if the
+   queue needs to cover a different soundtrack. Select recurring characters
+   in the scenes where they appear.
+2. Review **Editable SRT** on **Music & Subtitles**. The planner reads the
+   current text, including edits. If you entered lyrics without an SRT, the
+   editor directs you here to import or align them. For instrumentals, use
+   the overall style or a planning brief.
+3. Above **Scene queue**, select **Plan Scene Prompts…**. With an opening
+   title, choose **Song time** for subtitles starting at the song or **Video
+   time** for an SRT that includes the title delay. The builder's automatic
+   alignment includes that delay. This choice affects planning only. Check the
+   subtitle timing separately before burning captions into the final MP4.
+4. Optionally describe the story, recurring imagery, camera movement or ending
+   in **Planning brief**. Choose **Plan Prompts**. The count shows how many
+   scenes will receive a prompt. The default fills blank prompts. Check
+   **Replace existing prompts for scenes without clips** to revise written
+   prompts. The planner skips reusable clips in both cases.
+5. Review the saved prompts in **Scenes & Characters**. The Venice text model
+   uses credits for planning. Check **File → Project Budget…** for usage.
+   **Start Generation** is a separate step.
+
+![Plan Scene Prompts with an opening title, a directing brief and three blank scenes](../images/video-project/plan-scene-prompts.png)
+
+Each scene gets one moving shot for its full display window. For example,
+a lyric from 7 to 18 seconds informs both the 0–10 and 10–20 second scenes.
+The cut stays at 10 seconds. During instrumental gaps the model uses the
+surrounding scenes. The final window ends with the song, even if the clip
+length rounds up to a supported duration. Image-to-video planning continues
+the action from the prior frame. Independent scenes include their own opening
+composition. Cancellation or an incomplete response preserves the existing plan.
 
 ### Scene prompts
 
@@ -404,7 +438,7 @@ The wizard writes `<project>.venice-video-project.json` in the named project fol
 
 The project file records the project name, project directory, soundtrack path
 and measured duration, audio choice,
-selected model and renderer settings, starting image, overall style, all scene data, lyrics and
+selected model and renderer settings, starting image, overall style, planning brief, all scene data, lyrics and
 processing paths, title-card settings, and subtitle font/size. Version-2
 resource paths inside the project are saved relative to the project root.
 Existing version-1 JSON files continue to load and are upgraded when next saved.
@@ -612,6 +646,8 @@ remotely and the local project may be incomplete.
 
 ## 12. Files and privacy
 
+Scene planning sends the brief, style, scene timings, overlapping lyric text,
+existing directions and selected character descriptions to a Venice text model.
 The application sends scene prompts and, for reference models, selected
 character images to Venice. The soundtrack is processed locally and is not
 included in the video-generation request. The final stitching and audio work

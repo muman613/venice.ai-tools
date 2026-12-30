@@ -150,8 +150,10 @@ Demucs may download weights at first use.
 The **Suno Library CLI** can search and export the completed-song catalog, display each song's duration, retrieve lyrics, and retain a local searchable SQLite catalog using the Music Project's existing OAuth authorization and browser preference. It distinguishes same-title versions, checks whether a song requires a download credit, saves named MP3 or WAV audio with optional credit approval, and plays locally saved tracks with FFmpeg's `ffplay` player.
 
 The **Video Project Builder** gives creators scene-by-scene control over a
-long-form visual production. Establish an overall visual style, write the action
-for each scene, and select recurring characters from the global or project-specific library.
+long-form visual production. Choose an overall visual style and recurring
+characters. **Plan Scene Prompts…** uses timed lyrics and an optional brief
+to draft the action and camera movement for each scene. The queue determines
+the cuts.
 Text-to-video, image-to-video, and reference-to-video models open up different
 approaches to visual storytelling.
 The project can generate an opening still or video title with its own selected

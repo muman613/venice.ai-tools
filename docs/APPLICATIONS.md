@@ -35,7 +35,7 @@ Image to Text also accept [command-line options](#command-line-applications-cli)
 | Text Colorizer | `venice-ai-colorizer.py` | Rescan saved folders and regenerate dictionary-highlighted HTML reports offline. | [Text Colorizer](venice-ai-colorizer-user-manual.md) |
 | Text to Speech | `venice-ai-tts.py` | Rescan saved folders and regenerate MP3s with a model and voice per document or across the queue. | [Text to Speech](../README.md#text-to-speech) |
 | Video Generator | `venice-ai-video.py` | Generate clips with reusable characters from text or an image and join them into numbered MP4 renders. | [Video Generator](../README.md#video-generator) |
-| Video Project Builder | `venice-ai-video-project.py` | Plan scenes around a song, align lyrics with vocals, preview the sequence and render a captioned music video. | [Video Project Builder](venice-ai-video-project-user-manual.md) |
+| Video Project Builder | `venice-ai-video-project.py` | Plan video prompts from timed lyrics, align vocals, preview scenes and render a captioned video. | [Video Project Builder](venice-ai-video-project-user-manual.md) |
 
 ## Command-line applications (CLI)
 

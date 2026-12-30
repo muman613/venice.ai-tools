@@ -12,7 +12,7 @@ below when building a video with synchronized lyrics and generated scenes.
 
 ## 1. Objective
 
-Create a repeatable workflow producing a finished **1920×1080, 16:9, H.264/AAC MP4** from a song created with Suno. Lyrics are synchronized to the vocals using a Demucs-isolated vocal stem and transcription/alignment, while scene prompts drive the existing Venice AI 30-second scene generator. FFmpeg burns the approved SRT subtitles onto the final video while retaining the **original full-quality Suno mix**, not the separated vocals.
+Create a repeatable workflow producing a finished **1920×1080, 16:9, H.264/AAC MP4** from a song created with Suno. Lyrics are synchronized to the vocals using a Demucs-isolated vocal stem and transcription/alignment, while scene prompts drive the Venice AI scene generator. FFmpeg burns the approved SRT subtitles onto the final video while retaining the **original full-quality Suno mix**, not the separated vocals.
 
 ```text
 Lyrics + style prompt -> Suno (online) -> song.mp3
@@ -23,7 +23,7 @@ Lyrics + style prompt -> Suno (online) -> song.mp3
                          |                                  |
                 Venice video project                   vocals.wav
                          |                                  |
-               30-second scene plan              transcription / lyric alignment
+               model-supported scene plan              transcription / lyric alignment
                          |                                  |
            scene prompts + characters                   lyrics.srt
                          |                                  |
@@ -153,29 +153,32 @@ With the [suite installer](../README.md#installation), run
 `venice-ai-video-project` or open **Venice AI Video Project Builder** from the
 applications menu.
 
-The current implementation:
-
-- Reads the selected MP3 duration with `probe_audio_duration()`.
-- Creates an editable queue using `plan_scene_durations()`, with 30-second scenes and supported shorter tail durations.
-- Lets the user edit individual scene prompts and select reusable character descriptions/reference images.
-- Queries live video models supporting 30-second clips; the default preferred model identifier is `seedance-2-5-reference-to-video-basic` where available.
-- Generates scene MP4s, validates reusable clips, stitches the scenes, and uses `mux_project_audio()` to replace or mix generated audio with the selected MP3.
-- Saves project state as `<slug>.venice-video-project.json` and produces `<slug>.mp4`.
-
-**Important:** This application is not yet an SRT-aware lyric-video editor. Prepare the SRT independently and add the subtitle-render stage after its existing finished video.
+The builder reads the MP3 or WAV duration and creates an editable queue with
+the selected model's supported clip lengths. It saves the project as
+`<slug>.venice-video-project.json` and keeps reusable scene clips under
+`video/scenes/`.
 
 ### Scene-planning guidelines
 
-1. Select the original `source/song.mp3`; use **Rebuild from audio** to populate the scene list.
-2. Enter a project name. The wizard uses the exact folder name under **Projects** and a filename prefix for the JSON.
-3. Write an overall art direction: aspect ratio, cinematography, palette, recurring symbols, mood, camera movement, and continuity rules.
-4. Use the SRT as the timing source for **specific imagery within each scene**. For example, scene 3 covering 01:00–01:30 may need several narrative beats; describe the intended beats within that scene prompt, although video generation does **not guarantee frame-accurate adherence**.
-5. Prefer concise, strongly visual prompts with explicitly named characters and consistent reference images where supported.
-6. Review estimated generation cost before starting, generate, inspect the scene MP4s, and regenerate weak scenes as needed.
-7. Keep `Remove generated clip audio; use MP3 as the stereo soundtrack` checked unless clip audio is intentionally being mixed into the song.
-8. Produce the stitched, music-backed `<slug>.mp4` and **leave this as an uncaptioned intermediate**.
+1. Enter a project name and choose the soundtrack. Use **Rebuild from Audio**
+   after changing the model or maximum segment length.
+2. Set **Overall video style** on **Project**. Describe the palette, mood,
+   cinematography and recurring motifs.
+3. Open **Music & Subtitles** and import a prepared SRT or align the lyrics
+   with **Transcribe / Align SRT**. Review the cue text and timing.
+4. On **Scenes & Characters**, select the recurring characters. Choose
+   **Plan Scene Prompts…** and add a **Planning brief** if needed. Use **Song
+   time** for an SRT timed from the song and **Video time** when the SRT
+   includes the opening title.
+5. Select **Plan Prompts**. The model interprets the lyrics overlapping each
+   scene as one shot with a beginning, action and ending. Scene durations set
+   the cuts. Review and refine the prompts before rendering.
+6. Choose **Estimate Cost** for the remaining clips, then **Start Generation**.
+   The builder stitches the clips and uses the original soundtrack. To render
+   captions within the app, enable **Burn approved subtitles into a captioned
+   final MP4** on **Render**. The next section describes manual burn-in.
 
-**Note:** The scene generator produces coherent 30-second scene units, not automatic 10–15-second lyric-precise cuts. For faster cuts, add an optional shot-level edit list and a post-generation cutting/transition pass (or finish in Shotcut).
+See the [Video Project Builder manual](venice-ai-video-project-user-manual.md#plan-scene-prompts-from-lyrics).
 
 ## 7. Stage E — Burn the SRT into the MP4 with FFmpeg
 
