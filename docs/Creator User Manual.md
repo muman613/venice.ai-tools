@@ -465,9 +465,11 @@ On **Scenes & Characters**, select Mara only where she appears. With **Reference
 
 If you change the scene lengths, use **Rebuild from Audio** and then **Plan Scene Prompts…**. Each successful plan replaces every prompt, including your edits, using the new timing.
 
-On **Render**, choose a font and size and enable caption burn-in if wanted. Use **Preview Title Card** to check placement. Select **Estimate Cost**, save the project, then choose **Start Generation**. Keep the window open as the scenes finish. Check the status log for the output path.
+On **Render**, choose a font and size and enable caption burn-in if wanted. Use **Preview Title Card** to check placement.
 
-Open **Preview** to inspect each scene's character images and contact sheets. For an image-to-video sequence, compare the previous scene's last frame with the first frame of the saved clip to check continuity.
+Open **Preview** and select a scene. Check its reference count and use **Add Character…** or **Remove Character…** to adjust the cast. Double-click a thumbnail to inspect the input in your default viewer. Choose **Render Settings…** to review the planned prompt and output. For an image-to-video sequence, compare the previous scene's last frame with the first frame of the saved clip to check continuity.
+
+Select **Estimate Cost**, save the project, then choose **Start Generation**. Keep the window open as the scenes finish. Check the status log for the output path.
 
 Open **Player** to review the selected shot. Use the **Scene** list to switch clips and the timeline to check a cut. Look in `video/scenes/` for individual shots and `video/output/` for the assembled movie. If generation stops, reopen the saved project and inspect the unfinished scenes. The builder can reuse valid scene files. For a caption correction, keep the cached clips and review the updated render.
 

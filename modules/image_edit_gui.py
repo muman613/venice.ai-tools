@@ -4,8 +4,8 @@ import sys
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSettings, QSignalBlocker, Qt, QTimer, Slot
-from PySide6.QtGui import QImageReader, QPixmap
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSettings, QSignalBlocker, Qt, QTimer, QUrl, Slot
+from PySide6.QtGui import QDesktopServices, QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox,
     QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow,
@@ -28,6 +28,15 @@ from modules.video_project import project_root_for_asset
 
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp)"
 SAVE_FILTER = "PNG (*.png);;JPEG (*.jpg *.jpeg);;WebP (*.webp)"
+
+
+def open_in_image_viewer(path):
+    """Open an existing local image with the desktop's default app or raise OSError."""
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Image file is missing: {path}")
+    if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.absolute()))):
+        raise OSError(f"Could not open {path.name} in the default image viewer.")
 
 
 def selected_image_model(combo, model_class):

@@ -625,6 +625,11 @@ def reference_image_limit(model):
     ):
         return 0
 
+    constraints = model_constraints(model)
+    limit = constraints.get("max_reference_images", constraints.get("maxReferenceImages"))
+    if type(limit) is int and limit > 0:
+        return limit
+
     if model_id.startswith("wan-3"):
         return 10
 
@@ -2179,9 +2184,17 @@ Original video concept:
         """Build the Venice prompt with explicit continuity guidance."""
         if self.manual_plan:
             return segment.description
+        return self.compose_segment_prompt(
+            segment, model_id=self.video_model, has_source=bool(self.is_image_to_video and self.source_file),
+            reference_count=len(self.reference_files), character_prompt=self.character_prompt,
+        )
+
+    @staticmethod
+    def compose_segment_prompt(segment, *, model_id, has_source, reference_count, character_prompt=""):
+        """Compose a segment's prompt without opening files or starting a render."""
         lines = []
 
-        if self.is_image_to_video and self.source_file:
+        if has_source:
             lines.extend(
                 [
                     (
@@ -2215,16 +2228,9 @@ Original video concept:
                 ]
             )
 
-        if self.reference_files:
+        if reference_count:
             tags = ", ".join(
-                reference_image_tag(
-                    self.video_model,
-                    index,
-                )
-                for index in range(
-                    1,
-                    len(self.reference_files) + 1,
-                )
+                reference_image_tag(model_id, index) for index in range(1, reference_count + 1)
             )
             lines.append(
                 "Use the uploaded reference images as identity, "
@@ -2233,8 +2239,8 @@ Original video concept:
                 "the prompt refers to them."
             )
 
-        if self.character_prompt:
-            lines.append(self.character_prompt)
+        if character_prompt:
+            lines.append(character_prompt)
 
         if segment.first_frame_continuity:
             lines.append(

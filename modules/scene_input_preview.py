@@ -1,16 +1,19 @@
 """Display a video project's scene frames and character references in a scrollable gallery."""
 
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import av
-from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal, Slot
-from PySide6.QtGui import QImage, QImageReader, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, Signal, Slot
+from PySide6.QtGui import QIcon, QImage, QImageReader, QPixmap
+from PySide6.QtWidgets import (
+    QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+)
 
 from modules import mediaman
-from modules.image_edit_gui import ImagePreview
+from modules.image_edit_gui import ImagePreview, open_in_image_viewer
 from modules.title_preview import video_preview_image
+from modules.video_project import reference_image_tag
 
 
 def _read_image(path):
@@ -64,12 +67,14 @@ class _LoadRow(QRunnable):
 
 
 class _ImageRow(QWidget):
-    def __init__(self, captions, operation):
+    def __init__(self, gallery, captions, operation, *, paths=(), thumbnail=None):
         super().__init__()
+        self.thumbnail = thumbnail
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.tiles = []
-        for caption in captions:
+        self.open_buttons = []
+        for index, caption in enumerate(captions):
             column = QVBoxLayout()
             label = QLabel(caption)
             label.setTextFormat(Qt.PlainText)
@@ -80,6 +85,13 @@ class _ImageRow(QWidget):
             tile.setWordWrap(True)
             tile.setFixedHeight(240)
             column.addWidget(tile)
+            path = paths[index] if index < len(paths) else None
+            button = QPushButton("Open in Viewer")
+            button.setEnabled(False)
+            button.clicked.connect(lambda checked=False, preview=tile, source=path:
+                                   gallery.open_image(preview, source))
+            column.addWidget(button)
+            self.open_buttons.append(button)
             layout.addLayout(column, 1)
             self.tiles.append(tile)
         task = _LoadRow(operation)
@@ -92,6 +104,9 @@ class _ImageRow(QWidget):
             image = images[index] if index < len(images) else "Preview unavailable."
             if isinstance(image, QImage):
                 tile.set_pixmap(QPixmap.fromImage(image))
+                self.open_buttons[index].setEnabled(True)
+                if index == 0 and self.thumbnail is not None:
+                    self.thumbnail.setIcon(QIcon(tile.source))
             else:
                 tile.placeholder = image
                 tile.setText(image)
@@ -100,14 +115,55 @@ class _ImageRow(QWidget):
 class SceneInputPreview(QScrollArea):
     """Preview one scene's visual inputs and the first and last frames of its saved clip."""
 
+    viewer_error = Signal(str)
+
     def __init__(self, extract_final_frame):
         super().__init__()
         self.extract_final_frame = extract_final_frame
+        self.viewer_files = None
+        self.input_rows = []
+        self.thumbnails = QListWidget()
+        self.thumbnails.setAccessibleName("Scene input images in upload order")
+        self.thumbnails.setViewMode(QListView.IconMode)
+        self.thumbnails.setFlow(QListView.LeftToRight)
+        self.thumbnails.setWrapping(False)
+        self.thumbnails.setMovement(QListView.Static)
+        self.thumbnails.setIconSize(QSize(108, 64))
+        self.thumbnails.setGridSize(QSize(190, 92))
+        self.thumbnails.setFixedHeight(116)
+        self.thumbnails.itemClicked.connect(self._reveal_input)
+        self.thumbnails.itemDoubleClicked.connect(self._open_input)
         self.setWidgetResizable(True)
         self.clear()
 
+    def _reveal_input(self, item):
+        self.ensureWidgetVisible(self.input_rows[self.thumbnails.row(item)])
+
+    def _open_input(self, item):
+        row = self.input_rows[self.thumbnails.row(item)]
+        row.open_buttons[0].click()
+
+    def open_image(self, tile, path=None):
+        """Open a local source or retain a full-size preview of a derived image for the viewer."""
+        try:
+            if path is None:
+                if self.viewer_files is None:
+                    self.viewer_files = TemporaryDirectory(prefix="venice-scene-viewer-")
+                with NamedTemporaryFile(dir=self.viewer_files.name, suffix=".png", delete=False) as file:
+                    path = Path(file.name)
+                if not tile.source.save(str(path)):
+                    raise OSError("Could not save the preview image.")
+            open_in_image_viewer(path)
+        except OSError as exc:
+            self.viewer_error.emit(str(exc))
+
     def clear(self):
         """Discard the previous gallery and disconnect its pending image loads."""
+        for row in self.input_rows:
+            row.thumbnail = None
+        self.thumbnails.clear()
+        self.thumbnails.hide()
+        self.input_rows = []
         previous = self.takeWidget()
         if previous is not None:
             previous.deleteLater()
@@ -116,8 +172,14 @@ class SceneInputPreview(QScrollArea):
         self.rows.addStretch()
         self.setWidget(content)
 
-    def show_scene(self, *, clip, opening, previous, chained, first_scene, title, characters):
-        """Show local frames, project images and the selected characters in reference order."""
+    def _thumbnail(self, label):
+        item = QListWidgetItem(label)
+        item.setToolTip(f"{label}\nDouble-click to open in the default viewer.")
+        self.thumbnails.addItem(item)
+        return item
+
+    def show_scene(self, *, clip, opening, previous, chained, first_scene, title, characters, reference_model=""):
+        """Show scene frames and characters, with ordered thumbnails for a reference model."""
         self.clear()
         extract = self.extract_final_frame
 
@@ -145,23 +207,38 @@ class SceneInputPreview(QScrollArea):
         captions = ["First frame of saved clip" if chained else "Start frame", "Last frame"]
         if chained:
             captions.insert(0, "Start frame · Opening image" if first_scene else "Start frame · Previous scene")
-        self.rows.insertWidget(0, _ImageRow(captions, frames))
+        paths = [opening] if chained and first_scene else []
+        thumbnail = self._thumbnail(captions[0]) if chained else None
+        frame_row = _ImageRow(self, captions, frames, paths=paths, thumbnail=thumbnail)
+        self.rows.insertWidget(0, frame_row)
+        if thumbnail is not None:
+            self.input_rows.append(frame_row)
         assets = {}
         if opening and (not chained or not first_scene):
             assets["Opening image"] = opening
         if title:
             assets["Title card"] = title
         if assets:
-            self.rows.insertWidget(1, _ImageRow(assets, lambda _: [
+            self.rows.insertWidget(1, _ImageRow(self, assets, lambda _: [
                 _safe_image(video_preview_image, path) if path.suffix.lower() == ".mp4" else _read_image(path)
                 for path in assets.values()
-            ]))
+            ], paths=[path if path.suffix.lower() != ".mp4" else None for path in assets.values()]))
         for character in characters:
             views = character.reference_views
             if not views:
                 continue
             captions = [f"{character.display_name} · {view.title()}" for view, _ in views]
+            paths = [None if mediaman.remote(path) else path for _, path in views]
             if len(views) > 1:
                 captions.insert(0, f"{character.display_name} · Contact sheet")
-            row = _ImageRow(captions, lambda directory, source=character: _character_images(source, directory))
+                paths.insert(0, None)
+            thumbnail = None
+            if reference_model:
+                tag = reference_image_tag(reference_model, len(self.input_rows) + 1)
+                thumbnail = self._thumbnail(f"{tag} · {character.display_name}")
+            row = _ImageRow(self, captions, lambda directory, source=character: _character_images(source, directory),
+                            paths=paths, thumbnail=thumbnail)
+            if thumbnail is not None:
+                self.input_rows.append(row)
             self.rows.insertWidget(self.rows.count() - 1, row)
+        self.thumbnails.setVisible(bool(self.input_rows))

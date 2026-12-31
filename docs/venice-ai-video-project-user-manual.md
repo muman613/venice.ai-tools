@@ -328,10 +328,38 @@ Playback is available after the current background job finishes.
 ### Preview scene inputs
 
 Open **Preview** and choose a scene from the **Scene** list. This also selects
-the scene in **Scenes & Characters** and **Player**. Scroll down to inspect
-the opening image, title card and character images available for the scene.
+the scene in **Scenes & Characters** and **Player**. Check the model, duration,
+resolution, aspect ratio and cast above the images. If the builder can reuse
+the saved clip, the summary says **Saved clip will be reused**. Changes to a
+scene's cast affect new generation. To render a replacement, move the saved
+clip out of the scene cache first.
 
-![Preview showing a scene's start and last frames, Mara Vale's contact sheet and its three source images](../images/video-project/inputs.png)
+![Preview showing the reference count, tagged thumbnail, saved frames and Mara Vale's contact sheet and views](../images/video-project/inputs.png)
+
+Select **Render Settings…** to review the output filename, audio, title,
+subtitle settings and the prompt for a new clip. This includes the overall
+style, character descriptions and automatic continuity instructions. The
+dialog uses the current editor settings. Refresh models on **Project** to
+check the selected model's current capabilities.
+
+![Render Settings showing the output path, soundtrack choice and full scene prompt](../images/video-project/render-settings.png)
+
+Use **Add Character…** to choose a character from the shared or project
+library. **Remove Character…** removes the selection from this scene alone.
+Both controls update the same checkboxes in **Scenes & Characters**.
+Save the project to keep your changes.
+
+For **Reference-to-video**, the summary shows how many image slots the scene
+uses and the selected model's limit. A character with several views uses one
+slot. A character with a description alone uses none. At the limit, the picker
+offers only characters without images. If you switch to a model with a lower
+limit, the builder keeps the cast. For a new clip, the summary flags any
+excess. Remove characters with images or choose a model with more slots.
+
+The thumbnail strip shows the scene inputs in upload order. Click a thumbnail
+to find its larger preview. Double-click it or choose **Open in Viewer** below
+an image to open it in your desktop's default app. For a long cast, scroll
+horizontally through the strip. Scroll down to inspect other images and frames.
 
 - **Start frame** and **Last frame** show the first and last decoded frames of
   an independent scene's saved clip.
@@ -339,13 +367,16 @@ the opening image, title card and character images available for the scene.
   For later scenes it shows the preceding clip's final frame. Compare it with
   **First frame of saved clip** to check the transition. You can inspect the
   input before generating the new clip.
+  The opening frame is the single input thumbnail for this mode.
 - For each selected character, check the available front, side and back
   images. With multiple views, **Contact sheet** shows the combined reference
   used by **Reference-to-video**. A single view serves as its own reference.
 
 Missing files appear as messages in their image panels. Reopen **Preview** to
 refresh the images after editing a file. MediaMan views download to temporary
-storage for the preview. Opening this tab starts no Venice generation.
+storage for the preview. The viewer opens local source files directly and
+uses temporary PNG copies for extracted frames, remote images and contact
+sheets. Opening this tab starts no Venice generation.
 
 ## 6. Use the character library
 
