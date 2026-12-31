@@ -72,7 +72,7 @@ Before a paid request, check the model, number of outputs, duration and displaye
 
 ### Story Writer
 
-Run `venice-ai-story-writer`. Choose **New Project…** and name the project *Harbor story*. Leave both **.md** and **.html** checked under **Project output** to save each reply in both formats. Select **Refresh Models**, choose a chat model, and set **Max tokens** for the response. Start with genre **General** as shown below, or choose **None** for direct instructions. Use **Edit Genres** to save a style you want to reuse.
+Run `venice-ai-story-writer`. On the **Story** tab, choose **New Project…** and name the project *Harbor story*. Leave both **.md** and **.html** checked under **Project output** to save each reply in both formats. Select **Refresh Models**, choose a chat model, and set **Max tokens** for the response. Start with genre **General** as shown below, or choose **None** for direct instructions. Use **Edit Genres** to save a style you want to reuse.
 
 ![The Harbor Light project with both output formats selected and the first response saved.](../images/story-writer.png)
 
@@ -84,7 +84,13 @@ Enter this in **Request** and select **Send** or press Ctrl+Enter.
 
 Look for `Harbor story/markdown/Harbor story-1.md` and `Harbor story/html/Harbor story-1.html`. Read the result aloud. If the ending gives away too much, replace the request with *Keep the opening. Rewrite the final two sentences so the keeper recognizes the oar.* Send the revision to create the second pair of files. The conversation supplies the earlier draft.
 
-To resume later, choose *Harbor story* in **File → Recent Projects** or select its folder with **Open Project…**. The project keeps every submitted prompt and restores the request editor and active conversation. **Clear Prompt** keeps the conversation. **Clear Response** starts a fresh conversation and leaves the saved drafts on disk.
+Open **History** to compare the two versions. The list shows each iteration in submission order, with its time and the opening line of the reply. Select the first entry to reread the original ending, then select the second to see the revision. Check **Show prompt** to read the request above each reply. Drag the dividers to resize the list and the prompt. A request without a reply appears as **No reply**.
+
+![History shows the second reply with the revision prompt visible above it.](../images/story-writer-history.png)
+
+Return to **Story** to continue editing. Reviewing an earlier reply leaves the current draft and conversation intact. **Clear Prompt** keeps the conversation. **Clear Response** starts a fresh conversation and keeps every iteration in **History**.
+
+To resume later, choose *Harbor story* in **File → Recent Projects** or select its folder with **Open Project…**. The project restores the request editor, active conversation and full history. Without a project, the history lasts until you open or create a project or quit.
 
 Choose **Export Directory…** to set the folder for manual exports. Select **MD** under **Save as** and use **Save Story** to save the latest response as `keeper.md`. Use **Export Session** for the active conversation or select a speech model and voice and use **Save Audio** to write an MP3.
 

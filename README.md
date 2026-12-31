@@ -63,7 +63,7 @@ short descriptions and links to each user manual.
 | --- | --- | --- |
 | Project Browser | `venice-ai-project-browser` | Find project documents, inspect outputs and references, and launch the appropriate editor offline. |
 | Production Project | `venice-ai-production` | Import a Suno take and its lyrics, publish Audio Post-Processing mixes, and open portable NLVE timelines. |
-| Story Writer | `venice-ai-story-writer` | Write and revise stories, save numbered responses, and look up definitions, synonyms and homonyms. |
+| Story Writer | `venice-ai-story-writer` | Write and revise stories, review past replies and prompts, and look up definitions, synonyms and homonyms. |
 | Illustrated Story | `venice-ai-illustrated-story` | Edit Markdown with wrapped illustrations, optionally colorize story text and export the reviewed pages as PDF. |
 | Text Colorizer | `venice-ai-colorizer` | Highlight typed text or queued documents offline and view colorized HTML in the app. |
 | Image Generator | `venice-ai-image` | Generate image variants with model-aware dimensions, styles, and parameters. |
@@ -413,9 +413,9 @@ Start the application:
 venice-ai-story-writer
 ```
 
-Story Writer sizes the window to fit its controls and editors within the available screen space. On smaller displays, scroll to reach the remaining controls. Drag the divider between **Request** and **Response** to adjust their heights.
+The **Story** tab contains the writing and export controls. On smaller displays, scroll to reach the remaining controls. Drag the divider between **Request** and **Response** to adjust their heights.
 
-Select a word in **Request** or **Response** and press **Ctrl+Shift+D**, or choose **Tools → Dictionary & Thesaurus…**. Under **Source**, choose **Free Dictionary API** for English lookups without a key, or **Merriam-Webster** with either reference key or both. Type or confirm the word and select **Look up**. Open **Homonyms** to compare same-spelling entries and find words that sound alike. See the [lookup guide](docs/Creator%20User%20Manual.md#look-up-a-word).
+Select a word in **Request**, **Response** or **History** and press **Ctrl+Shift+D**, or choose **Tools → Dictionary & Thesaurus…**. Under **Source**, choose **Free Dictionary API** for English lookups without a key, or **Merriam-Webster** with either reference key or both. Type or confirm the word and select **Look up**. Open **Homonyms** to compare same-spelling entries and find words that sound alike. See the [lookup guide](docs/Creator%20User%20Manual.md#look-up-a-word).
 
 To keep a story across sessions, choose **New Project…** and enter a project name. New projects start with both **.md** and **.html** checked under **Project output**. For a project named `Harbor`, the first reply goes to `Harbor/markdown/Harbor-1.md` and `Harbor/html/Harbor-1.html`. Each file contains just that reply. Uncheck either format to save future replies in the other format alone. Each reply advances the number once.
 
@@ -433,7 +433,9 @@ The project saves each submitted prompt, the response, the current draft and exp
 
 The cost line estimates the next request's maximum USD cost from live model pricing. Input tokens are approximated locally and output cost is calculated from the selected maximum token count, so the actual cost may be lower.
 
-The prompt remains in the editor after generation. **Clear Prompt** clears the editor and keeps the conversation. **Clear Response** clears the display and starts a fresh conversation. A project retains earlier prompts, responses and numbered files after either action. Without a project, the conversation lasts for the current session.
+Open **History** and select an iteration to read its reply. Check **Show prompt** to see the submitted request above it. The latest iteration is selected by default. Return to **Story** to continue writing with the same draft and conversation.
+
+**Clear Prompt** clears the editor and keeps the conversation. **Clear Response** starts a fresh conversation and keeps past iterations in **History**. Reopening a project restores its full history. Without a project, history lasts until you switch projects or quit.
 
 Custom genres are stored in a JSON file beside the application's platform settings file. Standalone exports start in the shared Projects directory when available. Projects remember their manual export directory.
 

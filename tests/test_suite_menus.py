@@ -1569,10 +1569,86 @@ class SuiteMenuTests(unittest.TestCase):
             self.assertNotIn("Finish", third_html)
             self.assertNotIn("Second", third_html)
             self.assertFalse((markdown / "Harbor-3.md").exists())
+            self.assertEqual([window.tabs.tabText(i) for i in range(2)], ["Story", "History"])
+            self.assertIs(window.tabs.currentWidget(), window.story_tab)
+            window.tabs.setCurrentWidget(window.history_tab)
+            self.assertEqual(window.history_list.count(), 3)
+            self.assertEqual(window.history_list.currentRow(), 2)
+            self.assertTrue(window.history_prompt.isHidden())
+            window.history_list.setCurrentRow(0)
+            self.assertEqual(window.history_response.toPlainText(), "First")
+            window.show_prompt_checkbox.click()
+            self.assertFalse(window.history_prompt.isHidden())
+            self.assertEqual(window.history_prompt.toPlainText(), "Begin")
+            window.theme_actions["light"].trigger()
+            self.assertEqual(window.history_response.toPlainText(), "First")
+            self.assertEqual(window.story_markdown(), "# Third")
+            self.assertEqual(window.prompt_input.toPlainText(), "Finish")
+            window.tabs.setCurrentWidget(window.story_tab)
             with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
                 window.clear_response_button.click()
             self.assertFalse(module.StoryProject.load(root).history)
             self.assertEqual(len(module.StoryProject.load(root).entries), 3)
+            window.close_project_action.trigger()
+            self.assertEqual(window.history_list.count(), 0)
+            self.assertFalse(window.history_response.toPlainText())
+            self.assertFalse(window.history_prompt.toPlainText())
+            window.open_project(path=module.StoryProject.load(root).file)
+            self.assertEqual(window.history_list.count(), 3)
+            self.assertEqual(window.history_response.toPlainText(), "Third")
+            self.assertFalse(window.story_markdown())
+            messages = send("Start fresh", "# Fourth")
+            self.assertEqual([message["content"] for message in messages[1:]], ["Start fresh"])
+            self.assertEqual(window.history_list.count(), 4)
+            self.assertEqual(window.history_response.toPlainText(), "Fourth")
+
+    def test_story_writer_standalone_history(self):
+        """Keep standalone replies and unanswered prompts available after clearing the conversation."""
+        spec = next(s for s in self.specs if s[0] == "venice-ai-story-writer")
+        with tempfile.TemporaryDirectory() as directory, \
+                isolated_window(*spec[:3], Path(directory)) as (window, _):
+            window.show()
+            window.models_loaded_once = True
+            window.api_key_edit.setText("fixture")
+            window.prompt_input.setPlainText("Write <b>plain text</b>\nSecond line")
+            result = Mock()
+            result.json.return_value = {"choices": [{"message": {"content": "# First draft"}}]}
+
+            def wait_for_reply():
+                deadline = time.monotonic() + 5
+                while window.thread and time.monotonic() < deadline:
+                    self.app.processEvents()
+                    time.sleep(0.01)
+                self.assertIsNone(window.thread)
+
+            with patch.object(spec[1], "require_venice_api_key", return_value="fixture"), \
+                    patch.object(spec[1].requests, "post", return_value=result) as post, \
+                    patch.object(QMessageBox, "critical"):
+                window.send_button.click()
+                window.tabs.setCurrentWidget(window.history_tab)
+                self.assertIn("Generating", window.history_response.toPlainText())
+                wait_for_reply()
+                self.assertEqual(window.history_response.toPlainText(), "First draft")
+                window.history_response.setFocus()
+                QTest.keyClick(window.history_response, Qt.Key_Return, Qt.ControlModifier)
+                self.assertEqual(post.call_count, 1)
+                window.tabs.setCurrentWidget(window.story_tab)
+                window.prompt_input.setPlainText("Try again")
+                post.side_effect = spec[1].requests.Timeout()
+                window.send_button.click()
+                wait_for_reply()
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+                window.clear_response_button.click()
+            window.tabs.setCurrentWidget(window.history_tab)
+            self.assertEqual(window.history_list.count(), 2)
+            self.assertIn("No reply", window.history_response.toPlainText())
+            window.show_prompt_checkbox.click()
+            self.assertEqual(window.history_prompt.toPlainText(), "Try again")
+            window.history_list.setCurrentRow(0)
+            self.assertEqual(window.history_prompt.toPlainText(), "Write <b>plain text</b>\nSecond line")
+            self.assertEqual(window.history_response.toPlainText(), "First draft")
+            self.assertFalse(window.conversation_history)
+            self.assertIsNone(window.current_entry)
 
     def test_story_writer_word_lookup(self):
         """Check that a selected word yields separate results without changing the draft."""
