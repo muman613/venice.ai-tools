@@ -248,6 +248,11 @@ treatments, narration, and visual concepts can all begin here.
 The window opens at the layout's preferred size within the available display
 area. A movable divider lets you adjust the space for the request and response.
 
+**Tools → Dictionary & Thesaurus…** opens a separate window for the selected
+word or a typed search. Merriam-Webster provides definitions, synonyms and
+numbered homographs. The Carnegie Mellon Pronouncing Dictionary supplies
+local homophone matches. Writers can keep editing while a lookup runs.
+
 Story projects keep submitted prompts, responses, the current draft and the
 export directory. Reopen a project to continue the conversation. Each response
 has a number and a Markdown file, an HTML file or both in the project's

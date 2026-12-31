@@ -1574,6 +1574,40 @@ class SuiteMenuTests(unittest.TestCase):
             self.assertFalse(module.StoryProject.load(root).history)
             self.assertEqual(len(module.StoryProject.load(root).entries), 3)
 
+    def test_story_writer_word_lookup(self):
+        """Check that a selected word yields separate results without changing the draft."""
+        spec = next(s for s in self.specs if s[0] == "venice-ai-story-writer")
+        with tempfile.TemporaryDirectory() as directory, \
+                isolated_window(*spec[:3], Path(directory)) as (window, _):
+            window.show()
+            window.prompt_input.setPlainText("Across the sea")
+            window.story_display.setPlainText("The light faded.")
+            window.story_display.setFocus()
+            window.story_display.find("light")
+            window.lookup_action.trigger()
+            dialog = window.word_lookup
+            self.assertEqual(dialog.term.text(), "light")
+            dialog.dictionary_key.setText("dict-fixture")
+            dialog.thesaurus_key.setText("thes-fixture")
+            response = Mock(status_code=200)
+            response.json.return_value = [
+                {"meta": {"id": "light:1", "syns": [["glow"]]}, "hom": 1, "shortdef": ["illumination"]},
+                {"meta": {"id": "light:2", "syns": [["airy"]]}, "hom": 2, "shortdef": ["of little weight"]},
+            ]
+            with patch("modules.word_lookup.requests.get", return_value=response) as get:
+                dialog.button.click()
+                self.assertTrue(dialog.worker.wait(5000))
+                self.app.processEvents()
+                self.assertEqual([call.kwargs["params"]["key"] for call in get.call_args_list],
+                                 ["dict-fixture", "thes-fixture"])
+            self.assertIn("illumination", dialog.definitions.toPlainText())
+            self.assertIn("airy", dialog.synonyms.toPlainText())
+            self.assertIn("of little weight", dialog.homonyms.toPlainText())
+            self.assertIn("lite", dialog.homonyms.toPlainText())
+            self.assertEqual(window.prompt_input.toPlainText(), "Across the sea")
+            self.assertEqual(window.story_display.toPlainText(), "The light faded.")
+            dialog.close()
+
     def test_story_writer_restyles_existing_response_without_changing_content(self):
         """Switch the live rich-text response while leaving its saved Markdown intact."""
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-story-writer")

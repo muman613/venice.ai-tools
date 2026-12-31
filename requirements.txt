@@ -1,5 +1,6 @@
 PySide6>=6.7
 requests>=2.32
+cmudict>=1.1,<2
 Pillow>=10.0
 mutagen>=1.47,<2
 ffmpeg-python>=0.2
