@@ -1724,7 +1724,10 @@ class ProjectWindow(QMainWindow):
         self.player_seek.valueChanged.connect(self.preview_player.setPosition)
         self.player_time = QLabel("00:00 / 00:00")
         self.player_mute = QCheckBox("Mute")
-        self.player_mute.toggled.connect(self.preview_audio.setMuted)
+        if self.preview_audio is None:
+            self.player_mute.setEnabled(False)
+        else:
+            self.player_mute.toggled.connect(self.preview_audio.setMuted)
         controls.addWidget(self.player_play)
         controls.addWidget(self.player_stop)
         controls.addWidget(self.player_seek, 1)
