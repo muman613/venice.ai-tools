@@ -275,7 +275,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 
 | Application or utility | Entry point | Principal shared dependencies |
 | --- | --- | --- |
-| Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `story_project` for history and exports, `tts` for narration. Venice chat runs in the script. |
+| Story Writer | [venice-ai-story-writer.py](../venice-ai-story-writer.py) | `story_project` for history and exports, `word_lookup` for references, `tts` for narration. Venice chat runs in the script. |
 | Project Browser | [venice-ai-project-browser.py](../venice-ai-project-browser.py) | `project_browser`, `project_browser_gui`, `suite_storage`, `qt_worker` and `qt_menus`. |
 | Illustrated Story | [venice-ai-illustrated-story.py](../venice-ai-illustrated-story.py) | `illustrated_story_project`, `illustrated_story`, `markdown_converter`, `dictionary_menu`, `colorizer`, WeasyPrint and Qt PDF. |
 | Image Generator | [venice-ai-image.py](../venice-ai-image.py) | `venice_pricing`, `tts` (credentials), `video_project` (character library). |
@@ -3175,6 +3175,18 @@ separately from invalid input and external process errors. Keep the saved
 timeline available for retry.
 
 ## 25. Story Writer projects
+
+### Word lookup
+
+[modules/word_lookup.py](../modules/word_lookup.py) provides synchronous reference lookups. `reference_key(name)` reads a named environment variable, then the suite's local environment files, and returns an empty string when missing. The dialog uses `MERRIAM_WEBSTER_DICTIONARY_KEY` and `MERRIAM_WEBSTER_THESAURUS_KEY`.
+
+`lookup_reference(word, reference, key)` accepts `"collegiate"` or `"thesaurus"` and returns a `LookupResult` with tuples of `entries` and spelling `suggestions`, plus an `error` string. A missing key returns an error without a request. Each `WordEntry` has a headword `word`, part of speech `part`, optional homograph `number`, a tuple of short `definitions` and a tuple of `synonyms` groups. The [Merriam-Webster JSON guide](https://dictionaryapi.com/products/json) describes the source fields.
+
+`homophones(word)` returns a sorted tuple of other spellings sharing a pronunciation, including stress, in the local `cmudict` data. The first call builds a process-wide index.
+
+`StoryWriterWindow.open_word_lookup()` opens a modeless `WordLookupDialog(parent)` from [modules/word_lookup_dialog.py](../modules/word_lookup_dialog.py). Its `open_for(word)` method fills the search field. `lookup()` runs the two references and local match in a `RequestWorker`. Keys and results stay in the dialog for the session.
+
+### Project storage
 
 [modules/story_project.py](../modules/story_project.py) stores a version 1
 `project.venice-story-writer-project.json` beside the project’s resource folders. `StoryProject.create(parent, name)` creates or reuses a named folder.

@@ -88,6 +88,17 @@ To resume later, choose *Harbor story* in **File → Recent Projects** or select
 
 Choose **Export Directory…** to set the folder for manual exports. Select **MD** under **Save as** and use **Save Story** to save the latest response as `keeper.md`. Use **Export Session** for the active conversation or select a speech model and voice and use **Save Audio** to write an MP3.
 
+#### Look up a word
+
+Register with [Merriam-Webster](https://dictionaryapi.com/) and request a key for Merriam-Webster's Collegiate® Dictionary, a key for Merriam-Webster's Collegiate Thesaurus, or both. Each key works with its own reference. You can use the lookup window without a Venice key or an open project.
+
+1. Select *light* in **Response** or place the cursor inside a word in **Request**. Press **Ctrl+Shift+D** or choose **Tools → Dictionary & Thesaurus…**. You can type a different word or phrase in the search box.
+2. Enter the keys in **Dictionary key** and **Thesaurus key**. The fields are masked. Story Writer keeps keys you type in memory until you quit. To prefill the fields at startup, set `MERRIAM_WEBSTER_DICTIONARY_KEY` and `MERRIAM_WEBSTER_THESAURUS_KEY` in your environment or a local `.env` or `venice.env` file in the working directory or application folder.
+3. Select **Look up** or press **Enter**. Story Writer sends the search term to each configured reference. **Definitions** shows the dictionary entries. **Synonyms** groups alternatives by meaning. Select a linked word or spelling suggestion to search again.
+4. Open **Homonyms** to compare the numbered dictionary entries for *light*. Search for *sea* to see *see* among the homophones. Story Writer finds these matches locally using American English pronunciations from the Carnegie Mellon Pronouncing Dictionary.
+
+![The Synonyms tab shows alternatives for different meanings of light using sample results.](../images/story-writer-lookup.png)
+
 ### Illustrated Story
 
 Illustrated Story copies imported resources into its project. Run

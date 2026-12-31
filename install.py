@@ -163,7 +163,7 @@ def _build_release(release, destination):
     icons = release / "icons"
     for directory in (app / "modules", bin_dir, icons):
         directory.mkdir(parents=True)
-    for pattern in ("*.py", "sample-patterns.json"):
+    for pattern in ("*.py", "sample-patterns.json", "merriam-webster.png"):
         for module in (SOURCE / "modules").glob(pattern):
             shutil.copyfile(module, app / "modules" / module.name)
     for command in COMMANDS:

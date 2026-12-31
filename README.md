@@ -63,7 +63,7 @@ short descriptions and links to each user manual.
 | --- | --- | --- |
 | Project Browser | `venice-ai-project-browser` | Find project documents, inspect outputs and references, and launch the appropriate editor offline. |
 | Production Project | `venice-ai-production` | Import a Suno take and its lyrics, publish Audio Post-Processing mixes, and open portable NLVE timelines. |
-| Story Writer | `venice-ai-story-writer` | Write and revise stories in projects with numbered Markdown and HTML responses. |
+| Story Writer | `venice-ai-story-writer` | Write and revise stories, save numbered responses, and look up definitions, synonyms and homonyms. |
 | Illustrated Story | `venice-ai-illustrated-story` | Edit Markdown with wrapped illustrations, optionally colorize story text and export the reviewed pages as PDF. |
 | Text Colorizer | `venice-ai-colorizer` | Apply a dictionary to a queue of text, Markdown and HTML documents and save colorized HTML reports offline. |
 | Image Generator | `venice-ai-image` | Generate image variants with model-aware dimensions, styles, and parameters. |
@@ -414,6 +414,8 @@ venice-ai-story-writer
 ```
 
 Story Writer sizes the window to fit its controls and editors within the available screen space. On smaller displays, scroll to reach the remaining controls. Drag the divider between **Request** and **Response** to adjust their heights.
+
+Select a word in **Request** or **Response** and press **Ctrl+Shift+D**, or choose **Tools → Dictionary & Thesaurus…**. Enter either Merriam-Webster key or both and select **Look up**. You can also type a word or phrase in the lookup window. See the [key setup and lookup guide](docs/Creator%20User%20Manual.md#look-up-a-word).
 
 To keep a story across sessions, choose **New Project…** and enter a project name. New projects start with both **.md** and **.html** checked under **Project output**. For a project named `Harbor`, the first reply goes to `Harbor/markdown/Harbor-1.md` and `Harbor/html/Harbor-1.html`. Each file contains just that reply. Uncheck either format to save future replies in the other format alone. Each reply advances the number once.
 

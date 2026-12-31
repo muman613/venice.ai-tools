@@ -50,6 +50,7 @@ from modules.tts import (
 )
 from modules.qt_credentials import api_key_field
 from modules.story_project import ChatEntry, StoryProject
+from modules.word_lookup_dialog import WordLookupDialog
 from modules.venice_credentials import has_venice_credentials, require_venice_api_key, CredentialError
 from modules.venice_budget import ProjectBudget
 from modules.suite_storage import project_directory, output_directory
@@ -718,6 +719,11 @@ class StoryWriterWindow(QMainWindow):
         self.recent_projects = RecentProjects(
             self.file_menu, self.settings, self.open_project_action, self.open_project, kind="venice-story-writer"
         )
+        self.word_lookup = None
+        tools_menu = self.menuBar().addMenu("&Tools")
+        self.lookup_action = tools_menu.addAction(
+            "Dictionary && Thesaurus…", self.open_word_lookup, "Ctrl+Shift+D"
+        )
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Story Writer",
                        "Write and revise stories with Venice text models, export documents and create narration.")
@@ -853,6 +859,21 @@ class StoryWriterWindow(QMainWindow):
 
         if self.api_key_edit.text().strip():
             self.refresh_models()
+
+    def open_word_lookup(self):
+        """Open the reference window with the current selection or word under the cursor."""
+        editor = self.focusWidget()
+        if editor not in (self.prompt_input, self.story_display):
+            editor = self.prompt_input
+        cursor = editor.textCursor()
+        if not cursor.hasSelection():
+            cursor.select(QTextCursor.WordUnderCursor)
+        word = cursor.selectedText().strip()
+        if len(word) > 100 or "\u2029" in word:
+            word = ""
+        if self.word_lookup is None:
+            self.word_lookup = WordLookupDialog(self)
+        self.word_lookup.open_for(word)
 
     def build_layout(self):
         """Assemble the form, editor, and command controls."""
@@ -1918,6 +1939,10 @@ class StoryWriterWindow(QMainWindow):
 
     def closeEvent(self, event):
         """Prevent closing while background work is active."""
+        if self.word_lookup and self.word_lookup.worker:
+            self.status_label.setText("Wait for the word lookup to finish before closing.")
+            event.ignore()
+            return
         if self.thread:
             QMessageBox.warning(
                 self,

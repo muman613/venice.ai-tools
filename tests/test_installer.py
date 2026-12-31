@@ -146,6 +146,7 @@ class InstallerTests(unittest.TestCase):
         shutil.copytree(install.SOURCE / "images/logos", self.source / "images/logos")
         (self.source / "modules/demo.py").write_text('MESSAGE = "shared fixture"\n')
         shutil.copyfile(install.SOURCE / "modules/sample-patterns.json", self.source / "modules/sample-patterns.json")
+        shutil.copyfile(install.SOURCE / "modules/merriam-webster.png", self.source / "modules/merriam-webster.png")
         self.requirements = self.source / "requirements.txt"
         self.requirements.touch()
         for command in install.COMMANDS:
@@ -175,6 +176,8 @@ class InstallerTests(unittest.TestCase):
         release = current.resolve()
         self.assertEqual((current / "app/modules/sample-patterns.json").read_bytes(),
                          (self.source / "modules/sample-patterns.json").read_bytes())
+        self.assertEqual((current / "app/modules/merriam-webster.png").read_bytes(),
+                         (self.source / "modules/merriam-webster.png").read_bytes())
         commands = {script.stem for script in install.SOURCE.glob("*.py")} - {"install", "install_gui", "build-deb"}
         self.assertEqual({path.name for path in (current / "bin").iterdir()}, commands)
         for filename in ("LICENSE", "COPYING.GPL", "NOTICE"):
