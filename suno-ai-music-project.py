@@ -250,7 +250,7 @@ class LibrarySortItem(QTableWidgetItem):
 
 
 class SunoLibraryDialog(QDialog):
-    """Browse the authenticated library and import selected tracks into the open project."""
+    """Browse the authenticated library and import selected tracks when a project is open."""
 
     LABELS = {"checking": "Checking…", "unchecked": "Not checked", "available": "Free",
               "requires_credit": "Requires credit", "processing": "Preparing", "unavailable": "Unavailable"}
@@ -289,6 +289,7 @@ class SunoLibraryDialog(QDialog):
         self.table = QTableWidget(0, self.ID + 1)
         self.table.setHorizontalHeaderLabels(["Title", "Created", "Duration", "Download", "In project",
                                               "Style", "Visibility", "Track ID"])
+        self.table.setColumnHidden(self.LOCAL, project is None)
         self.table.verticalHeader().hide()
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
@@ -313,6 +314,8 @@ class SunoLibraryDialog(QDialog):
         buttons = QHBoxLayout()
         self.count = QLabel()
         buttons.addWidget(self.count)
+        if project is None:
+            buttons.addWidget(QLabel("Open or create a project to download tracks."))
         buttons.addStretch()
         self.download_button = QPushButton("Download Selected")
         self.download_button.clicked.connect(self.download_selected)
@@ -386,6 +389,8 @@ class SunoLibraryDialog(QDialog):
         self._filter_rows()
 
     def _local_formats(self, track_id):
+        if self.project is None:
+            return ""
         existing = self.project.find_take(track_id)
         if existing is None:
             return ""
@@ -426,11 +431,13 @@ class SunoLibraryDialog(QDialog):
         self.format.setEnabled(not busy)
         self.stop_button.setEnabled(busy and not self.worker.cancel.is_set())
         self.table.setEnabled(not busy or (not self.worker.download and not self.worker.cancel.is_set()))
-        self.download_button.setEnabled(self.table.isEnabled() and selected > 0)
+        self.download_button.setEnabled(self.project is not None and self.table.isEnabled() and selected > 0)
         self.filter.setEnabled(self.table.isEnabled())
 
     def download_selected(self):
         """Download the visible selection, requesting consent for each credit-required track."""
+        if self.project is None:
+            return
         tracks = self._selected()
         if not tracks:
             return
@@ -774,7 +781,9 @@ class MusicProjectWindow(QMainWindow):
         self.save_button.clicked.connect(self.save_project)
         self.folder_button = QPushButton("Open Folder")
         self.folder_button.clicked.connect(self.open_folder)
-        for button in (self.new_button, self.open_button, self.save_button, self.folder_button):
+        self.library_button = QPushButton("Suno Library…")
+        self.library_button.clicked.connect(self.library_action.trigger)
+        for button in (self.new_button, self.open_button, self.save_button, self.folder_button, self.library_button):
             top.addWidget(button)
         top.addStretch()
         self.account_label = QLabel("Suno account: not checked")
@@ -783,7 +792,7 @@ class MusicProjectWindow(QMainWindow):
         top.addWidget(self.account_label)
         top.addWidget(self.connect_button)
         layout.addLayout(top)
-        self.project_label = QLabel("Create or open a project to start.")
+        self.project_label = QLabel("Create or open a project to write songs or download tracks.")
         self.project_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.project_label.setWordWrap(True)
         layout.addWidget(self.project_label)
@@ -1028,7 +1037,8 @@ class MusicProjectWindow(QMainWindow):
         self.save_action.setEnabled(active and not busy)
         self.save_button.setEnabled(active and not busy)
         self.folder_action.setEnabled(active)
-        self.library_action.setEnabled(active and not busy)
+        self.library_action.setEnabled(not busy)
+        self.library_button.setEnabled(self.library_action.isEnabled())
         self.drums_action.setEnabled(active and not busy)
         self.folder_button.setEnabled(active)
         self.editor.setEnabled(active and not busy)
@@ -1222,8 +1232,8 @@ class MusicProjectWindow(QMainWindow):
             QMessageBox.warning(self, "Cannot open project", str(exc))
 
     def open_library(self):
-        """Import library tracks and select the last saved take in the project history."""
-        if self.project is None or self.worker or not self.save_project():
+        """Browse the library and select the last imported take when a project is open."""
+        if self.worker or (self.project is not None and not self.save_project()):
             return
         dialog = SunoLibraryDialog(self.project, self)
         dialog.exec()

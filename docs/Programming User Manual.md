@@ -1726,6 +1726,12 @@ The CLI and **File → Suno Library…** share the client and metadata helpers i
 [modules/suno_library.py](../modules/suno_library.py). The CLI keeps its SQLite
 catalog and command dispatch in `suno-library.py`.
 
+`MusicProjectWindow.open_library()` opens `SunoLibraryDialog(project, parent)`
+even when `project` is `None`. The startup `library_button` triggers the same
+`library_action` as the File menu. Browsing checks download offers without
+spending credits. The dialog enables downloads only with an active
+`MusicProject` and a visible selection.
+
 | Library API | Behavior |
 | --- | --- |
 | `await SunoClient.discover(session, *, cancel=None)` | Discovers permitted library tools. A supplied threading event stops subsequent calls when set. |

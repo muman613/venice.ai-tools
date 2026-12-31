@@ -72,8 +72,9 @@ ready to review and share.
    downloads, where available under the connected account, stay organized with
    the project and its corresponding lyric files. **Song Draft** holds the
    writing and generation controls. **Takes** shows downloads and playback.
-   Use **File → Suno Library…** to sort existing tracks by date or duration,
-   filter by download cost and import selected audio and lyrics into the project.
+   Use **Suno Library…** on the main window to browse tracks before opening a
+   project. Sort by date or duration, filter by download cost and import selected
+   audio and lyrics into an open project.
 3. **Enhance the soundtrack.** Import recorded demos or generated music in Audio Post-Processing. Position recordings, separate vocals and instruments, adjust the mix and effects independently, and export the refined soundtrack.
 4. **Establish the visual identity.** In **Cover Art**, generate a Venice image
    for a selected take and embed it in the MP3. For WAV-only takes, the app
