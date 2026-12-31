@@ -3207,9 +3207,11 @@ timeline available for retry.
 
 `lookup_reference(word, reference, key)` accepts `"collegiate"` or `"thesaurus"` and returns a `LookupResult` with tuples of `entries` and spelling `suggestions`, plus an `error` string. A missing key returns an error without a request. Each `WordEntry` has a headword `word`, part of speech `part`, optional homograph `number`, a tuple of short `definitions` and a tuple of `synonyms` groups. The [Merriam-Webster JSON guide](https://dictionaryapi.com/products/json) describes the source fields.
 
+`lookup_free_dictionary(word)` sends a single keyless English request to [Free Dictionary API](https://dictionaryapi.dev/) and returns a `LookupResult` for both tabs. Each `WordEntry` represents one part of speech. Its `source_entry` is the one-based position of the original entry in the response. Several parts of speech can share that position. The `phonetic` string holds a pronunciation when supplied. The `synonyms` tuple aligns with `definitions`, including empty groups. The `part_synonyms` tuple holds broader alternatives after removing words already listed for individual definitions. The result's `source_urls`, `license_name` and `license_url` supply attribution links.
+
 `homophones(word)` returns a sorted tuple of other spellings sharing a pronunciation, including stress, in the local `cmudict` data. The first call builds a process-wide index.
 
-`StoryWriterWindow.open_word_lookup()` opens a modeless `WordLookupDialog(parent)` from [modules/word_lookup_dialog.py](../modules/word_lookup_dialog.py). Its `open_for(word)` method fills the search field. `lookup()` runs the two references and local match in a `RequestWorker`. Keys and results stay in the dialog for the session.
+`StoryWriterWindow.open_word_lookup()` opens a modeless `WordLookupDialog(parent)` from [modules/word_lookup_dialog.py](../modules/word_lookup_dialog.py). Its `open_for(word)` method fills the search field. The `source` combo box defaults to `"webster"` and also accepts `"free"` as item data. `lookup()` runs the selected lookup and local match in a `RequestWorker`. Changing sources clears the results and retains the term and masked keys. The homograph display uses Merriam-Webster's `number` or compares distinct free source entries with the same spelling.
 
 ### Project storage
 

@@ -415,7 +415,7 @@ venice-ai-story-writer
 
 Story Writer sizes the window to fit its controls and editors within the available screen space. On smaller displays, scroll to reach the remaining controls. Drag the divider between **Request** and **Response** to adjust their heights.
 
-Select a word in **Request** or **Response** and press **Ctrl+Shift+D**, or choose **Tools → Dictionary & Thesaurus…**. Enter either Merriam-Webster key or both and select **Look up**. You can also type a word or phrase in the lookup window. See the [key setup and lookup guide](docs/Creator%20User%20Manual.md#look-up-a-word).
+Select a word in **Request** or **Response** and press **Ctrl+Shift+D**, or choose **Tools → Dictionary & Thesaurus…**. Under **Source**, choose **Free Dictionary API** for English lookups without a key, or **Merriam-Webster** with either reference key or both. Type or confirm the word and select **Look up**. Open **Homonyms** to compare same-spelling entries and find words that sound alike. See the [lookup guide](docs/Creator%20User%20Manual.md#look-up-a-word).
 
 To keep a story across sessions, choose **New Project…** and enter a project name. New projects start with both **.md** and **.html** checked under **Project output**. For a project named `Harbor`, the first reply goes to `Harbor/markdown/Harbor-1.md` and `Harbor/html/Harbor-1.html`. Each file contains just that reply. Uncheck either format to save future replies in the other format alone. Each reply advances the number once.
 
