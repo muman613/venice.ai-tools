@@ -154,7 +154,8 @@ The **Video Project Builder** gives creators scene-by-scene control over a
 long-form visual production. Choose an overall visual style and recurring
 characters. **Plan Scene Prompts…** uses timed lyrics and an optional brief
 to replace every scene prompt. The current queue determines the cuts and
-the length of each shot.
+the length of each shot. **Player** plays the selected scene's saved clip and
+keeps its scene selector in sync with the queue.
 Text-to-video, image-to-video, and reference-to-video models open up different
 approaches to visual storytelling.
 The **Project** tab's **Refresh Models** button updates the video and title

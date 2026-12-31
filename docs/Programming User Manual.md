@@ -1304,6 +1304,14 @@ In `ProjectWindow`, the **Project** tab's `refresh_models_button` triggers
 `load_models()` to fetch video and title image choices in the background.
 The editor disables both controls during discovery and generation.
 
+`ProjectWindow.build_player_tab()` connects the scene selector to the queue.
+`tab_changed(index)` starts `preview_selected_scene()` when **Player** opens and
+releases the clip when the user leaves. Independent clips use `scene_clip_path()`
+with the current framing and plan key. For Image-to-video,
+`scan_existing_scene_clips()` can identify the cached sequence from the saved
+model ID and framing before a catalog refresh. The player uses the validated
+path in `ready_scene_paths` for the selected scene.
+
 ## 10. Video project wizard
 
 Source file [modules/project_wizard.py](../modules/project_wizard.py).

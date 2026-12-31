@@ -68,8 +68,8 @@ their advertised settings from Venice automatically. In keyring mode, choose
 on the **Project** tab to request the catalog and unlock if necessary. You can set up
 a project offline with the built-in default and refresh before rendering.
 
-The window is divided into five tabs: **Project**, **Scenes & Characters**,
-**Music & Subtitles**, **Render**, and **Status**.
+The window has six tabs. Use **Project**, **Scenes & Characters**, **Player**,
+**Music & Subtitles**, **Render** and **Status** to move between tasks.
 Use the **New Project** button or **File → New Project…** to reopen the wizard.
 The app asks before discarding unsaved edits when you start or open a project.
 The application fits the window to the active display; scroll the tab workspace
@@ -303,6 +303,27 @@ For independent scenes that need to cut naturally together, describe the
 ending state in the first prompt and repeat it as the starting state in the
 next prompt. In Image-to-video, describe the action that continues from the
 frame the application supplies.
+
+### Preview a scene
+
+Select a scene in **Scenes & Characters** and choose **Preview Selected Scene**
+or open **Player**. The selected scene's local MP4 plays automatically. Choose
+another scene from the **Scene** list to play it and update the queue selection.
+
+![The Player tab playing scene 2 with the scene selector, playback controls and timeline](../images/video-project/player.png)
+
+Choose **Pause** to hold the current frame and **Play** to resume. Drag the
+slider to seek or choose **Stop** to return to the beginning. **Mute** silences
+the clip. Leaving **Player** stops playback.
+
+The player uses the audio embedded in the scene file. To hear the project
+soundtrack, use the play button on **Project**. The final soundtrack mix,
+title and subtitles appear in the assembled video.
+
+If a clip is missing, **Player** shows a message. You can choose another scene
+without starting generation. For Image-to-video, the builder checks the saved
+opening image and the sequence of clips leading up to the selected scene.
+Playback is available after the current background job finishes.
 
 ## 6. Use the character library
 
