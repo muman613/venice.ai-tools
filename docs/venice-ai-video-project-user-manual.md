@@ -68,7 +68,7 @@ their advertised settings from Venice automatically. In keyring mode, choose
 on the **Project** tab to request the catalog and unlock if necessary. You can set up
 a project offline with the built-in default and refresh before rendering.
 
-The window has six tabs. Use **Project**, **Scenes & Characters**, **Player**,
+The window has seven tabs. Use **Project**, **Scenes & Characters**, **Preview**, **Player**,
 **Music & Subtitles**, **Render** and **Status** to move between tasks.
 Use the **New Project** button or **File → New Project…** to reopen the wizard.
 The app asks before discarding unsaved edits when you start or open a project.
@@ -324,6 +324,28 @@ If a clip is missing, **Player** shows a message. You can choose another scene
 without starting generation. For Image-to-video, the builder checks the saved
 opening image and the sequence of clips leading up to the selected scene.
 Playback is available after the current background job finishes.
+
+### Preview scene inputs
+
+Open **Preview** and choose a scene from the **Scene** list. This also selects
+the scene in **Scenes & Characters** and **Player**. Scroll down to inspect
+the opening image, title card and character images available for the scene.
+
+![Preview showing a scene's start and last frames, Mara Vale's contact sheet and its three source images](../images/video-project/inputs.png)
+
+- **Start frame** and **Last frame** show the first and last decoded frames of
+  an independent scene's saved clip.
+- For **Image-to-video**, **Start frame** shows the opening image in scene 1.
+  For later scenes it shows the preceding clip's final frame. Compare it with
+  **First frame of saved clip** to check the transition. You can inspect the
+  input before generating the new clip.
+- For each selected character, check the available front, side and back
+  images. With multiple views, **Contact sheet** shows the combined reference
+  used by **Reference-to-video**. A single view serves as its own reference.
+
+Missing files appear as messages in their image panels. Reopen **Preview** to
+refresh the images after editing a file. MediaMan views download to temporary
+storage for the preview. Opening this tab starts no Venice generation.
 
 ## 6. Use the character library
 
