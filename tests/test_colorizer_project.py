@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from modules.colorizer import DEFAULT_DICTIONARY, load_config
-from modules.colorizer_project import ColorizerProject
+from modules.colorizer_project import ColorizerProject, ReportStyle
 
 
 class ColorizerProjectTests(unittest.TestCase):
@@ -110,6 +110,28 @@ class ColorizerProjectTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             job.render(self.groups)
         self.assertEqual(job.output.read_text(), previous)
+
+    def test_report_style_defaults_and_validation(self):
+        """Keep version 1 reports readable and reject malformed or unsafe style values."""
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        data.pop("report_style")
+        self.path.write_text(json.dumps(data), encoding="utf-8")
+        restored = ColorizerProject.load(self.path)
+        self.assertEqual(restored.style, ReportStyle())
+        restored.add_files([self.root / "chapter.md"])
+        job = restored.jobs[0]
+        job.render(self.groups, style=restored.style)
+        html = job.output.read_text(encoding="utf-8")
+        self.assertIn("font-family: Helvetica, Arial, sans-serif;", html)
+        self.assertIn("font-size: 12pt;", html)
+        self.assertIn("font-size: 18pt;", html)
+        self.assertIn("background: #ffffff;", html)
+        for invalid in (None, {"font_family": "</style>"}, {"font_size": True},
+                        {"font_size": 200}, {"background": "unknown"}):
+            data["report_style"] = invalid
+            self.path.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                ColorizerProject.load(self.path)
 
     def test_invalid_outputs(self):
         """Reject a manifest that targets files outside the project's output directory."""

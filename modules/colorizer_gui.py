@@ -3,15 +3,15 @@
 from collections import deque
 from pathlib import Path
 
-from PySide6.QtCore import QLockFile, QSettings, QThread, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QKeySequence
+from PySide6.QtCore import QLockFile, QSettings, QSignalBlocker, QThread, Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QFontDatabase, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMenu,
-    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem,
+    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
     QTabWidget, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
 )
 
-from modules.colorizer_project import ColorizerProject, colorize_document, save_draft
+from modules.colorizer_project import ColorizerProject, ReportStyle, colorize_document, save_draft
 from modules.dictionary_menu import DictionaryMenu
 from modules.document_queue import stored_path
 from modules.suite_storage import project_directory
@@ -27,17 +27,18 @@ MARKDOWN_FILTER = "Markdown (*.md)"
 class ColorizerWorker(QThread):
     """Render one document off the GUI thread, leaving queue updates to the window."""
 
-    def __init__(self, job, groups, frequencies, parent):
+    def __init__(self, job, groups, frequencies, parent, *, style=ReportStyle()):
         super().__init__(parent)
         self.job = job
         self.groups = groups
         self.frequencies = frequencies
+        self.style = style
         self.error = ""
 
     def run(self):
         """Render the report or retain the error for the failed queue row."""
         try:
-            self.job.render(self.groups, include_frequencies=self.frequencies)
+            self.job.render(self.groups, include_frequencies=self.frequencies, style=self.style)
         except Exception as exc:
             self.error = str(exc) or type(exc).__name__
 
@@ -54,6 +55,7 @@ class ColorizerWindow(QMainWindow):
         self._worker = None
         self._pending = deque()
         self._groups = None
+        self._preview_input = None
         self._dirty = False
         self.setWindowTitle("Venice AI Text Colorizer")
         self.resize(960, 580)
@@ -93,6 +95,32 @@ class ColorizerWindow(QMainWindow):
         options.addWidget(self.frequencies)
         options.addStretch()
         layout.addLayout(options)
+
+        appearance = QHBoxLayout()
+        self.font_combo = QComboBox()
+        self.font_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.font_combo.setMinimumContentsLength(18)
+        self.font_combo.addItem("Default")
+        for family in QFontDatabase.families():
+            self.font_combo.addItem(family, family)
+        self.font_size = QSpinBox()
+        self.font_size.setRange(0, 144)
+        self.font_size.setSpecialValueText("Default")
+        self.font_size.setSuffix(" pt")
+        self.background_combo = QComboBox()
+        self.background_combo.addItem("Light", "light")
+        self.background_combo.addItem("Dark", "dark")
+        for label, widget in (("Font", self.font_combo), ("Size", self.font_size),
+                              ("Background", self.background_combo)):
+            caption = QLabel(label)
+            caption.setBuddy(widget)
+            appearance.addWidget(caption)
+            appearance.addWidget(widget)
+        appearance.addStretch()
+        layout.addLayout(appearance)
+        self.font_combo.currentIndexChanged.connect(self._settings_changed)
+        self.font_size.valueChanged.connect(self._settings_changed)
+        self.background_combo.currentIndexChanged.connect(self._settings_changed)
 
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs)
@@ -217,13 +245,20 @@ class ColorizerWindow(QMainWindow):
         self._lock = lock
         self.project = project
         self.project_path = path
+        self._preview_input = None
         self.preview.clear()
         self.tabs.setCurrentWidget(self.queue_tab)
         self.project_label.setText(f"{path.parent.name}    •    {project.output_dir}")
         self._groups = None
-        self.frequencies.blockSignals(True)
-        self.frequencies.setChecked(project.include_frequencies)
-        self.frequencies.blockSignals(False)
+        with QSignalBlocker(self.frequencies), QSignalBlocker(self.font_combo), \
+                QSignalBlocker(self.font_size), QSignalBlocker(self.background_combo):
+            self.frequencies.setChecked(project.include_frequencies)
+            family = project.style.font_family
+            if family and self.font_combo.findData(family) < 0:
+                self.font_combo.addItem(family, family)
+            self.font_combo.setCurrentIndex(self.font_combo.findData(family) if family else 0)
+            self.font_size.setValue(project.style.font_size or 0)
+            self.background_combo.setCurrentIndex(self.background_combo.findData(project.style.background))
         self.dictionary_menu.set_project_dictionary(None if new else project.dictionary_uuid)
         self.recent_projects.remember(path)
 
@@ -243,18 +278,28 @@ class ColorizerWindow(QMainWindow):
         self.dictionary_button.setText(entry.name if entry else "Choose dictionary…")
         self._settings_changed()
 
+    def _report_style(self):
+        return ReportStyle(self.font_combo.currentData(), self.font_size.value() or None,
+                           self.background_combo.currentData())
+
     def _settings_changed(self):
         entry = self.dictionary_menu.active
         # A pending dictionary notification can arrive after the project lock is released.
         if self.project and self._lock and not self._worker:
+            rules_changed = False
             if entry:
                 groups = self.dictionary_menu.groups
                 rules_changed = self._groups is not None and groups != self._groups
                 self._groups = groups
-                self.project.configure(entry.uuid, self.frequencies.isChecked(), rules_changed=rules_changed)
+            self.project.configure(
+                entry.uuid if entry else self.project.dictionary_uuid, self.frequencies.isChecked(),
+                rules_changed=rules_changed, style=self._report_style(),
+            )
             self._populate()
             self.save_project()
         self._update_controls()
+        if self._preview_input is not None and entry and not self._worker:
+            self._render_preview()
 
     def choose_files(self):
         """Append individually selected text, Markdown and HTML files."""
@@ -317,6 +362,9 @@ class ColorizerWindow(QMainWindow):
         self.dictionary_menu.setEnabled(idle)
         self.dictionary_button.setEnabled(idle)
         self.frequencies.setEnabled(idle)
+        self.font_combo.setEnabled(idle)
+        self.font_size.setEnabled(idle)
+        self.background_combo.setEnabled(idle)
         self._update_text_buttons()
         self.add_button.setEnabled(ready)
         self.directory_button.setEnabled(ready)
@@ -393,16 +441,22 @@ class ColorizerWindow(QMainWindow):
         """Preview the entered text with the active dictionary without creating a queue entry."""
         if not self.colorize_button.isEnabled():
             return
+        self._preview_input = (self.text_input.toPlainText(), self.input_format.currentData() == "markdown")
+        if self._render_preview():
+            self.tabs.setCurrentWidget(self.preview)
+
+    def _render_preview(self):
+        text, markdown = self._preview_input
         try:
             report = colorize_document(
-                "", self.text_input.toPlainText(), self.dictionary_menu.groups,
-                markdown=self.input_format.currentData() == "markdown",
-                include_frequencies=self.frequencies.isChecked(),
+                "", text, self.dictionary_menu.groups, markdown=markdown,
+                include_frequencies=self.frequencies.isChecked(), style=self._report_style(),
             )
         except (ValueError, RuntimeError) as exc:
             QMessageBox.warning(self, "Colorize Text", str(exc))
-            return
-        self._show_preview(report)
+            return False
+        self.preview.setHtml(report)
+        return True
 
     def view_report(self, path):
         """Display a saved HTML report without regenerating it or changing the queue."""
@@ -411,9 +465,7 @@ class ColorizerWindow(QMainWindow):
         except (OSError, UnicodeError) as exc:
             QMessageBox.warning(self, "View colorized text", str(exc))
             return
-        self._show_preview(report)
-
-    def _show_preview(self, report):
+        self._preview_input = None
         self.preview.setHtml(report)
         self.tabs.setCurrentWidget(self.preview)
 
@@ -465,7 +517,8 @@ class ColorizerWindow(QMainWindow):
         job = self.project.jobs[self._row]
         job.status = "running"
         job.error = ""
-        self._worker = ColorizerWorker(job, self._groups, self.project.include_frequencies, self)
+        self._worker = ColorizerWorker(job, self._groups, self.project.include_frequencies, self,
+                                       style=self.project.style)
         self._worker.finished.connect(self._finished)
         self._update_row(self._row)
         self._update_controls()

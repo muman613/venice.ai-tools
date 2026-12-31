@@ -1069,6 +1069,10 @@ enter a passage and click **Colorize Text** to see the result in **HTML**.
 This works without a project. Use **Save Text…** on **Text** to save the
 original passage as a UTF-8 `.txt` or `.md` file.
 
+Choose **Font**, **Size** and a **Light** or **Dark** background above the
+tabs. The preview and exported HTML use these settings. Each project remembers
+its choices. New projects use the default font and size on a light background.
+
 For a batch, choose **File → New Project…**, then use **Add Files…** or
 **Add Directory…** to queue `.md`, `.txt`, `.html` and `.htm` documents.
 Select a **Dictionary** and click **Convert Queue**. Each report goes into the

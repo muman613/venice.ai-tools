@@ -1,6 +1,6 @@
 """Manage a resumable queue of local documents and render colorized HTML reports."""
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
 from uuid import UUID
@@ -40,11 +40,33 @@ def save_draft(path, text, *, overwrite=False):
         document_queue.write_new_file(path, text.encode("utf-8"))
 
 
-def colorize_document(title, text, groups, *, markdown=False, include_frequencies=True):
+@dataclass(frozen=True)
+class ReportStyle:
+    """Project typography in points and the background used by both HTML render paths."""
+
+    font_family: str | None = None
+    font_size: int | None = None
+    background: str = "light"
+
+    def __post_init__(self):
+        family = self.font_family
+        if family is not None and (not isinstance(family, str) or not family.strip()
+                                   or not family.isprintable() or "<" in family or ">" in family):
+            raise ValueError("Invalid report font family.")
+        if self.font_size is not None and (type(self.font_size) is not int or not 1 <= self.font_size <= 144):
+            raise ValueError("Invalid report font size.")
+        if self.background not in ("light", "dark"):
+            raise ValueError("Invalid report background.")
+
+
+def colorize_document(title, text, groups, *, markdown=False, include_frequencies=True, style=ReportStyle()):
     """Return the highlighted HTML for plain text or the visible body of a Markdown document."""
     if markdown:
         text = extract_text_from_html(markdown_to_html(text), body_only=True)
-    return colorize_text(title, text, groups, include_frequencies=include_frequencies)["html"]
+    return colorize_text(
+        title, text, groups, style.font_family, style.font_size,
+        include_frequencies=include_frequencies, background=style.background,
+    )["html"]
 
 
 @dataclass
@@ -62,7 +84,7 @@ class ColorizerJob:
         self.status = "queued"
         self.error = ""
 
-    def render(self, groups, *, include_frequencies=True):
+    def render(self, groups, *, include_frequencies=True, style=ReportStyle()):
         """Extract readable text and atomically publish a standalone HTML report."""
         if self.source.suffix.lower() in {".html", ".htm"}:
             text = extract_text(self.source, body_only=True)
@@ -70,7 +92,7 @@ class ColorizerJob:
             text = self.source.read_text(encoding="utf-8-sig")
         report = colorize_document(
             self.source.name, text, groups, markdown=self.source.suffix.lower() == ".md",
-            include_frequencies=include_frequencies,
+            include_frequencies=include_frequencies, style=style,
         )
         if self.output.parent.is_symlink() or self.output.is_symlink():
             raise ValueError("The output directory and file must be local to the project.")
@@ -80,7 +102,7 @@ class ColorizerJob:
 
 @dataclass
 class ColorizerProject:
-    """An ordered document queue with one dictionary and frequency setting per project."""
+    """An ordered document queue with project-specific dictionary and report settings."""
 
     output_dir: Path
     dictionary_uuid: str = SAMPLE_UUID
@@ -88,6 +110,7 @@ class ColorizerProject:
     jobs: list[ColorizerJob] = field(default_factory=list)
     directories: list[Path] = field(default_factory=list)
     source_root: Path | None = None
+    style: ReportStyle = field(default_factory=ReportStyle)
 
     @classmethod
     def create(cls, parent, name, *, copy_sources=False):
@@ -132,12 +155,15 @@ class ColorizerProject:
                  for path in scan_directory(root, exclude=self._scan_exclusion(root))]
         return self.add_files(files)
 
-    def configure(self, dictionary_uuid, include_frequencies, *, rules_changed=False):
+    def configure(self, dictionary_uuid, include_frequencies, *, rules_changed=False, style=None):
         """Queue all documents again when the dictionary, its rules or report settings change."""
+        if style is None:
+            style = self.style
         if (rules_changed or dictionary_uuid != self.dictionary_uuid
-                or include_frequencies != self.include_frequencies):
+                or include_frequencies != self.include_frequencies or style != self.style):
             self.dictionary_uuid = dictionary_uuid
             self.include_frequencies = include_frequencies
+            self.style = style
             for job in self.jobs:
                 job.requeue()
 
@@ -149,6 +175,7 @@ class ColorizerProject:
             "version": 1,
             "dictionary_uuid": self.dictionary_uuid,
             "include_frequencies": self.include_frequencies,
+            "report_style": asdict(self.style),
             "output_dir": self.output_dir.name,
             "copy_sources": self.source_root is not None,
             "directories": [stored_path(folder, path.parent) for folder in self.directories],
@@ -180,8 +207,12 @@ class ColorizerProject:
         folder = data.get("output_dir", "output")
         if folder not in ("html", "output"):
             raise ValueError("Invalid Text Colorizer output directory.")
+        try:
+            style = ReportStyle(**data.get("report_style", {}))
+        except TypeError as exc:
+            raise ValueError("Invalid report style.") from exc
         project = cls(path.parent / folder, data["dictionary_uuid"], data["include_frequencies"],
-                      directories=read_directories(data, path.parent))
+                      directories=read_directories(data, path.parent), style=style)
         if project.output_dir.is_symlink():
             raise ValueError("The output directory must be local to the project.")
         if data.get("copy_sources") is True:
