@@ -246,8 +246,10 @@ The **Story Writer** provides a dedicated environment for long-form writing with
 Venice chat models. Choose a model, define reusable genre instructions, and
 develop material through a continuing conversation. Manuscripts, scripts,
 treatments, narration, and visual concepts can all begin here.
-The window opens at the layout's preferred size within the available display
-area. A movable divider lets you adjust the space for the request and response.
+The **Story** tab has a movable divider between the request and response.
+The **History** tab lists each submitted request in order. Select a reply
+and check **Show prompt** to read the original request above it. **Clear Response**
+starts a fresh conversation while preserving the earlier turns for review.
 
 **Tools → Dictionary & Thesaurus…** opens a separate window for the selected
 word or a typed search. Choose Free Dictionary API for keyless English lookups

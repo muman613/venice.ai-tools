@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSpinBox,
     QSplitter,
+    QTabWidget,
     QTextBrowser,
     QTextEdit,
     QVBoxLayout,
@@ -694,10 +695,11 @@ class StoryWriterWindow(QMainWindow):
         self.speech_worker = None
         self.models_loaded_once = False
         self.pending_send_after_models = False
-        self.pending_prompt = ""
+        self.pending_entry = None
         self.project = None
         self.current_entry = None
         self.conversation_history = []
+        self.history_entries = []
         self.settings = QSettings(SETTINGS_ORG, SETTINGS_APP)
         self.genres_path = Path(self.settings.fileName()).parent / GENRES_FILENAME
         try:
@@ -831,7 +833,8 @@ class StoryWriterWindow(QMainWindow):
         self.build_layout()
         add_theme_menu(self, self.settings, on_change=self.apply_style)
 
-        shortcut = QShortcut(QKeySequence("Ctrl+Return"), self)
+        shortcut = QShortcut(QKeySequence("Ctrl+Return"), self.story_tab)
+        shortcut.setContext(Qt.WidgetWithChildrenShortcut)
         shortcut.activated.connect(self.send_prompt)
         self.update_cost_estimate()
 
@@ -839,9 +842,8 @@ class StoryWriterWindow(QMainWindow):
         # retaining the space Qt reserves for the menu bar.
         self.ensurePolished()
         scroll = self.centralWidget()
-        content = scroll.widget()
-        content.layout().activate()
-        preferred = self.sizeHint() - scroll.sizeHint() + content.sizeHint()
+        self.story_tab.layout().activate()
+        preferred = self.sizeHint() - scroll.sizeHint() + self.tabs.sizeHint()
         available = qt_window.available_screen_geometry(self)
         if available is not None and preferred.height() > available.height():
             # Leave room for vertical scrolling without forcing a horizontal bar.
@@ -863,7 +865,7 @@ class StoryWriterWindow(QMainWindow):
     def open_word_lookup(self):
         """Open the reference window with the current selection or word under the cursor."""
         editor = self.focusWidget()
-        if editor not in (self.prompt_input, self.story_display):
+        if editor not in (self.prompt_input, self.story_display, self.history_prompt, self.history_response):
             editor = self.prompt_input
         cursor = editor.textCursor()
         if not cursor.hasSelection():
@@ -933,14 +935,79 @@ class StoryWriterWindow(QMainWindow):
         layout.addWidget(self.speech_progress)
         layout.addWidget(self.status_label)
 
-        central = QWidget()
-        central.setLayout(layout)
+        self.story_tab = QWidget()
+        self.story_tab.setLayout(layout)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.story_tab, "Story")
+        self._build_history_tab()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.NoFrame)
         scroll.setMinimumSize(0, 0)
-        scroll.setWidget(central)
+        scroll.setWidget(self.tabs)
         self.setCentralWidget(scroll)
+
+    def _build_history_tab(self):
+        self.history_tab = QWidget()
+        layout = QVBoxLayout(self.history_tab)
+        panels = QSplitter(Qt.Horizontal)
+        panels.setChildrenCollapsible(False)
+        self.history_list = QListWidget()
+        self.history_list.setAccessibleName("Story iterations")
+        self.history_list.setTextElideMode(Qt.ElideRight)
+        self.history_list.currentRowChanged.connect(self._show_history_entry)
+        panels.addWidget(self.history_list)
+
+        review = QWidget()
+        review_layout = QVBoxLayout(review)
+        review_layout.setContentsMargins(0, 0, 0, 0)
+        self.show_prompt_checkbox = QCheckBox("Show prompt")
+        self.show_prompt_checkbox.setEnabled(False)
+        self.history_prompt = QTextEdit()
+        self.history_prompt.setReadOnly(True)
+        self.history_prompt.setAccessibleName("Submitted prompt")
+        self.history_prompt.hide()
+        self.show_prompt_checkbox.toggled.connect(self.history_prompt.setVisible)
+        self.history_response = QTextBrowser()
+        self.history_response.setAccessibleName("Previous response")
+        self.history_response.setOpenExternalLinks(True)
+        self.history_response.setPlaceholderText("Send a request in Story to begin your history.")
+        texts = QSplitter(Qt.Vertical)
+        texts.setChildrenCollapsible(False)
+        texts.addWidget(self.history_prompt)
+        texts.addWidget(self.history_response)
+        texts.setStretchFactor(1, 1)
+        review_layout.addWidget(self.show_prompt_checkbox)
+        review_layout.addWidget(texts, 1)
+        panels.addWidget(review)
+        panels.setSizes([280, 700])
+        panels.setStretchFactor(1, 1)
+        layout.addWidget(panels)
+        self.tabs.addTab(self.history_tab, "History")
+
+    def _history_label(self, index, entry):
+        if entry is self.pending_entry:
+            title = "Generating…"
+        elif entry.response is None:
+            title = "No reply"
+        else:
+            title = entry.response.strip().partition("\n")[0].lstrip("# ").strip() or "Response"
+        return f"{index + 1} · {entry.timestamp}\n{title[:100]}"
+
+    def _show_history_entry(self, row):
+        self.show_prompt_checkbox.setEnabled(row >= 0)
+        if row < 0:
+            self.history_prompt.clear()
+            self.history_response.clear()
+            return
+        entry = self.history_entries[row]
+        self.history_prompt.setPlainText(entry.prompt)
+        if entry is self.pending_entry:
+            self.history_response.setPlainText("Generating response…")
+        elif entry.response is None:
+            self.history_response.setPlainText("No reply for this request.")
+        else:
+            self.history_response.setHtml(self.response_html(entry.response, theme=self.appearance_theme))
 
     @staticmethod
     def row(*widgets):
@@ -1000,16 +1067,22 @@ class StoryWriterWindow(QMainWindow):
             """, theme
         ))
         if self.current_entry is not None:
-            cursor = self.story_display.textCursor()
-            anchor, position = cursor.anchor(), cursor.position()
-            scroll = self.story_display.verticalScrollBar().value()
-            self.story_display.setHtml(self.response_html(self.current_entry.response, theme=theme))
-            cursor = self.story_display.textCursor()
-            end = self.story_display.document().characterCount() - 1
-            cursor.setPosition(min(anchor, end))
-            cursor.setPosition(min(position, end), QTextCursor.KeepAnchor)
-            self.story_display.setTextCursor(cursor)
-            self.story_display.verticalScrollBar().setValue(scroll)
+            self._restyle_response(self.story_display, self.current_entry.response)
+        row = self.history_list.currentRow()
+        if row >= 0 and self.history_entries[row].response is not None:
+            self._restyle_response(self.history_response, self.history_entries[row].response)
+
+    def _restyle_response(self, browser, response):
+        cursor = browser.textCursor()
+        anchor, position = cursor.anchor(), cursor.position()
+        scroll = browser.verticalScrollBar().value()
+        browser.setHtml(self.response_html(response, theme=self.appearance_theme))
+        cursor = browser.textCursor()
+        end = browser.document().characterCount() - 1
+        cursor.setPosition(min(anchor, end))
+        cursor.setPosition(min(position, end), QTextCursor.KeepAnchor)
+        browser.setTextCursor(cursor)
+        browser.verticalScrollBar().setValue(scroll)
 
     def selected_model(self):
         """Return the selected Venice model ID."""
@@ -1207,7 +1280,7 @@ class StoryWriterWindow(QMainWindow):
             return False
         if self.project:
             return self._save_project_settings()
-        if self.conversation_history or self.prompt_input.toPlainText():
+        if self.history_entries or self.prompt_input.toPlainText():
             return QMessageBox.question(
                 self, "Switch project", "Replace the current request and conversation?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
@@ -1257,6 +1330,11 @@ class StoryWriterWindow(QMainWindow):
         self.html_checkbox.setChecked(not project or "html" in project.formats)
         self.conversation_history = project.history if project else []
         self.current_entry = self.conversation_history[-1] if self.conversation_history else None
+        self.history_list.clear()
+        self.history_entries = project.entries if project else []
+        self.history_list.addItems([self._history_label(i, entry) for i, entry in enumerate(self.history_entries)])
+        self.history_list.setCurrentRow(len(self.history_entries) - 1)
+        self.tabs.setCurrentWidget(self.story_tab)
         self.prompt_input.setPlainText(project.draft if project else "")
         self.story_display.clear()
         if self.current_entry:
@@ -1325,13 +1403,16 @@ class StoryWriterWindow(QMainWindow):
             self.status_label.setText("Loading model pricing before sending...")
             return
 
-        if self.project:
-            self.project.entries.append(ChatEntry(datetime.now().strftime("%H:%M"), prompt))
-            if not self._save_project_settings():
-                self.project.entries.pop()
-                return
+        entry = ChatEntry(datetime.now().strftime("%H:%M"), prompt)
+        self.history_entries.append(entry)
+        if self.project and not self._save_project_settings():
+            self.history_entries.pop()
+            return
+        self.pending_entry = entry
+        row = len(self.history_entries) - 1
+        self.history_list.addItem(self._history_label(row, entry))
+        self.history_list.setCurrentRow(row)
         self.update_cost_estimate()
-        self.pending_prompt = prompt
         self.story_display.clear()
         self.set_generating(True)
         self.status_label.setText("Generating response...")
@@ -1359,12 +1440,9 @@ class StoryWriterWindow(QMainWindow):
 
     def generation_finished(self, response, finish_reason, usage):
         """Record and display the generated response."""
-        timestamp = datetime.now().strftime("%H:%M")
-        if self.project:
-            entry = self.project.entries[-1]
-            entry.response = response
-        else:
-            entry = ChatEntry(timestamp, self.pending_prompt, response)
+        entry = self.pending_entry
+        entry.response = response
+        self._update_history_reply()
         self.current_entry = entry
         self.conversation_history.append(entry)
         self.refresh_response_display(response)
@@ -1395,17 +1473,24 @@ class StoryWriterWindow(QMainWindow):
 
     def generation_failed(self, message):
         """Display an API or parsing error."""
+        self._update_history_reply()
         if self.current_entry:
             self.refresh_response_display(self.current_entry.response)
         self.status_label.setText("Generation failed.")
         self.set_generating(False)
         QMessageBox.critical(self, "API error", f"Failed to get a response:\n{message}")
 
+    def _update_history_reply(self):
+        self.pending_entry = None
+        row = len(self.history_entries) - 1
+        self.history_list.item(row).setText(self._history_label(row, self.history_entries[row]))
+        if self.history_list.currentRow() == row:
+            self._show_history_entry(row)
+
     def clear_worker(self):
         """Clear finished worker references."""
         self.thread = None
         self.worker = None
-        self.pending_prompt = ""
 
     def refresh_response_display(self, response):
         """Render the latest response as styled HTML in the response display."""
@@ -1630,7 +1715,7 @@ class StoryWriterWindow(QMainWindow):
         if QMessageBox.question(
             self,
             "Clear response",
-            "Clear the response and all retained prompt and response context?",
+            "Clear the response and start a fresh conversation? Earlier turns stay in History.",
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         ) == QMessageBox.Yes:

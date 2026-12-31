@@ -2079,8 +2079,9 @@ rectangle for tests or additional placement logic. Content whose minimum size
 can exceed that rectangle should be placed in a resizable `QScrollArea`, with
 primary actions kept outside the scrolled region when they must remain visible.
 
-Story Writer and Text to Speech measure their styled layouts after initializing
-the cost label and the three narration tabs, respectively. The `QScrollArea` caps the
+Story Writer and Text to Speech measure their styled tab layouts after initializing
+the cost label and the three narration tabs, respectively. Story Writer activates
+the `story_tab` layout before measuring `tabs`. The `QScrollArea` caps the
 preferred size, so each window substitutes the content widget's size hint for
 the scroll area's hint. This preserves the
 space Qt reserves for the menu bar. If the preferred height exceeds the
@@ -3233,6 +3234,16 @@ are relative in the manifest. `formats` is a tuple containing `"md"`,
 `"html"` or both. New projects default to `("md", "html")`. Each completed `ChatEntry` retains its own formats and
 response number. `entries` includes unanswered requests. `history` returns
 completed turns from `context_start` onward for the next chat request.
+
+The **History** tab reads `StoryWriterWindow.history_entries`, which references
+`project.entries` for a project or holds the standalone session's submissions.
+`conversation_history` contains only completed turns in the active conversation.
+`send_prompt()` records a `ChatEntry` before starting the worker.
+`generation_finished()` fills the same entry's response. A failed request
+retains its prompt with `response=None`. The history list selects the latest
+submission and renders the selected reply with `response_html()`. The
+`show_prompt_checkbox` controls the visibility of the read-only plain-text
+prompt. Selecting a row leaves `current_entry` and the request editor intact.
 
 Save the prompt before sending it. On completion, set the response on the
 same entry and pass a Markdown-to-HTML callback to `save`. The desktop app
