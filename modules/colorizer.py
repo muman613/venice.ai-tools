@@ -259,18 +259,19 @@ def story_html(markdown_text, *, groups=None, include_frequencies=True, font_fam
                              include_frequencies=include_frequencies)["html"]
 
 
-def colorize_text(title, text, groups, font_family=None, font_size=None, *, include_frequencies=True):
+def colorize_text(title, text, groups, font_family=None, font_size=None, *, include_frequencies=True,
+                  background="light"):
     """Build highlighted HTML and return an empty frequency list when counting is disabled."""
     matches = find_matches(text, groups)
     rows = frequency_rows(matches) if include_frequencies else None
-    document = render_html(title, text, groups, matches, rows, font_family, font_size)
+    document = render_html(title, text, groups, matches, rows, font_family, font_size, background=background)
     return {
         "html": document,
         "frequency_rows": rows or [],
     }
 
 
-def render_html(title, text, groups, matches, rows, font_family=None, font_size=None):
+def render_html(title, text, groups, matches, rows, font_family=None, font_size=None, *, background="light"):
     """Render the report, omitting the frequency section when rows is None."""
     heading = f"<h1>{html.escape(title)}</h1><h2>Highlighted Text</h2>" if title else ""
     frequencies = ""
@@ -287,6 +288,12 @@ def render_html(title, text, groups, matches, rows, font_family=None, font_size=
     )
     body_font_size = f"{font_size}pt" if font_size else "18pt"
     text_font_size = f"{font_size}pt" if font_size else "12pt"
+    if background == "light":
+        foreground, page, border, header = "#1f2933", "#ffffff", "#d8dee4", "#eef1f5"
+    elif background == "dark":
+        foreground, page, border, header = "#f1f3f4", "#202124", "#51565e", "#34373c"
+    else:
+        raise ValueError("Choose a light or dark report background.")
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -298,8 +305,8 @@ def render_html(title, text, groups, matches, rows, font_family=None, font_size=
             margin: 0;
             font-family: {body_font_family};
             font-size: {body_font_size};
-            color: #1f2933;
-            background: #ffffff;
+            color: {foreground};
+            background: {page};
             line-height: 1.35;
         }}
 
@@ -328,19 +335,19 @@ def render_html(title, text, groups, matches, rows, font_family=None, font_size=
         table {{
             width: 100%;
             border-collapse: collapse;
-            background: #ffffff;
+            background: {page};
         }}
 
         th,
         td {{
-            border: 1px solid #d8dee4;
+            border: 1px solid {border};
             padding: 4px 8px;
             text-align: left;
             vertical-align: top;
         }}
 
         th {{
-            background: #eef1f5;
+            background: {header};
         }}
 
         {style_rules(groups)}

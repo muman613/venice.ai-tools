@@ -2689,7 +2689,7 @@ using Markdown's `extra` and `sane_lists` extensions.
 wraps that fragment in a standalone HTML document.
 `colorize_markdown(markdown_text, groups, font_family=None, font_size=None, *, include_frequencies=True)`
 uses an empty HTML title for extraction and passes the normalized text to
-`colorize_text(title, text, groups, font_family=None, font_size=None, *, include_frequencies=True)`.
+`colorize_text(title, text, groups, font_family=None, font_size=None, *, include_frequencies=True, background="light")`.
 Both return a dictionary with a complete CSS-styled HTML string and a list
 of frequency rows containing `found_text`, `group_name`, `group_label` and
 `count`. Font sizes are in points. With `include_frequencies=False`, both
@@ -2705,9 +2705,10 @@ match length and discovery order. `highlighted_text(text, matches)` escapes
 the text and wraps matches in spans. `frequency_rows(matches)` groups matches
 by case-insensitive text and group. `frequency_table(rows)` renders the
 counts as HTML. `style_rules(groups)` returns CSS for each group.
-`render_html(title, text, groups, matches, rows, font_family=None, font_size=None)`
+`render_html(title, text, groups, matches, rows, font_family=None, font_size=None, *, background="light")`
 combines these components into a document. Pass `rows=None` to omit the
-frequency section. `css_class_name(group_name, index)`
+frequency section. Both functions accept `background="dark"` for light text
+on a dark page and table. `css_class_name(group_name, index)`
 produces a unique class for each group, `css_bool(value)` converts style
 flags to Booleans and `css_font_family(font_family)` escapes a CSS font name.
 
@@ -3011,18 +3012,22 @@ manifest stores a dictionary UUID, the frequency option and an ordered list
 of source paths, output filenames, statuses and errors. The `output_dir` field selects `html/` for new projects and defaults to `output/` for older projects. Internal source paths are relative and external
 paths are absolute.
 
+The optional `report_style` object stores `font_family`, `font_size` and
+`background`. Older manifests without this object use `ReportStyle()`.
+
 | API | Behavior |
 | --- | --- |
-| `ColorizerProject(output_dir, dictionary_uuid=SAMPLE_UUID, include_frequencies=True, jobs=[], directories=[], source_root=None)` | Hold the project options and independent lists of jobs and scan roots. |
+| `ReportStyle(font_family=None, font_size=None, background="light")` | Immutable report settings. A null family or size uses the original CSS defaults. Sizes are integer points from 1 to 144. Background accepts `light` or `dark`. |
+| `ColorizerProject(output_dir, dictionary_uuid=SAMPLE_UUID, include_frequencies=True, jobs=[], directories=[], source_root=None, style=ReportStyle())` | Hold the project options and independent lists of jobs and scan roots. |
 | `ColorizerProject.create(parent, name, *, copy_sources=False)` | Create the named folder and return the project and manifest path. |
 | `project.add_files(files)` / `project.add_directory(directory)` | Append distinct documents. A scan of the project root skips the output folder. An explicit selection within `html/` copies eligible HTML inputs to `html/sources/` and excludes reports. The directory method records the scan root. Both return the added count. |
 | `project.rescan_directories()` | Apply the same rules to saved scan roots and return the number of newly queued documents. |
-| `project.configure(dictionary_uuid, include_frequencies, *, rules_changed=False)` | Update the options and requeue all jobs when either option changes or the rules have been edited. |
+| `project.configure(dictionary_uuid, include_frequencies, *, rules_changed=False, style=None)` | Requeue jobs when the options, style or rules change. Omit `style` to retain the project style. |
 | `project.save(filename, *, new=False)` / `ColorizerProject.load(filename)` | Atomically save or validate and restore the project. Interrupted jobs and missing completed outputs return to the queue. |
 | `ColorizerJob(source, output, status="queued", error="", origin=None)` | Hold source and report paths, a status and a diagnostic string. |
 | `job.requeue()` | Set the status to `queued` and clear the error. |
-| `job.render(groups, *, include_frequencies=True)` | Extract readable text and atomically write a standalone HTML report. Raises on failure. The caller tracks job status. |
-| `colorize_document(title, text, groups, *, markdown=False, include_frequencies=True)` | Return an HTML string using the queue's highlighting and optional counts. With `markdown=True`, extract the visible body of the Markdown document before matching. An empty title omits the report heading. |
+| `job.render(groups, *, include_frequencies=True, style=ReportStyle())` | Extract readable text and atomically write a standalone HTML report. Pass `project.style` to apply the project's choices. Raises on failure. The caller tracks job status. |
+| `colorize_document(title, text, groups, *, markdown=False, include_frequencies=True, style=ReportStyle())` | Return an HTML string using the queue's highlighting and optional counts. With `markdown=True`, extract the visible body of the Markdown document before matching. An empty title omits the report heading. |
 | `save_draft(path, text, *, overwrite=False)` | Write the original passage as UTF-8 to a `.txt` or `.md` file. Create a new file exclusively by default. With `overwrite=True`, write atomically using `QSaveFile`. |
 
 [modules/document_queue.py](../modules/document_queue.py) provides shared
@@ -3069,7 +3074,7 @@ project.add_directory("documents")
 groups = load_config(DEFAULT_DICTIONARY)
 for job in project.jobs:
     try:
-        job.render(groups, include_frequencies=project.include_frequencies)
+        job.render(groups, include_frequencies=project.include_frequencies, style=project.style)
     except (OSError, ValueError) as exc:
         job.status, job.error = "failed", str(exc)
     else:
@@ -3084,13 +3089,14 @@ The desktop entry point is `python venice-ai-colorizer.py`.
 append to the queue. `save_project()` returns a success flag.
 `start_conversion(*, regenerate=False)` rescans saved folders and processes
 queued and failed reports. With `regenerate=True`, it requeues every report.
-It runs one `ColorizerWorker(job, groups, frequencies, parent)` at a time
+It runs one `ColorizerWorker(job, groups, frequencies, parent, *, style=ReportStyle())` at a time
 and saves the result after each worker finishes. The window holds
 a project lock and uses the shared project directory.
 
 `ColorizerWindow.colorize_input()` calls `colorize_document()` with the
-current dictionary and frequency setting and displays the result in the
+current dictionary, frequency setting and report style and displays the result in the
 **HTML** tab's `QTextBrowser`. This leaves the passage in the **Text** editor.
+The window refreshes the typed preview as the user adjusts report settings.
 `ColorizerWindow.save_text()` uses the input format to preselect a file filter,
 adds the extension if omitted and confirms any replacement before saving.
 `queue_menu(point)` targets the row at the table's viewport coordinates.

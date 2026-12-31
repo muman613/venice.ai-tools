@@ -18,11 +18,29 @@ run `python venice-ai-colorizer.py`.
 
 ![Markdown on the Text tab with Save Text and Colorize Text beside the input format](../images/text-colorizer-text.png)
 
-![The HTML tab showing highlighted words and their counts](../images/text-colorizer-html.png)
+![The HTML tab showing highlighted words and counts in DejaVu Serif at 16 pt on a dark background](../images/text-colorizer-html.png)
 
 You can use **Text** without a project. The preview stays in memory and the
-passage stays out of the queue. With a project open, the dictionary and
-frequency setting above the tabs apply to both workflows.
+passage stays out of the queue.
+
+### Set the report appearance
+
+Use **Font**, **Size** and **Background** above the tabs. The settings apply
+to the typed preview and the HTML files created by **Convert Queue** and
+**Regenerate All**. While viewing a typed passage on **HTML**, change any
+of these controls to see the result immediately.
+
+- **Font** defaults to the report's Helvetica, Arial and sans-serif fallback
+  list. Choose an installed font or return to **Default**.
+- **Size** uses points. **Default** keeps the passage at 12 pt and the report
+  body at 18 pt. A custom size sets both.
+- **Background** defaults to **Light**. Select **Dark** for a dark page with
+  light text. The report colors are independent of **File → Theme**.
+
+Each project saves its own choices. Older projects start with the defaults.
+Without a project, the choices apply to the current window. Changing the
+appearance queues existing reports for conversion. Click **Convert Queue**
+to update the files on disk. **View colorized text** shows the saved report.
 
 ### Save the original passage
 
@@ -77,7 +95,7 @@ or **Import Dictionary…** to copy a JSON dictionary into the shared library.
 See [Manage dictionaries](venice-ai-image-to-text-user-manual.md#manage-dictionaries)
 for the editor, pattern syntax and storage location.
 
-Changing the dictionary or toggling **Word frequency table** queues every
+Changing the dictionary, appearance or **Word frequency table** queues every
 document again. When a dictionary is missing, choose an available one before
 converting. If you edited the rules while the project was closed, select
 the affected rows and click **Requeue** to refresh their reports.
@@ -86,7 +104,7 @@ the affected rows and click **Requeue** to refresh their reports.
 
 Click **Convert Queue** to process new, queued and failed rows in order. The app
 skips completed rows. Click **Regenerate All** to rebuild every report with the
-current dictionary and word frequency setting. **Stop** finishes the current
+current dictionary, appearance and word frequency setting. **Stop** finishes the current
 document and leaves the remaining rows for the next run.
 
 Both actions rescan folders added through **Add Directory…**, including their

@@ -132,7 +132,7 @@ Run `venice-ai-colorizer` to check repeated words across drafts offline. Paste t
 > The light was ready. The boat was ready. One oar was missing. I knew the color of the paint on the other one.
 
 1. To review a batch, return to **Text** and use **Save Text…** to save the passage as `keeper.md` in a scratch folder. Choose **File → New Project…** and name it *Draft review*. Use **Add Files…** for the passage or **Add Directory…** for a folder of drafts.
-2. Select the **Sample** dictionary and enable **Word frequency table**. Choose **Convert Queue**, then right-click the completed row and select **View colorized text**.
+2. Select the **Sample** dictionary and enable **Word frequency table**. Choose **Font**, **Size** and **Background** for the project. Try **Dark** with a 16 pt font. Choose **Convert Queue**, then right-click the completed row and select **View colorized text**.
 3. Find the two uses of *ready*. In `projects/Draft review/markdown/keeper.md`, replace the second sentence with *The boat rocked in the shallows.* Save the file and choose **Regenerate All** to refresh every report. To refresh just one, select its row, choose **Requeue** and run **Convert Queue**.
 
 To highlight existing HTML exports in a shared project, select its `html/`

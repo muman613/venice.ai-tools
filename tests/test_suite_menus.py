@@ -1663,6 +1663,59 @@ class SuiteMenuTests(unittest.TestCase):
             self.assertNotIn("Matched Word Frequencies", window.preview.toPlainText())
             self.assertIsNone(window.project)
 
+    def test_colorizer_project_style_updates_preview_and_export(self):
+        """Apply project typography to both paths, restore it and isolate other projects."""
+        spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-colorizer")
+        module = spec[1]
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"XDG_DATA_HOME": directory}), \
+                isolated_window(*spec, Path(directory)) as (window, _):
+            root = Path(directory)
+            source = root / "passage.txt"
+            source.write_text("Ready for the next page.", encoding="utf-8")
+            project, path = module.ColorizerProject.create(root, "Review")
+            project.add_files([source])
+            job = project.jobs[0]
+            job.render(window.dictionary_menu.groups)
+            job.status = "done"
+            window._activate(project, path)
+            window.tabs.setCurrentWidget(window.text_tab)
+            window.text_input.setPlainText(source.read_text(encoding="utf-8"))
+            window.colorize_button.click()
+            self.assertEqual(window.font_combo.currentText(), "Default")
+            self.assertEqual(window.font_size.text(), "Default")
+            self.assertEqual(window.background_combo.currentText(), "Light")
+            family = window.font_combo.itemData(1)
+            window.font_combo.setCurrentIndex(1)
+            window.font_size.setValue(16)
+            window.background_combo.setCurrentIndex(window.background_combo.findData("dark"))
+            self.assertIn('bgcolor="#202124"', window.preview.toHtml())
+            self.assertIn("font-size:16pt", window.preview.toHtml())
+            self.assertIn("background-color:#c8f7d4", window.preview.toHtml())
+            self.assertEqual(job.status, "queued")
+            self.assertIn("background: #ffffff;", job.output.read_text(encoding="utf-8"))
+            self.assertEqual(module.ColorizerProject.load(path).style, module.ReportStyle(family, 16, "dark"))
+            window.tabs.setCurrentWidget(window.queue_tab)
+            window.start_button.click()
+            deadline = time.monotonic() + 5
+            while window._worker and time.monotonic() < deadline:
+                QTest.qWait(10)
+            self.assertIsNone(window._worker)
+            self.assertEqual(job.status, "done")
+            html = job.output.read_text(encoding="utf-8")
+            self.assertIn(f'font-family: "{family}", sans-serif;', html)
+            self.assertIn("font-size: 16pt;", html)
+            self.assertIn("background: #202124;", html)
+            self.assertIn("color: #f1f3f4;", html)
+            self.assertIn("background: #34373c;", html)
+            window._activate(*module.ColorizerProject.create(root, "Other"))
+            self.assertEqual(window._report_style(), module.ReportStyle())
+            window.open_project(path=path)
+            self.assertEqual(window._report_style(), module.ReportStyle(family, 16, "dark"))
+            self.assertEqual(window.project.jobs[0].status, "done")
+            window.font_combo.setCurrentIndex(0)
+            window.font_size.setValue(0)
+            self.assertEqual(window.project.style, module.ReportStyle(background="dark"))
+
     def test_colorizer_saves_original_text_without_changing_queue(self):
         """Save UTF-8 with either extension and confirm replacement of the final filename."""
         spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-colorizer")

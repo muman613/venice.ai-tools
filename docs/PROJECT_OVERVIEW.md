@@ -280,9 +280,11 @@ Review the pages and export the preview as a PDF. See the
 **Text Colorizer** highlights typed plain text or Markdown on **Text** and
 displays the result in **HTML** without a project. **Save Text…** saves the
 original passage as a UTF-8 text or Markdown file. **Queue** scans a directory
-tree or accepts individual text, Markdown and HTML documents. Pick a dictionary from the same library used by Image to
-Text, Image Browser and Illustrated Story. The project keeps its own selection and queue. Each
-document produces a standalone HTML report with highlighted terms and an
+tree or accepts individual text, Markdown and HTML documents. Pick a dictionary
+from the same library used by Image to Text, Image Browser and Illustrated Story.
+Each project saves its dictionary, font, point size, light or dark background
+and queue. The preview and HTML exports use the same report settings.
+Each document produces a standalone HTML report with highlighted terms and an
 optional frequency table. The conversion runs locally and saves progress
 after each document. Select the shared project's `html/` folder directly to
 import existing HTML files. Text Colorizer keeps the originals and generates
