@@ -1668,6 +1668,175 @@ class SuiteMenuTests(unittest.TestCase):
                 self.assertEqual(second.output.name, "chapter-2.html")
                 self.assertTrue(window.regenerate_button.isEnabled())
 
+    def test_text_to_speech_standalone_text_and_player(self):
+        """Require explicit choices, save matching files and open the player without a project."""
+        spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-tts")
+        module = spec[1]
+        with tempfile.TemporaryDirectory() as directory, isolated_window(*spec, Path(directory)) as (window, _):
+            root = Path(directory)
+            self.assertEqual([window.tabs.tabText(i) for i in range(3)], ["Text", "Queue", "Player"])
+            self.assertIs(window.tabs.currentWidget(), window.text_tab)
+            self.assertIsNone(window.project_path)
+            text = "Héllo, harbor.\n\nA new day."
+            window.text_input.setPlainText(text)
+            window.text_filename.setText("intro.v2.mp3")
+            window.text_directory.setText(directory)
+            window.text_convert_button.click()
+            self.assertIsNone(window.thread)
+            window.text_model.setCurrentIndex(window.text_model.findData(module.ELEVENLABS_TURBO_MODEL))
+            window.text_convert_button.click()
+            self.assertIsNone(window.thread)
+            window.text_voice.setCurrentText("Rachel")
+            window.restore_text_models()
+            self.assertEqual(window.text_voice.currentText(), "Rachel")
+            self.assertEqual(window.current_model(), module.DEFAULT_MODEL)
+
+            def convert(input_text, output, voice, **settings):
+                output.write_bytes(b"recording")
+                return output
+
+            with patch.object(module, "text_to_mp3", side_effect=convert) as speech, \
+                    patch.object(window.player, "setSource") as source, patch.object(window, "play") as play:
+                window.text_convert_button.click()
+                deadline = time.monotonic() + 5
+                while window.thread is not None and time.monotonic() < deadline:
+                    QTest.qWait(10)
+                self.assertIsNone(window.thread)
+                self.assertEqual(speech.call_args.args[0], text)
+                self.assertEqual(speech.call_args.args[2], "Rachel")
+                self.assertEqual(speech.call_args.kwargs["model"], module.ELEVENLABS_TURBO_MODEL)
+                self.assertEqual((root / "intro.v2.txt").read_text(encoding="utf-8"), text)
+                self.assertEqual((root / "intro.v2.mp3").read_bytes(), b"recording")
+                self.assertEqual(window.project.jobs, [])
+                self.assertFalse(window.dirty)
+                self.assertIs(window.tabs.currentWidget(), window.player_tab)
+                self.assertEqual(source.call_args.args[0].toLocalFile(), str(root / "intro.v2.mp3"))
+                window.tabs.setCurrentWidget(window.text_tab)
+                window.text_convert_button.click()
+                self.assertIn("already in use", window.text_status.text())
+                window.text_filename.setText("../outside")
+                window.text_convert_button.click()
+                self.assertIsNone(window.thread)
+                speech.assert_called_once()
+                play.assert_called_once()
+
+    def test_text_to_speech_standalone_cancellation_and_output_collision(self):
+        """Leave the queue and any competing output intact when a one-off request stops or fails."""
+        spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-tts")
+        module = spec[1]
+        with tempfile.TemporaryDirectory() as directory, isolated_window(*spec, Path(directory)) as (window, _):
+            root = Path(directory)
+            project, path = module.TtsProject.create(root, "Narration")
+            window.activate_project(project, path)
+            queued = root / "queued.txt"
+            queued.write_text("Queue")
+            window.add_files([queued])
+            manifest = path.read_bytes()
+            window.tabs.setCurrentWidget(window.text_tab)
+            window.text_input.setPlainText("Standalone")
+            window.text_model.setCurrentIndex(0)
+            window.text_voice.setCurrentIndex(0)
+            window.text_filename.setText("reading")
+            window.text_directory.setText(directory)
+            started, release = Event(), Event()
+
+            def convert(input_text, output, voice, **settings):
+                output.write_bytes(b"staged")
+                started.set()
+                release.wait(5)
+                return output
+
+            with patch.object(module, "text_to_mp3", side_effect=convert), self.assertLogs(module.LOGGER, "ERROR"):
+                for cancel in (True, False):
+                    started.clear()
+                    release.clear()
+                    window.text_convert_button.click()
+                    try:
+                        self.assertTrue(started.wait(5))
+                        self.assertFalse(window.convert_button.isEnabled())
+                        if cancel:
+                            window.text_cancel_button.click()
+                        else:
+                            (root / "reading.mp3").write_bytes(b"existing")
+                    finally:
+                        release.set()
+                    deadline = time.monotonic() + 5
+                    while window.thread is not None and time.monotonic() < deadline:
+                        QTest.qWait(10)
+                    self.assertIsNone(window.thread)
+                    self.assertFalse((root / "reading.txt").exists())
+                    self.assertIs(window.tabs.currentWidget(), window.text_tab)
+                    self.assertIn("cancelled" if cancel else "failed", window.text_status.text())
+            self.assertEqual((root / "reading.mp3").read_bytes(), b"existing")
+            self.assertEqual(path.read_bytes(), manifest)
+            self.assertEqual(project.jobs[0].status, "queued")
+            self.assertTrue(window.convert_button.isEnabled())
+
+    def test_text_to_speech_queue_context_actions(self):
+        """Target the clicked item only, preserve recordings and protect external originals."""
+        spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-tts")
+        module = spec[1]
+        with tempfile.TemporaryDirectory() as directory, isolated_window(*spec, Path(directory)) as (window, _):
+            root = Path(directory)
+            project, path = module.TtsProject.create(root, "Narration", copy_sources=True)
+            window.activate_project(project, path)
+            files = [root / name for name in ("first.txt", "second.txt")]
+            for source in files:
+                source.write_text("Text")
+            window.add_files(files)
+            first, second = project.jobs
+            second.status = "done"
+            second.output.write_bytes(b"audio")
+            window.update_row(1)
+            window.show()
+            self.app.processEvents()
+            queue = window.queue_list
+            queue.selectAll()
+
+            def choose(row, label):
+                observed = []
+
+                def pick():
+                    menu = self.app.activePopupWidget()
+                    if not isinstance(menu, module.QMenu):
+                        return
+                    actions = {a.text(): a for a in menu.actions() if not a.isSeparator()}
+                    observed.extend(actions)
+                    if label in actions and actions[label].isEnabled():
+                        QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(actions[label]).center())
+                    else:
+                        menu.close()
+
+                QTimer.singleShot(0, pick)
+                queue.customContextMenuRequested.emit(queue.visualItemRect(queue.topLevelItem(row)).center())
+                self.assertEqual("Play in app" in observed, row == 1)
+                self.assertEqual("Play MP3" in observed, row == 1)
+
+            with patch.object(module, "QDesktopServices") as desktop:
+                choose(1, "Play MP3")
+                self.assertEqual(desktop.openUrl.call_args.args[0].toLocalFile(), str(second.output))
+            with patch.object(window.player, "setSource") as source:
+                choose(1, "Play in app")
+                self.assertIs(window.tabs.currentWidget(), window.player_tab)
+                self.assertEqual(source.call_args.args[0].toLocalFile(), str(second.output))
+            window.tabs.setCurrentWidget(window.queue_tab)
+            with patch.object(module, "QFile") as file, patch.object(QMessageBox, "question") as confirm:
+                confirm.return_value = QMessageBox.No
+                choose(1, "Delete source")
+                file.assert_not_called()
+                confirm.return_value = QMessageBox.Yes
+                file.return_value.moveToTrash.side_effect = lambda: second.source.rename(root / "trashed")
+                choose(1, "Delete source")
+                file.assert_called_once_with(str(second.source))
+                self.assertFalse(second.source.exists())
+                self.assertTrue(files[1].exists())
+                self.assertTrue(window.playable(second))
+            choose(0, "Remove item from queue")
+            self.assertEqual(project.jobs, [second])
+            self.assertTrue(first.source.is_file())
+            self.assertTrue(second.output.is_file())
+            self.assertEqual(module.TtsProject.load(path).jobs, [second])
+
     def test_text_to_speech_reopens_independent_assignments_without_converting(self):
         """Restore each document's model and voice, including an offline catalog entry."""
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-tts")
@@ -1843,6 +2012,8 @@ class SuiteMenuTests(unittest.TestCase):
                                  [(ending.source, ending.voice), (intro.source, intro.voice)])
                 self.assertEqual(intro.output.read_bytes(), intro.voice.encode())
                 self.assertEqual(ending.output.read_bytes(), b"original")
+                self.assertIs(window.tabs.currentWidget(), window.player_tab)
+                self.assertEqual(window.player_file.text(), str(intro.output))
                 self.assertEqual([job.status for job in module.TtsProject.load(path).jobs], ["failed", "done"])
                 self.assertTrue(window.regenerate_button.isEnabled())
                 self.assertTrue(window.convert_button.isEnabled())

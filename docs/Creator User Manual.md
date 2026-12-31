@@ -145,18 +145,21 @@ For your own vocabulary, use **Dictionary → New Dictionary…**. Add a group f
 
 ### Text to Speech
 
-Run `venice-ai-tts` when you have several passages or want a reusable voice setup. Prepare `keeper.md` and `reply.txt` as separate files. For the reply, try *I tied the boat there at noon. Did you find my note?*
+Run `venice-ai-tts`. For a single passage, type or paste it in **Text**. Select a **Model** and **Voice**, enter `harbor` as the **Filename** and choose a **Destination directory**. **Convert Text** saves `harbor.txt` and `harbor.mp3` together and opens **Player**. You can do this without creating a project.
+
+For a reusable queue, prepare `keeper.md` and `reply.txt` as separate files. For the reply, try *I tied the boat there at noon. Did you find my note?*
 
 1. Choose **File → New Project…** and name the project *Harbor voices*. Select **Add Files** and choose both documents. **Add Directory** also scans subfolders for text, Markdown and HTML.
 2. Select the keeper row and choose a **Model** and **Voice**. Click **Apply Model and Voice to All** to use the same narrator for both passages. To give the reply a different voice, select its row and change **Voice**. When switching models later, use **Apply Model to All** to keep voices the new model supports.
 3. For HTML, enable **Review extracted HTML text** and remove navigation or other unwanted text. Check **Output MP3** for each document.
-4. Choose **Convert Queue**. Select a completed row and press **Play**. Listen for pronunciation and an audible pause at the end of each sentence.
+4. Choose **Convert Queue**. When the batch finishes, **Player** plays the last successful recording. Drag the slider to revisit a phrase. Use **Pause**, **Play** and **Stop** to check pronunciation and timing.
+5. Return to **Queue** and right-click another completed row. Choose **Play in app** for the built-in player or **Play MP3** for the system player.
 
 ![Text to Speech with two passages selected for removal.](../images/text-to-speech.png)
 
-To take several passages out of the queue, Ctrl-click each row (Command-click on macOS) or Shift-click to select a range. Click **Remove**. The app keeps the source documents and recordings on disk. A later scan can pick up files still in a saved folder.
+Right-click a row and choose **Remove item from queue** to keep both files. To remove several rows, Ctrl-click each row (Command-click on macOS) or Shift-click a range, then choose **Remove**. **Delete source** moves the file shown in the confirmation to the trash and keeps the row and recording. Restore the source before generating that passage again.
 
-On a small screen, scroll down to reach **Convert Queue** and **Play**. Use the horizontal scrollbar if the buttons extend beyond the right edge.
+On a small screen, scroll down to reach **Convert Queue** and **Play in app**. Use the horizontal scrollbar if the buttons extend beyond the right edge.
 
 Use **Stop Queue** to interrupt narration after the current request. **Convert Queue** restarts the unfinished passage. To discard the project's recordings first, choose **Clear Output and Regenerate** and confirm. This deletes the assigned MP3s before conversion, so a failed request leaves that passage without audio.
 

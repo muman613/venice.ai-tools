@@ -750,17 +750,21 @@ text_file_to_mp3(
 | `TtsProject.load(filename)` | Validate the JSON and return a project. Retain missing sources. Restore interrupted jobs and completed jobs with missing output as queued. |
 | `SpeechJob(source, output, model, voice, response_format, review_html, status="queued", error="", origin=None)` | Store the source and output as `Path` objects with per-file settings and state. |
 
+`TextToSpeechWindow.convert_text()` validates the independent **Text** form and starts a worker with `DIRECT_TEXT` as its index. The standalone job uses the selected model's response format and keeps the queue and project budget separate. `restore_text_models()` retains supported choices when the shared catalog refreshes.
+
 `TextToSpeechWindow.start_conversion(*, regenerate=False, clear_output=False)` processes queued and failed jobs from `project.jobs` without scanning folders. With `regenerate=True`, the window asks for confirmation and also queues completed jobs with their existing settings. With `clear_output=True`, it confirms regeneration and deletion together, saves the pending queue for an open project and deletes the assigned MP3s before starting the worker. A deletion error stops the run with the jobs queued.
 
-`TextToSpeechWindow.stop_queue()` signals the active worker and prevents the next job from starting. `conversion_cancelled(queue_index)` restores the interrupted job to `queued`. The next run starts that document from its first chunk.
+`TextToSpeechWindow.stop_queue()` signals the active worker and prevents the next job from starting. `conversion_cancelled(queue_index)` restores the interrupted queue job to `queued` or reports cancellation on **Text**. The next run starts that document from its first chunk.
 
-`TextToSpeechWindow.clear_thread()` runs when the conversion thread signals completion. It waits for Qt to finish deleting the worker before releasing the Python references and starting the next queued document.
+`TextToSpeechWindow.clear_thread()` runs when the conversion thread signals completion. It waits for Qt to finish deleting the worker before releasing the Python references. A standalone run returns to idle. A batch continues with the next queued document unless stopped.
 
-`TextToSpeechWindow.remove_selected()` removes all selected rows from the idle queue, keeps the source files and recordings, and saves an open project once. The next selection is the first surviving row at or after the first removed position, or the last row if the selection reached the end. An empty queue clears the playback target.
+`TextToSpeechWindow.remove_selected()` removes all selected rows from the idle queue, keeps the source files and recordings, and saves an open project once. The next selection is the first surviving row at or after the first removed position, or the last row if the selection reached the end. `queue_menu(point)` targets only the row at the viewport position. `delete_source(row)` confirms the queued source path and moves it to the trash while retaining the job and its MP3.
+
+`open_player(path)` loads a local MP3 in **Player** and starts playback. The window calls it after a successful standalone conversion, at the end of a batch with a successful output, or from **Play in app**. `open_external_player(path)` uses the desktop's default application. `update_player_time()` synchronizes the seek slider in milliseconds with the player while blocking feedback signals.
 
 `TextToSpeechWindow.apply_to_queue(*, use_one_voice)` applies the displayed model to every job. With `use_one_voice=True`, all jobs use the displayed voice. With `False`, each job keeps its supported voice or falls back to the displayed one. The window updates the response format, clears errors and sets the status to `queued` for changed jobs. It saves the open project once per bulk edit.
 
-The window saves queue changes automatically for open projects. `TtsWorker(queue_index, job, *, stop_requested=None, budget=None)` stages each conversion in a temporary folder under the output directory and publishes the MP3 after success. The optional `threading.Event` signals cancellation. The worker checks it before speech requests and publication, discards staged audio on cancellation and emits `cancelled(queue_index)`. A blocking request or external editor must return before the worker can stop. A keyring failure raises `CredentialError` during conversion. The worker reports the failure for that job and the queue retains it for retry. Loading a project never starts the worker.
+The window saves queue changes automatically for open projects. `TtsWorker(queue_index, job, *, stop_requested=None, budget=None, text=None)` stages each conversion in a temporary folder under the output directory and publishes the MP3 after success. With `text` supplied, the worker calls `text_to_mp3()` and writes the UTF-8 source and MP3 exclusively. If publishing the MP3 fails, the worker removes the new source file. The optional `threading.Event` signals cancellation. The worker checks it before speech requests and publication, discards staged audio on cancellation and emits `cancelled(queue_index)`. A blocking request or external editor must return before the worker can stop. A keyring failure raises `CredentialError` during conversion. The worker reports the failure for that job and the queue retains it for retry. Loading a project never starts the worker.
 
 ## 7. HTML text extraction
 
@@ -2076,7 +2080,7 @@ can exceed that rectangle should be placed in a resizable `QScrollArea`, with
 primary actions kept outside the scrolled region when they must remain visible.
 
 Story Writer and Text to Speech measure their styled layouts after initializing
-the cost label and narration queue, respectively. The `QScrollArea` caps the
+the cost label and the three narration tabs, respectively. The `QScrollArea` caps the
 preferred size, so each window substitutes the content widget's size hint for
 the scroll area's hint. This preserves the
 space Qt reserves for the menu bar. If the preferred height exceeds the

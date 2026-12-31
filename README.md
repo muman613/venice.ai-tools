@@ -80,7 +80,7 @@ short descriptions and links to each user manual.
 | Suno Library CLI | `suno-library` | Search your songs, export metadata and lyrics, check download credits, download MP3/WAV files, and play saved tracks. |
 | Audio Post-Processing | `venice-ai-audio-post-processing` | Import and position multiple recordings, isolate stems per recording, edit stereo waveforms, remix tracks and export audio. |
 | Classic Video Generator | `venice-ai-video-classic` | Build a fixed one-minute video from four Wan 2.7 image-to-video clips. |
-| Text to Speech | `venice-ai-tts` | Save narration projects and set the model and voice per document or across the queue. |
+| Text to Speech | `venice-ai-tts` | Convert typed text or queued documents to MP3, choose voices and play recordings in the app. |
 | Model Listing Helper | `list-models` | Print model metadata matching Wan 2.7 from the Venice models endpoint. |
 | API Keyring | `venice-ai-keyring` | Store and manage a shared, password-protected Venice API key on Linux, Windows and macOS. See the [Keyring user manual](docs/venice-ai-keyring-user-manual.md). |
 
@@ -1082,28 +1082,40 @@ for dictionary management, report options and retries.
 
 ## Text to Speech
 
-<p align="center">
-  <img src="images/text-to-speech.png" alt="Text to Speech queue with two nonadjacent documents selected and the MP3 destination inside the project" width="75%">
-</p>
-
 Start the application:
 
 ```bash
 venice-ai-tts
 ```
 
-Text to Speech sizes the window to fit the queue and controls. On smaller displays, scroll down to reach conversion and playback, or sideways to see the full width of the controls.
+### Convert a passage without a project
 
-1. Choose **File → New Project…** and enter a name. The app creates or reuses the named folder and adds `project.venice-tts-project.json` and an `audio/` directory.
+1. Open **Text** and type or paste a passage. Choose a **Model** and **Voice**.
+2. Enter a **Filename** such as `harbor` or `harbor.mp3` and choose an existing **Destination directory** with **Browse…**.
+3. Click **Convert Text**. The app saves `harbor.mp3` and the original passage as UTF-8 in `harbor.txt`, then opens **Player** and starts playback. If either name is in use, choose a different name. **Cancel** stops after the current request and discards unfinished output.
+
+The **Text** tab works independently of an open project and its queue settings.
+
+<p align="center">
+  <img src="images/text-to-speech-text.png" alt="Text tab with a passage, model, voice, filename and destination directory" width="75%">
+</p>
+
+### Narrate a queue
+
+<p align="center">
+  <img src="images/text-to-speech.png" alt="Queue tab with two nonadjacent documents selected and the MP3 destination inside the project" width="75%">
+</p>
+
+1. Open **Queue** for a standalone batch or choose **File → New Project…** and enter a name. The app creates or reuses the named folder and adds `project.venice-tts-project.json` and an `audio/` directory.
 2. Use **Add Files** to select individual documents or **Add Directory** to scan a folder and its subfolders. Both accept `.txt`, `.md`, `.html` and `.htm`. Each file appears once. You can add more files or directories before converting.
 3. Select a row and choose its **Model** and **Voice**. New files start with the displayed settings. Selecting another row restores its own choices. For HTML, enable **Review extracted HTML text** to edit the extracted text before narration.
    - **Apply Model to All** sets the displayed model for every document. Each document keeps its voice if the model supports it. Otherwise, it uses the displayed voice.
    - **Apply Model and Voice to All** gives every document the displayed model and voice. Both actions queue changed documents for conversion and preserve each document’s HTML review setting.
 4. Check **Output MP3** for the selected file. If two files share a name, the app assigns distinct filenames such as `chapter.mp3` and `chapter-2.mp3`. Projects write to their own `audio/` folder. For standalone queues, **Choose Output Directory** changes the destination and requeues the documents.
-5. Select **Convert Queue** to start. Unlock the shared keyring if prompted. The app converts queued files and retries failed files already in the list. Select a completed row to use **Play**, **Pause** or **Stop**.
+5. Select **Convert Queue** to start. Unlock the shared keyring if prompted. The app converts queued files and retries failed files already in the list. At the end of the batch, **Player** opens the last MP3 successfully generated in that run.
 6. Select **Regenerate All** and confirm to narrate every document in the queue again, including completed ones. Each document keeps its model, voice, HTML review setting and MP3 filename. Venice may charge for each new request.
 
-**Stop Queue** stops conversion after the current request returns. If an HTML review editor is open, close it to finish stopping. The app discards unfinished audio and queues the interrupted document. Use **Convert Queue** to resume from the start of that document. **Stop** beside **Pause** controls playback.
+**Stop Queue** stops conversion after the current request returns. If an HTML review editor is open, close it to finish stopping. The app discards unfinished audio and queues the interrupted document. Use **Convert Queue** to resume from the start of that document.
 
 To start with an empty set of recordings, wait for the queue to stop and click **Clear Output and Regenerate** beside **Output directory**. Confirm to permanently delete the queue's assigned MP3s, including recordings from earlier attempts, before sending new requests. Other files in the directory stay in place. If conversion fails, the deleted MP3 is gone. If a deletion fails, conversion stops and the documents stay queued.
 
@@ -1112,15 +1124,27 @@ To narrate only the HTML originals in a shared project, choose `html/original/`
 directly. To pick up later additions, choose the directory again. Removed rows
 stay out of the queue until you add those files or their folder again.
 
+Right-click a row to act on that document. **Remove item from queue** keeps the source and MP3 on disk. **Delete source** asks you to confirm the exact path before moving the queued source to the trash. The row and any completed MP3 remain available. For a copied document the path points to the project copy. For a directly linked document it points to the original. Restore the file before regenerating it.
+
 To remove several entries, Ctrl-click each row (Command-click on macOS) or Shift-click to select a range. Click **Remove** while the queue is idle. The source files and MP3s stay on disk.
 
 Projects save automatically as you edit the queue and as conversions finish. **File → Save Project** also saves a standalone queue. **Save Project As…** copies the queue, documents and available recordings to the named folder.
 
 To resume, select **File → Open Project…**. The picker starts in the shared project directory. Open the project's subfolder and select its JSON file. The app restores the queue without sending speech requests. Files inside the project use relative paths. New projects copy external documents into `markdown/`, `html/` or `text/` and keep the originals. Older queues can still reference external documents. A missing input stays visible as **Missing file**.
 
-The app fetches Venice's speech catalog on startup. Use **Refresh Models** to update it. The voice picker lists the selected model's voices and accepts custom IDs for models that support them. **Uncensored** shows the reported status or **Unknown** when Venice supplies no answer. If discovery fails, **Retry Models** keeps the last list available. The initial list includes Kokoro and ElevenLabs Turbo v2.5.
+The app fetches Venice's speech catalog on startup. Use **Refresh Models** to update both tabs. The voice picker lists the selected model's voices and accepts custom IDs for models that support them. **Uncensored** on **Queue** shows the reported status or **Unknown** when Venice supplies no answer. If discovery fails, **Retry Models** keeps the last list available. The initial list includes Kokoro and ElevenLabs Turbo v2.5.
 
 The app extracts readable text from UTF-8 Markdown and HTML, splits long documents into chunks and joins the results into one MP3 per document. It prefers native MP3 and uses FFmpeg to convert WAV responses locally. **Convert Queue** and **Regenerate All** preserve the previous MP3 if a conversion fails.
+
+### Listen to a recording
+
+Select a completed queue row and click **Play in app**, or right-click it and choose **Play in app**. Choose **Play MP3** from the same menu to open the system's default audio player.
+
+In **Player**, drag the slider to choose a starting position. Use **Pause** to hold the position, **Play** to resume and **Stop** to return to the beginning. Leaving the tab pauses playback.
+
+<p align="center">
+  <img src="images/text-to-speech-player.png" alt="Player tab showing an MP3, the playback position slider and Play, Pause and Stop controls" width="75%">
+</p>
 
 For a Debian package installation, diagnostics are written to
 `~/.local/state/venice-ai-tools/venice-ai-tts.log` (under `$XDG_STATE_HOME` when
