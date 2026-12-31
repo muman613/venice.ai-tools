@@ -277,15 +277,18 @@ Review the pages and export the preview as a PDF. See the
 
 ### Highlight documents in batches
 
-**Text Colorizer** scans a directory tree or accepts individual text, Markdown
-and HTML documents. Pick a dictionary from the same library used by Image to
+**Text Colorizer** highlights typed plain text or Markdown on **Text** and
+displays the result in **HTML** without a project. **Save Text…** saves the
+original passage as a UTF-8 text or Markdown file. **Queue** scans a directory
+tree or accepts individual text, Markdown and HTML documents. Pick a dictionary from the same library used by Image to
 Text, Image Browser and Illustrated Story. The project keeps its own selection and queue. Each
 document produces a standalone HTML report with highlighted terms and an
 optional frequency table. The conversion runs locally and saves progress
 after each document. Select the shared project's `html/` folder directly to
 import existing HTML files. Text Colorizer keeps the originals and generates
 separate reports. **Convert Queue** checks saved folders for new documents.
-**Regenerate All** also rebuilds completed HTML reports.
+**Regenerate All** also rebuilds completed HTML reports. Right-click a row to
+remove it from the queue or view a completed report in **HTML**.
 [Text Colorizer manual](venice-ai-colorizer-user-manual.md)
 
 ### Build and refine a visual library

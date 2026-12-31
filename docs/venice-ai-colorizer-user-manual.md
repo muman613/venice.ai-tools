@@ -1,27 +1,55 @@
 # Text Colorizer
 
-Text Colorizer applies dictionary styles to local documents and saves one
-standalone HTML report per file. It works offline without an API key.
+Text Colorizer highlights typed passages and local documents using a dictionary.
+It works offline without an API key.
 
 Start **Venice AI Text Colorizer** from the applications menu or run
 `venice-ai-colorizer`. From a source checkout with the dependencies installed,
 run `python venice-ai-colorizer.py`.
 
-![Text Colorizer with four HTML sources and separately named reports](../images/text-colorizer.png)
+## Colorize typed text
+
+1. Open **Text**. Choose **Plain text** to keep literal characters and line
+   breaks, or **Markdown (.md)** to extract the readable text from Markdown.
+2. Type or paste your passage. Choose a **Dictionary** and decide whether to
+   include the **Word frequency table**.
+3. Click **Colorize Text**. The app opens **HTML** with the highlighted passage
+   and optional counts. Return to **Text** to edit your passage and run it again.
+
+![Markdown on the Text tab with Save Text and Colorize Text beside the input format](../images/text-colorizer-text.png)
+
+![The HTML tab showing highlighted words and their counts](../images/text-colorizer-html.png)
+
+You can use **Text** without a project. The preview stays in memory and the
+passage stays out of the queue. With a project open, the dictionary and
+frequency setting above the tabs apply to both workflows.
+
+### Save the original passage
+
+On **Text**, choose **Save Text…** and select a folder and filename. The dialog
+defaults to `.txt` for plain text or `.md` for Markdown. You can choose either
+format. An explicit `.txt` or `.md` extension takes precedence over the filter.
+The app saves the editor contents as UTF-8, including any Markdown syntax.
+Confirm before replacing an existing file. To process a saved passage in a
+batch, add it through **Queue → Add Files…**.
 
 ## Create a project and add documents
 
 1. Choose **File → New Project…**. Enter a project
    name. The app creates or reuses a named folder with
-   `project.venice-colorizer-project.json` and an `html/` directory for reports.
+   `project.venice-colorizer-project.json` and an `html/` directory for reports,
+   then opens **Queue**.
 2. Choose **Add Files…** to select one or more documents. **Add Directory…**
    scans a folder and its subfolders in path order. Both accept `.md`, `.txt`,
    `.html` and `.htm`, including uppercase extensions.
 3. Add more files or scan again to pick up new documents. The app skips
    duplicates and symbolic links during scans.
    New projects copy Markdown into `markdown/`, plain text into `text/` and HTML sources into `html/sources/`. Hover over a source or output name to see its full path.
-4. Select one or more rows and click **Remove** to take them out of the queue.
-   The source documents and any reports stay on disk.
+4. Right-click a row and choose **Remove from queue** for that document. To
+   remove multiple rows, select them and click **Remove**. The source documents
+   and any reports stay on disk.
+
+![The Queue tab with the context menu open on a completed HTML report](../images/text-colorizer.png)
 
 ### Use HTML already in a shared project
 
@@ -38,7 +66,7 @@ want to colorize. Each distinct source has its own report.
 
 ## Select a dictionary
 
-Use the **Dictionary** button above the queue or **Dictionary → Use Dictionary**.
+Use the **Dictionary** button above the tabs or **Dictionary → Use Dictionary**.
 The choice applies to the whole project. New projects start with the shared
 selection from Image to Text, Image Browser and Illustrated Story. Each project remembers its
 dictionary by UUID, so a rename preserves the selection.
@@ -75,7 +103,9 @@ count for each matched term and group below the text.
 The **HTML output** column shows the assigned filename. For example,
 `chapter.md` and `chapter.txt` can produce `chapter.html` and `chapter-2.html`.
 The app reserves distinct names for existing files and queued reports.
-Select a row and click **Open HTML** or double-click it to open the report in
+Right-click a **Done** row and choose **View colorized text** to display its
+saved report in **HTML**. The app reads the existing report without converting
+the source again. Select a row and click **Open HTML** or double-click it to open the report in
 your default browser. **Open Output Directory** opens the project output folder.
 
 A failed row shows the reason in **Details**. Hover for the full message.

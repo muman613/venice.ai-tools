@@ -3022,6 +3022,8 @@ paths are absolute.
 | `ColorizerJob(source, output, status="queued", error="", origin=None)` | Hold source and report paths, a status and a diagnostic string. |
 | `job.requeue()` | Set the status to `queued` and clear the error. |
 | `job.render(groups, *, include_frequencies=True)` | Extract readable text and atomically write a standalone HTML report. Raises on failure. The caller tracks job status. |
+| `colorize_document(title, text, groups, *, markdown=False, include_frequencies=True)` | Return an HTML string using the queue's highlighting and optional counts. With `markdown=True`, extract the visible body of the Markdown document before matching. An empty title omits the report heading. |
+| `save_draft(path, text, *, overwrite=False)` | Write the original passage as UTF-8 to a `.txt` or `.md` file. Create a new file exclusively by default. With `overwrite=True`, write atomically using `QSaveFile`. |
 
 [modules/document_queue.py](../modules/document_queue.py) provides shared
 helpers for Text to Speech and Text Colorizer. `scan_directory(directory, *, exclude=None)`
@@ -3085,6 +3087,17 @@ queued and failed reports. With `regenerate=True`, it requeues every report.
 It runs one `ColorizerWorker(job, groups, frequencies, parent)` at a time
 and saves the result after each worker finishes. The window holds
 a project lock and uses the shared project directory.
+
+`ColorizerWindow.colorize_input()` calls `colorize_document()` with the
+current dictionary and frequency setting and displays the result in the
+**HTML** tab's `QTextBrowser`. This leaves the passage in the **Text** editor.
+`ColorizerWindow.save_text()` uses the input format to preselect a file filter,
+adds the extension if omitted and confirms any replacement before saving.
+`queue_menu(point)` targets the row at the table's viewport coordinates.
+**Remove from queue** saves the updated queue. For completed reports,
+**View colorized text** calls `view_report(path)` to read the existing UTF-8
+HTML file into the same viewer.
+
 See the [Text Colorizer manual](venice-ai-colorizer-user-manual.md).
 
 ## 24. Build a local catalog and video
