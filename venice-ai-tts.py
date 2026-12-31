@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert typed text or queued documents to MP3 and play the results in Qt."""
+"""Preview queued documents, convert text to MP3 and play the results in Qt."""
 
 import json
 import logging
@@ -13,7 +13,7 @@ from pathlib import Path
 from threading import Event
 
 from PySide6.QtCore import QFile, QObject, QSettings, QSignalBlocker, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QColor, QDesktopServices, QTextCharFormat, QTextCursor, QTextDocument
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSlider,
     QTabWidget,
+    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
@@ -45,11 +46,12 @@ from PySide6.QtWidgets import (
 from markdown import markdown
 
 from modules.document_queue import document_folder, write_new_file
-from modules.html_text_extractor import extract_text, extract_text_from_html
+from modules.html_text_extractor import extract_text, extract_text_from_html, read_html
 from modules import qt_window
 from modules.suite_storage import project_directory, output_directory
 from modules.qt_menus import RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name, open_startup_project
 from modules.qt_theme import add_theme_menu, theme_stylesheet
+from modules.report_style_gui import ReportStyleControls
 from modules.tts_project import SpeechJob, TtsProject
 from modules.video_project import project_asset
 from modules.venice_budget import ProjectBudget
@@ -183,6 +185,14 @@ class TtsWorker(QObject):
         self.progress_changed.emit(self.queue_index, current, total, message)
 
 
+def _markdown_html(source_file):
+    try:
+        text = source_file.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise TextToSpeechError(f"Markdown input must be UTF-8: {source_file}") from exc
+    return markdown(text, extensions=["fenced_code", "tables"])
+
+
 def prepare_source_text(source_file, output_dir, progress_callback=None, *, review_html=False):
     """Return the text file to convert and the final MP3 output path."""
     if not source_file.is_file():
@@ -196,12 +206,7 @@ def prepare_source_text(source_file, output_dir, progress_callback=None, *, revi
         if progress_callback:
             progress_callback(0, 1, f"Extracting text from {source_file.name}")
         if suffix == ".md":
-            try:
-                markdown_text = source_file.read_text(encoding="utf-8-sig")
-            except UnicodeDecodeError as exc:
-                raise TextToSpeechError(f"Markdown input must be UTF-8: {source_file}") from exc
-            html = markdown(markdown_text, extensions=["fenced_code", "tables"])
-            extracted_text = extract_text_from_html(html, source=source_file)
+            extracted_text = extract_text_from_html(_markdown_html(source_file), source=source_file)
         else:
             extracted_text = extract_text(source_file)
         review = review_html and suffix != ".md"
@@ -249,6 +254,82 @@ def open_text_for_review(text_file):
         ) from exc
     except subprocess.SubprocessError as exc:
         raise TextToSpeechError(f"HTML text review editor failed: {exc}") from exc
+
+
+class SourcePreview(QTextBrowser):
+    """Read-only rendering of a queued document with local, document-relative images."""
+
+    def __init__(self):
+        super().__init__()
+        self.setOpenLinks(False)
+        self.setOpenExternalLinks(False)
+        self.document().setDocumentMargin(16)
+
+    def loadResource(self, resource_type, name):
+        """Resolve images beside the source without following external links or loading remote files."""
+        if resource_type != QTextDocument.ImageResource:
+            return None
+        base = self.document().baseUrl()
+        url = base.resolved(name)
+        if not base.isLocalFile() or not url.isLocalFile():
+            return None
+        try:
+            folder = Path(base.toLocalFile()).resolve()
+            path = Path(url.toLocalFile()).resolve()
+        except (OSError, RuntimeError):
+            return None
+        if not path.is_relative_to(folder) or not path.is_file():
+            return None
+        return super().loadResource(resource_type, url)
+
+    def show_source(self, path, style):
+        """Render the selected file with the project's preview style, leaving the source intact."""
+        self.document().setBaseUrl(QUrl.fromLocalFile(str(path.parent) + os.sep))
+        suffix = path.suffix.lower()
+        if suffix == ".md":
+            self.setHtml(_markdown_html(path))
+        elif suffix in (".htm", ".html"):
+            self.setHtml(read_html(path))
+        else:
+            self.setPlainText(path.read_text(encoding="utf-8-sig"))
+
+        foreground, background = style.colors
+        document = self.document()
+        frame = document.rootFrame()
+        for section in (frame, *frame.childFrames()):
+            page = section.frameFormat()
+            page.setBackground(QColor(background))
+            section.setFrameFormat(page)
+        # Apply the user's choices after parsing so embedded HTML styles cannot
+        # override the selected font. Keep the document's headings and emphasis.
+        format_ = QTextCharFormat()
+        if style.font_family:
+            format_.setFontFamilies([style.font_family])
+        if style.font_size:
+            format_.setFontPointSize(style.font_size)
+        cursor = QTextCursor(document)
+        cursor.select(QTextCursor.Document)
+        cursor.mergeCharFormat(format_)
+        # Preserve highlighted spans and table headers with their own background.
+        # Collect positions first because formatting invalidates block iterators.
+        ranges = []
+        block = document.begin()
+        while block.isValid():
+            iterator = block.begin()
+            while not iterator.atEnd():
+                fragment = iterator.fragment()
+                if fragment.charFormat().background().style() == Qt.NoBrush:
+                    ranges.append((fragment.position(), fragment.length()))
+                iterator += 1
+            block = block.next()
+        color = QTextCharFormat()
+        color.setForeground(QColor(foreground))
+        cursor.beginEditBlock()
+        for start, length in ranges:
+            cursor.setPosition(start)
+            cursor.setPosition(start + length, QTextCursor.KeepAnchor)
+            cursor.mergeCharFormat(color)
+        cursor.endEditBlock()
 
 
 class TextToSpeechWindow(QMainWindow):
@@ -392,6 +473,7 @@ class TextToSpeechWindow(QMainWindow):
         self.build_text_tab()
         self.build_queue_tab()
         self.build_player_tab()
+        self.build_preview_tab()
         self.tabs.currentChanged.connect(self.tab_changed)
         scroll = QScrollArea()
         scroll.setFrameShape(QScrollArea.NoFrame)
@@ -509,6 +591,40 @@ class TextToSpeechWindow(QMainWindow):
         self.player.seekableChanged.connect(self.update_playback_buttons)
         self.player.errorOccurred.connect(self.playback_error)
         self.tabs.addTab(self.player_tab, "Player")
+
+    def build_preview_tab(self):
+        """Show the currently selected source and its project-specific appearance controls."""
+        self.preview_tab = QWidget()
+        layout = QVBoxLayout(self.preview_tab)
+        self.preview_file = QLabel()
+        self.preview_file.setTextFormat(Qt.PlainText)
+        self.preview_file.setWordWrap(True)
+        layout.addWidget(self.preview_file)
+        self.preview_style = ReportStyleControls()
+        self.preview_style.changed.connect(self.preview_style_changed)
+        layout.addWidget(self.preview_style)
+        self.preview = SourcePreview()
+        layout.addWidget(self.preview, 1)
+        self.tabs.addTab(self.preview_tab, "Preview")
+
+    def preview_style_changed(self):
+        """Save the preview settings without changing narration assignments or job status."""
+        self.project.preview_style = self.preview_style.value()
+        if self.project_path:
+            self.project_changed()
+        self.update_preview()
+
+    def update_preview(self):
+        """Load the current queue source on demand and clear stale content when selection changes."""
+        self.preview.clear()
+        job = self.selected_job()
+        self.preview_file.setText(str(job.source) if job else "Select a document in Queue to preview it.")
+        if job is None or self.tabs.currentWidget() is not self.preview_tab:
+            return
+        try:
+            self.preview.show_source(job.source, self.project.preview_style)
+        except (OSError, ValueError, TextToSpeechError) as exc:
+            self.preview.setPlainText(f"Cannot preview this document. {exc}")
 
     def apply_style(self, theme="dark"):
         """Apply the selected GUI style."""
@@ -643,6 +759,7 @@ class TextToSpeechWindow(QMainWindow):
         self.tabs.setCurrentWidget(self.queue_tab if path else self.text_tab)
         self.project = project
         self.project_path = path
+        self.preview_style.set_value(project.preview_style)
         self.recent_projects.remember(path)
         self.dirty = False
         self.setWindowModified(False)
@@ -676,6 +793,7 @@ class TextToSpeechWindow(QMainWindow):
             return False
         try:
             project, path = TtsProject.create(project_directory(create=True), name, copy_sources=True)
+            project.preview_style = self.project.preview_style
             project.directories = list(self.project.directories)
             project.jobs = deepcopy(self.project.jobs)
             for job in project.jobs:
@@ -848,6 +966,8 @@ class TextToSpeechWindow(QMainWindow):
             QMessageBox.warning(self, "Delete source", f"Could not move {job.source} to the trash.\n{source.errorString()}")
             return
         self.update_row(row)
+        if self.selected_job() is job:
+            self.update_preview()
         self.status_label.setText(f"Moved {job.source.name} to the trash.")
 
     def open_external_player(self, path):
@@ -1143,7 +1263,7 @@ class TextToSpeechWindow(QMainWindow):
         row.setToolTip(3, job.error or str(job.output))
 
     def queue_selection_changed(self):
-        """Show the selected document's settings and its playback target."""
+        """Show the selected document's settings, playback target and preview source."""
         job = self.selected_job()
         self.restore_saved_model()
         self.review_html_check.blockSignals(True)
@@ -1152,6 +1272,7 @@ class TextToSpeechWindow(QMainWindow):
         )
         self.review_html_check.blockSignals(False)
         self.update_playback_target()
+        self.update_preview()
         self.set_processing(self.thread is not None)
 
     def playable(self, job=None):
@@ -1355,9 +1476,11 @@ class TextToSpeechWindow(QMainWindow):
         return f"Queue complete. {done} done, {failed} failed."
 
     def tab_changed(self, index):
-        """Pause the current recording when the user returns to either conversion tab."""
+        """Pause playback on exit and reread the selected source when opening Preview."""
         if self.tabs.widget(index) is not self.player_tab and self.player.isPlaying():
             self.player.pause()
+        if self.tabs.widget(index) is self.preview_tab:
+            self.update_preview()
 
     def play_selected(self):
         """Play the selected completed queue recording."""
@@ -1434,6 +1557,7 @@ class TextToSpeechWindow(QMainWindow):
             control.setEnabled(not processing)
         self.text_voice.setEnabled(not processing and self.text_model.currentData() is not None)
         self.text_cancel_button.setEnabled(direct and not self._stop_requested.is_set())
+        self.preview_style.setEnabled(not processing)
         for action in self.project_actions:
             action.setEnabled(not processing)
         for control in (self.browse_button, self.directory_button,

@@ -441,7 +441,9 @@ dedicated, fixed one-minute image-to-video workflow using four Wan 2.7 clips.
 The **Text-to-Speech** application converts typed passages and documents to
 spoken audio. **Text** saves a standalone MP3 and matching UTF-8 text file
 with the chosen model, voice, filename and destination. **Queue** accepts plain
-text, Markdown and HTML. Add individual files or scan a directory tree, then assign
+text, Markdown and HTML. **Preview** renders the selected source with the
+project's font, point size and light or dark background. Add individual files
+or scan a directory tree, then assign
 a Venice model and one of its voices to each document. Use **Apply Model to All**
 to keep compatible voices or **Apply Model and Voice to All** for one narrator
 across the queue. A project saves the

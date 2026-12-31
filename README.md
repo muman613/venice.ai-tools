@@ -80,7 +80,7 @@ short descriptions and links to each user manual.
 | Suno Library CLI | `suno-library` | Search your songs, export metadata and lyrics, check download credits, download MP3/WAV files, and play saved tracks. |
 | Audio Post-Processing | `venice-ai-audio-post-processing` | Import and position multiple recordings, isolate stems per recording, edit stereo waveforms, remix tracks and export audio. |
 | Classic Video Generator | `venice-ai-video-classic` | Build a fixed one-minute video from four Wan 2.7 image-to-video clips. |
-| Text to Speech | `venice-ai-tts` | Convert typed text or queued documents to MP3, choose voices and play recordings in the app. |
+| Text to Speech | `venice-ai-tts` | Preview queued documents, convert text to MP3, choose voices and play recordings in the app. |
 | Model Listing Helper | `list-models` | Print model metadata matching Wan 2.7 from the Venice models endpoint. |
 | API Keyring | `venice-ai-keyring` | Store and manage a shared, password-protected Venice API key on Linux, Windows and macOS. See the [Keyring user manual](docs/venice-ai-keyring-user-manual.md). |
 
@@ -1147,6 +1147,23 @@ To resume, select **File → Open Project…**. The picker starts in the shared 
 The app fetches Venice's speech catalog on startup. Use **Refresh Models** to update both tabs. The voice picker lists the selected model's voices and accepts custom IDs for models that support them. **Uncensored** on **Queue** shows the reported status or **Unknown** when Venice supplies no answer. If discovery fails, **Retry Models** keeps the last list available. The initial list includes Kokoro and ElevenLabs Turbo v2.5.
 
 The app extracts readable text from UTF-8 Markdown and HTML, splits long documents into chunks and joins the results into one MP3 per document. It prefers native MP3 and uses FFmpeg to convert WAV responses locally. **Convert Queue** and **Regenerate All** preserve the previous MP3 if a conversion fails.
+
+### Preview a queued document
+
+Select a row in **Queue** and open **Preview**, the fourth tab. The app renders
+`.md`, `.html` and `.htm` and displays `.txt` as plain text. For multiple
+selections, the current row determines the preview. The path above the document
+identifies the source used for narration, including the project copy when present.
+Return to **Preview** after an external edit to reread the file.
+
+Choose **Font**, **Size** in points and a **Light** or **Dark** background.
+The default uses the document's font and size on a light page. Each project
+remembers its choices. The preview is read-only and runs locally. Use
+**Review extracted HTML text** on **Queue** to edit what the voice will read.
+
+<p align="center">
+  <img src="images/text-to-speech-preview.png" alt="The selected HTML file in Preview with DejaVu Serif at 16 pt and a dark background" width="75%">
+</p>
 
 ### Listen to a recording
 
