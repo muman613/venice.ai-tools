@@ -16,13 +16,22 @@ run `python venice-ai-colorizer.py`.
 3. Click **Colorize Text**. The app opens **HTML** with the highlighted passage
    and optional counts. Return to **Text** to edit your passage and run it again.
 
-![Markdown entered on the Text tab with the Sample dictionary selected](../images/text-colorizer-text.png)
+![Markdown on the Text tab with Save Text and Colorize Text beside the input format](../images/text-colorizer-text.png)
 
 ![The HTML tab showing highlighted words and their counts](../images/text-colorizer-html.png)
 
 You can use **Text** without a project. The preview stays in memory and the
 passage stays out of the queue. With a project open, the dictionary and
 frequency setting above the tabs apply to both workflows.
+
+### Save the original passage
+
+On **Text**, choose **Save Text…** and select a folder and filename. The dialog
+defaults to `.txt` for plain text or `.md` for Markdown. You can choose either
+format. An explicit `.txt` or `.md` extension takes precedence over the filter.
+The app saves the editor contents as UTF-8, including any Markdown syntax.
+Confirm before replacing an existing file. To process a saved passage in a
+batch, add it through **Queue → Add Files…**.
 
 ## Create a project and add documents
 

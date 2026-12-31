@@ -27,6 +27,19 @@ def _write(path, text):
         raise OSError(file.errorString())
 
 
+def save_draft(path, text, *, overwrite=False):
+    """Save the original UTF-8 passage as plain text or Markdown, replacing only on request."""
+    path = Path(path)
+    if path.suffix.lower() not in (".txt", ".md"):
+        raise ValueError("Choose a filename ending in .txt or .md.")
+    if path.is_symlink():
+        raise ValueError("Choose a regular file instead of a symbolic link.")
+    if overwrite:
+        _write(path, text)
+    else:
+        document_queue.write_new_file(path, text.encode("utf-8"))
+
+
 def colorize_document(title, text, groups, *, markdown=False, include_frequencies=True):
     """Return the highlighted HTML for plain text or the visible body of a Markdown document."""
     if markdown:

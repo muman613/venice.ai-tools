@@ -1663,6 +1663,42 @@ class SuiteMenuTests(unittest.TestCase):
             self.assertNotIn("Matched Word Frequencies", window.preview.toPlainText())
             self.assertIsNone(window.project)
 
+    def test_colorizer_saves_original_text_without_changing_queue(self):
+        """Save UTF-8 with either extension and confirm replacement of the final filename."""
+        spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-colorizer")
+        module = spec[1]
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"XDG_DATA_HOME": directory}), \
+                isolated_window(*spec, Path(directory)) as (window, _):
+            root = Path(directory)
+            self.assertFalse(window.save_text_button.isEnabled())
+            passage = "# Café\n\n**Ready** & color\n"
+            window.text_input.setPlainText(passage)
+            with patch.object(QFileDialog, "getSaveFileName") as picker, \
+                    patch.object(QMessageBox, "question", return_value=QMessageBox.No) as confirm:
+                picker.return_value = (str(root / "notes"), module.TEXT_FILTER)
+                window.save_text_button.click()
+                self.assertEqual(picker.call_args.args[4], module.TEXT_FILTER)
+                self.assertEqual((root / "notes.txt").read_bytes(), passage.encode("utf-8"))
+                window.input_format.setCurrentIndex(window.input_format.findData("markdown"))
+                window.colorize_button.click()
+                window.tabs.setCurrentWidget(window.text_tab)
+                picker.return_value = (str(root / "notes"), module.MARKDOWN_FILTER)
+                window.save_text_button.click()
+                self.assertEqual(picker.call_args.args[4], module.MARKDOWN_FILTER)
+                self.assertEqual((root / "notes.md").read_bytes(), passage.encode("utf-8"))
+                self.assertIsNone(window.project)
+                self.assertEqual(window.table.rowCount(), 0)
+                window.text_input.setPlainText("Revised")
+                window.save_text_button.click()
+                self.assertIn(str(root / "notes.md"), confirm.call_args.args[2])
+                self.assertEqual((root / "notes.md").read_bytes(), passage.encode("utf-8"))
+                confirm.return_value = QMessageBox.Yes
+                window.save_text_button.click()
+                self.assertEqual((root / "notes.md").read_text(encoding="utf-8"), "Revised")
+                picker.return_value = ("", "")
+                window.save_text_button.click()
+                self.assertEqual(window.text_input.toPlainText(), "Revised")
+
     def test_colorizer_queue_menu_targets_clicked_row_and_reads_saved_html(self):
         """Preview a completed report and remove only the clicked row, retaining both files."""
         spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-colorizer")

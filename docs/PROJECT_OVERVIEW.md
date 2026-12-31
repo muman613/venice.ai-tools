@@ -278,7 +278,8 @@ Review the pages and export the preview as a PDF. See the
 ### Highlight documents in batches
 
 **Text Colorizer** highlights typed plain text or Markdown on **Text** and
-displays the result in **HTML** without a project. **Queue** scans a directory
+displays the result in **HTML** without a project. **Save Text…** saves the
+original passage as a UTF-8 text or Markdown file. **Queue** scans a directory
 tree or accepts individual text, Markdown and HTML documents. Pick a dictionary from the same library used by Image to
 Text, Image Browser and Illustrated Story. The project keeps its own selection and queue. Each
 document produces a standalone HTML report with highlighted terms and an

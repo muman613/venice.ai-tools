@@ -11,13 +11,17 @@ from PySide6.QtWidgets import (
     QTabWidget, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
 )
 
-from modules.colorizer_project import ColorizerProject, colorize_document
+from modules.colorizer_project import ColorizerProject, colorize_document, save_draft
 from modules.dictionary_menu import DictionaryMenu
 from modules.document_queue import stored_path
 from modules.suite_storage import project_directory
 from modules.qt_menus import RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
+
+
+TEXT_FILTER = "Plain text (*.txt)"
+MARKDOWN_FILTER = "Markdown (*.md)"
 
 
 class ColorizerWorker(QThread):
@@ -103,13 +107,15 @@ class ColorizerWindow(QMainWindow):
         controls.addWidget(format_label)
         controls.addWidget(self.input_format)
         controls.addStretch()
+        self.save_text_button = QPushButton("Save Text…", clicked=self.save_text)
+        controls.addWidget(self.save_text_button)
         self.colorize_button = QPushButton("Colorize Text", clicked=self.colorize_input)
         controls.addWidget(self.colorize_button)
         text_layout.addLayout(controls)
         self.text_input = QPlainTextEdit()
         self.text_input.setPlaceholderText("Type or paste text to colorize.")
         self.text_input.setAccessibleName("Text to colorize")
-        self.text_input.textChanged.connect(self._update_colorize_button)
+        self.text_input.textChanged.connect(self._update_text_buttons)
         text_layout.addWidget(self.text_input)
         self.tabs.addTab(self.text_tab, "Text")
 
@@ -294,10 +300,11 @@ class ColorizerWindow(QMainWindow):
     def _selected_rows(self):
         return [index.row() for index in self.table.selectionModel().selectedRows()]
 
-    def _update_colorize_button(self):
+    def _update_text_buttons(self):
+        has_text = bool(self.text_input.toPlainText().strip())
+        self.save_text_button.setEnabled(has_text)
         self.colorize_button.setEnabled(
-            self._worker is None and self.dictionary_menu.active is not None
-            and bool(self.text_input.toPlainText().strip())
+            has_text and self._worker is None and self.dictionary_menu.active is not None
         )
 
     def _update_controls(self):
@@ -310,7 +317,7 @@ class ColorizerWindow(QMainWindow):
         self.dictionary_menu.setEnabled(idle)
         self.dictionary_button.setEnabled(idle)
         self.frequencies.setEnabled(idle)
-        self._update_colorize_button()
+        self._update_text_buttons()
         self.add_button.setEnabled(ready)
         self.directory_button.setEnabled(ready)
         self.remove_button.setEnabled(ready and bool(selected))
@@ -351,6 +358,36 @@ class ColorizerWindow(QMainWindow):
         menu.deleteLater()
         if action is remove:
             self._remove_rows([row])
+
+    def save_text(self):
+        """Save the unrendered passage independently of the project and its queue."""
+        if not self.save_text_button.isEnabled():
+            return
+        markdown = self.input_format.currentData() == "markdown"
+        default_filter = MARKDOWN_FILTER if markdown else TEXT_FILTER
+        directory = self.project_path.parent if self.project_path else project_directory()
+        filename, selected = QFileDialog.getSaveFileName(
+            self, "Save Text", str(directory / "draft"), f"{TEXT_FILTER};;{MARKDOWN_FILTER}",
+            default_filter, QFileDialog.Option.DontConfirmOverwrite,
+        )
+        if not filename:
+            return
+        path = Path(filename)
+        if not path.suffix:
+            path = path.with_suffix(".md" if (selected or default_filter) == MARKDOWN_FILTER else ".txt")
+        # Confirm the final path, including an extension added after the dialog closes.
+        overwrite = path.is_file()
+        if overwrite and QMessageBox.question(
+            self, "Replace file?", f"Replace the existing file?\n{path}",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        ) != QMessageBox.Yes:
+            return
+        try:
+            save_draft(path, self.text_input.toPlainText(), overwrite=overwrite)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Save Text", str(exc))
+            return
+        self.statusBar().showMessage(f"Saved {path}", 5000)
 
     def colorize_input(self):
         """Preview the entered text with the active dictionary without creating a queue entry."""

@@ -1066,7 +1066,8 @@ Use `venice-ai-video` for new projects that need live model selection, text-to-v
 Run `venice-ai-colorizer` or start `python venice-ai-colorizer.py` from the
 source checkout. On **Text**, select **Plain text** or **Markdown (.md)**,
 enter a passage and click **Colorize Text** to see the result in **HTML**.
-This works without a project.
+This works without a project. Use **Save Text…** on **Text** to save the
+original passage as a UTF-8 `.txt` or `.md` file.
 
 For a batch, choose **File → New Project…**, then use **Add Files…** or
 **Add Directory…** to queue `.md`, `.txt`, `.html` and `.htm` documents.
