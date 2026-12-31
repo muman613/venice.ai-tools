@@ -33,7 +33,7 @@ Image to Text also accept [command-line options](#command-line-applications-cli)
 | Story Writer | `venice-ai-story-writer.py` | Write stories, look up words with Free Dictionary API or Merriam-Webster, save numbered Markdown and HTML responses, or create an MP3 narration. | [Story Writer](../README.md#story-writer) |
 | Suno AI Music Project | `suno-ai-music-project.py` | Browse your Suno library, import tracks and lyrics, generate takes and embed Venice artwork in MP3s. | [Suno AI Music Project](suno-ai-music-project-user-manual.md) |
 | Text Colorizer | `venice-ai-colorizer.py` | Save typed passages as text or Markdown, highlight documents and view HTML reports offline. | [Text Colorizer](venice-ai-colorizer-user-manual.md) |
-| Text to Speech | `venice-ai-tts.py` | Narrate typed text or a queue of documents, choose a voice and play the resulting MP3s. | [Text to Speech](../README.md#text-to-speech) |
+| Text to Speech | `venice-ai-tts.py` | Preview Markdown and HTML, narrate typed text or queued documents and play the resulting MP3s. | [Text to Speech](../README.md#text-to-speech) |
 | Video Generator | `venice-ai-video.py` | Generate clips with reusable characters from text or an image and join them into numbered MP4 renders. | [Video Generator](../README.md#video-generator) |
 | Video Project Builder | `venice-ai-video-project.py` | Plan video prompts from timed lyrics, align vocals, play selected scenes in the Player tab and render a captioned video. | [Video Project Builder](venice-ai-video-project-user-manual.md) |
 

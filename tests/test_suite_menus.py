@@ -1889,13 +1889,74 @@ class SuiteMenuTests(unittest.TestCase):
                 self.assertEqual(second.output.name, "chapter-2.html")
                 self.assertTrue(window.regenerate_button.isEnabled())
 
+    def test_text_to_speech_preview_follows_queue_and_restores_style(self):
+        """Render queued sources without review or speech and save only preview preferences."""
+        spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-tts")
+        module = spec[1]
+        with tempfile.TemporaryDirectory() as directory, isolated_window(*spec, Path(directory)) as (window, _):
+            root = Path(directory)
+            project, path = module.TtsProject.create(root, "Narration", copy_sources=True)
+            window.activate_project(project, path)
+            markdown = root / "chapter.MD"
+            markdown.write_text("# Opening\n\n**Ready** to sail.", encoding="utf-8-sig")
+            html = root / "reply.htm"
+            html.write_bytes("<h2>Café</h2><p><em>Reply</em></p>".encode("cp1252"))
+            plain = root / "notes.txt"
+            plain.write_text("<b>Literal</b>", encoding="utf-8")
+            window.add_files([markdown, html, plain])
+            markdown.write_text("Changed original", encoding="utf-8")
+            queue = window.queue_list
+            preview = window.preview
+            controls = window.preview_style
+            self.assertTrue(preview.isReadOnly())
+            self.assertEqual(controls.font_combo.currentText(), "Default")
+            self.assertEqual(controls.font_size.text(), "Default")
+            self.assertEqual(controls.background_combo.currentText(), "Light")
+            with patch.object(module, "open_text_for_review") as review, \
+                    patch.object(module, "text_file_to_mp3") as speech:
+                window.tabs.setCurrentWidget(window.preview_tab)
+                self.assertIn("Opening", preview.toPlainText())
+                self.assertNotIn("**", preview.toPlainText())
+                self.assertIn("font-weight:700", preview.toHtml())
+                self.assertEqual(window.preview_file.text(), str(project.jobs[0].source))
+                queue.setCurrentItem(queue.topLevelItem(1))
+                self.assertIn("Café", preview.toPlainText())
+                self.assertIn("font-style:italic", preview.toHtml())
+                self.assertNotIn("Opening", preview.toPlainText())
+                family = controls.font_combo.itemData(1)
+                controls.font_combo.setCurrentIndex(1)
+                controls.font_size.setValue(16)
+                controls.background_combo.setCurrentIndex(1)
+                self.assertIn("font-size:16pt", preview.toHtml())
+                self.assertIn('bgcolor="#202124"', preview.toHtml())
+                saved = module.TtsProject.load(path)
+                self.assertEqual(saved.preview_style, controls.value())
+                self.assertEqual(saved.jobs, project.jobs)
+                self.assertEqual([job.status for job in saved.jobs], ["queued"] * 3)
+                queue.setCurrentItem(queue.topLevelItem(2))
+                self.assertEqual(preview.toPlainText(), "<b>Literal</b>")
+                window.tabs.setCurrentWidget(window.queue_tab)
+                project.jobs[2].source.unlink()
+                window.tabs.setCurrentWidget(window.preview_tab)
+                self.assertIn("Cannot preview", preview.toPlainText())
+                self.assertNotIn("Literal", preview.toPlainText())
+                window.close_project()
+                self.assertEqual(preview.toPlainText(), "")
+                self.assertEqual(controls.font_combo.currentText(), "Default")
+                window.open_project(path=path)
+                self.assertEqual(controls.font_combo.currentData(), family)
+                self.assertEqual(controls.value(), saved.preview_style)
+                self.assertIsNone(window.thread)
+                review.assert_not_called()
+                speech.assert_not_called()
+
     def test_text_to_speech_standalone_text_and_player(self):
         """Require explicit choices, save matching files and open the player without a project."""
         spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-tts")
         module = spec[1]
         with tempfile.TemporaryDirectory() as directory, isolated_window(*spec, Path(directory)) as (window, _):
             root = Path(directory)
-            self.assertEqual([window.tabs.tabText(i) for i in range(3)], ["Text", "Queue", "Player"])
+            self.assertEqual([window.tabs.tabText(i) for i in range(4)], ["Text", "Queue", "Player", "Preview"])
             self.assertIs(window.tabs.currentWidget(), window.text_tab)
             self.assertIsNone(window.project_path)
             text = "Héllo, harbor.\n\nA new day."

@@ -157,7 +157,7 @@ For a reusable queue, prepare `keeper.md` and `reply.txt` as separate files. For
 
 1. Choose **File → New Project…** and name the project *Harbor voices*. Select **Add Files** and choose both documents. **Add Directory** also scans subfolders for text, Markdown and HTML.
 2. Select the keeper row and choose a **Model** and **Voice**. Click **Apply Model and Voice to All** to use the same narrator for both passages. To give the reply a different voice, select its row and change **Voice**. When switching models later, use **Apply Model to All** to keep voices the new model supports.
-3. For HTML, enable **Review extracted HTML text** and remove navigation or other unwanted text. Check **Output MP3** for each document.
+3. Select `keeper.md` and open **Preview** to check the rendered passage. Set **Font**, **Size** and **Background** for the project. Return to **Queue** to check **Output MP3** for each document. For HTML, enable **Review extracted HTML text** to remove navigation or other unwanted text before narration.
 4. Choose **Convert Queue**. When the batch finishes, **Player** plays the last successful recording. Drag the slider to revisit a phrase. Use **Pause**, **Play** and **Stop** to check pronunciation and timing.
 5. Return to **Queue** and right-click another completed row. Choose **Play in app** for the built-in player or **Play MP3** for the system player.
 

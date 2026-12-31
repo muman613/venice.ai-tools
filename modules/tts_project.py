@@ -1,12 +1,13 @@
 """Manage a persistent, ordered narration queue for the Text to Speech app."""
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
 
 from PySide6.QtCore import QIODevice, QSaveFile
 
 from modules import document_queue
+from modules.report_style import ReportStyle
 from modules.document_queue import (
     SOURCE_SUFFIXES, add_documents, create_project, read_directories, read_path, scan_directory, stored_path,
 )
@@ -38,6 +39,7 @@ class TtsProject:
     jobs: list[SpeechJob] = field(default_factory=list)
     directories: list[Path] = field(default_factory=list)
     source_root: Path | None = None
+    preview_style: ReportStyle = field(default_factory=ReportStyle)
 
     @classmethod
     def create(cls, parent, name, *, copy_sources=False):
@@ -66,6 +68,7 @@ class TtsProject:
         data = {
             "project_type": "venice-tts",
             "version": 1,
+            "preview_style": asdict(self.preview_style),
             "output_dir": stored_path(self.output_dir, root) if self.output_dir else None,
             "copy_sources": self.source_root is not None,
             "directories": [stored_path(folder, root) for folder in self.directories],
@@ -103,7 +106,8 @@ class TtsProject:
             raise ValueError("Choose a version 1 Text to Speech project JSON file.")
         directory = data.get("output_dir")
         project = cls(read_path(directory, path.parent) if directory is not None else None,
-                      directories=read_directories(data, path.parent))
+                      directories=read_directories(data, path.parent),
+                      preview_style=ReportStyle.from_dict(data.get("preview_style", {})))
         if data.get("copy_sources") is True:
             project.source_root = path.parent
         sources = set()
