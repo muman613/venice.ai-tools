@@ -250,9 +250,11 @@ The window opens at the layout's preferred size within the available display
 area. A movable divider lets you adjust the space for the request and response.
 
 **Tools → Dictionary & Thesaurus…** opens a separate window for the selected
-word or a typed search. Merriam-Webster provides definitions, synonyms and
-numbered homographs. The Carnegie Mellon Pronouncing Dictionary supplies
-local homophone matches. Writers can keep editing while a lookup runs.
+word or a typed search. Choose Free Dictionary API for keyless English lookups
+or Merriam-Webster for definitions, synonyms and numbered homographs.
+Both sources show separate entries for the same spelling when available.
+The Carnegie Mellon Pronouncing Dictionary supplies local homophone matches.
+Writers can keep editing while a lookup runs.
 
 Story projects keep submitted prompts, responses, the current draft and the
 export directory. Reopen a project to continue the conversation. Each response

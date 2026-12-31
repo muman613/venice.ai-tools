@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from PIL import Image
-from PySide6.QtCore import QEventLoop, QRect, QSettings, Qt, QTimer
+from PySide6.QtCore import QEventLoop, QRect, QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QKeySequence, QPalette, QTextCursor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QDialog, QFileDialog, QListWidget, QMessageBox
@@ -1606,6 +1606,58 @@ class SuiteMenuTests(unittest.TestCase):
             self.assertIn("lite", dialog.homonyms.toPlainText())
             self.assertEqual(window.prompt_input.toPlainText(), "Across the sea")
             self.assertEqual(window.story_display.toPlainText(), "The light faded.")
+            dialog.close()
+
+    def test_story_writer_free_dictionary(self):
+        """Switch sources, follow a homophone and keep both keys private to Merriam-Webster."""
+        spec = next(s for s in self.specs if s[0] == "venice-ai-story-writer")
+        with tempfile.TemporaryDirectory() as directory, \
+                isolated_window(*spec[:3], Path(directory)) as (window, _):
+            window.open_word_lookup()
+            dialog = window.word_lookup
+            dialog.dictionary_key.setText("private-key")
+            dialog.thesaurus_key.setText("other-key")
+            dialog.source.setCurrentText("Free Dictionary API")
+            self.assertFalse(dialog.dictionary_key.isVisible())
+            dialog.term.setText("sea")
+            response = Mock(status_code=200)
+            response.json.return_value = [
+                {"word": "sea", "meanings": [
+                    {"partOfSpeech": "noun", "definitions": [{"definition": "Salt water."}],
+                     "synonyms": ["ocean"]},
+                ], "sourceUrls": ["https://en.wiktionary.org/wiki/sea"]},
+                {"word": "sea", "meanings": [
+                    {"partOfSpeech": "noun", "definitions": [{"definition": "A large expanse."}]},
+                ]},
+            ]
+            with patch("modules.word_lookup.requests.get", return_value=response) as get:
+                dialog.button.click()
+                self.assertFalse(dialog.source.isEnabled())
+                self.assertTrue(dialog.worker.wait(5000))
+                self.app.processEvents()
+                get.assert_called_once()
+                self.assertIsNone(get.call_args.kwargs["params"])
+                self.assertIn("Salt water", dialog.definitions.toPlainText())
+                self.assertIn("ocean", dialog.synonyms.toPlainText())
+                self.assertIn("A large expanse", dialog.homonyms.toPlainText())
+                self.assertIn("Wiktionary", dialog.attribution.text())
+                response.json.return_value = [
+                    {"word": "see", "meanings": [
+                        {"partOfSpeech": "verb", "definitions": [{"definition": "To perceive."}]},
+                        {"partOfSpeech": "noun", "definitions": [{"definition": "A bishop's seat."}]},
+                    ]},
+                ]
+                dialog.homonyms.anchorClicked.emit(QUrl("word:see"))
+                self.assertTrue(dialog.worker.wait(5000))
+                self.app.processEvents()
+                self.assertTrue(get.call_args.args[0].endswith("/see"))
+                self.assertNotIn("To perceive", dialog.homonyms.toPlainText())
+            dialog.source.setCurrentText("Merriam-Webster")
+            self.assertTrue(dialog.dictionary_key.isVisible())
+            self.assertEqual(dialog.dictionary_key.text(), "private-key")
+            self.assertEqual(dialog.thesaurus_key.text(), "other-key")
+            self.assertFalse(dialog.definitions.toPlainText())
+            self.assertFalse(dialog.attribution.isVisible())
             dialog.close()
 
     def test_story_writer_restyles_existing_response_without_changing_content(self):
