@@ -429,14 +429,17 @@ dedicated, fixed one-minute image-to-video workflow using four Wan 2.7 clips.
 
 ### Give written content a voice
 
-The **Text-to-Speech** application turns plain text, Markdown and HTML documents
-into spoken audio. Add individual files or scan a directory tree, then assign
+The **Text-to-Speech** application converts typed passages and documents to
+spoken audio. **Text** saves a standalone MP3 and matching UTF-8 text file
+with the chosen model, voice, filename and destination. **Queue** accepts plain
+text, Markdown and HTML. Add individual files or scan a directory tree, then assign
 a Venice model and one of its voices to each document. Use **Apply Model to All**
 to keep compatible voices or **Apply Model and Voice to All** for one narrator
 across the queue. A project saves the
 ordered queue, source paths, narration settings and MP3 destinations in JSON.
 Select one or more rows and click **Remove** to take them out of the queue
-while keeping the source documents and recordings.
+while keeping the source documents and recordings. Right-click a row to remove
+just that entry or confirm moving its source to the trash.
 Open the project folder and select its JSON file to resume work.
 The window opens at the size required by the queue and controls, with scrollbars
 when the available screen space is smaller.
@@ -449,7 +452,9 @@ documents queued. **Clear Output and Regenerate** deletes the queue's MP3s
 after confirmation and starts a fresh run.
 The app splits long documents into manageable
 requests and combines the results into one MP3 per document. FFmpeg converts
-WAV responses locally. Select a completed row to listen to its recording.
+WAV responses locally. **Player** opens after a successful conversion and
+supports seeking, play, pause and stop. Right-click a completed row to choose
+**Play in app** or **Play MP3** in the default desktop audio application.
 [Text to Speech workflow](../README.md#text-to-speech)
 
 Use it to create narrated stories, audio articles, spoken educational material,
