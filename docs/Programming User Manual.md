@@ -537,6 +537,9 @@ or typed ID to a catalog model, or creates a model for a custom ID.
 | `result_ready(object)` | Signals a successful operation result. |
 | `failed(str)` | Signals an error message for an exception raised by the operation. |
 
+`open_in_image_viewer(path)` opens a local image through Qt's desktop services.
+It raises `OSError` if the file is missing or the viewer cannot open it.
+
 ### ImagePreview (QLabel)
 
 `ImagePreview(placeholder)` initializes an aspect-preserving preview widget.
@@ -1020,6 +1023,8 @@ Remote input and completed output fields use `mediaman:https://media.example/v1/
 
 The main **Aspect ratio** selector and **Model Settings…** edit the same
 | `VideoModelOption.allows_reference_start` | Enables the combined input controls for flat reference models except Grok. The provider determines whether it accepts both inputs. |
+| `reference_image_limit(model)` | Use a positive integer `max_reference_images` or `maxReferenceImages` from reference-model constraints when supplied. Otherwise use the model-family limit. |
+| `VeniceVideoWorker.compose_segment_prompt(segment, *, model_id, has_source, reference_count, character_prompt="")` | Format the automatic segment prompt and reference tags without reading files or submitting a request. |
 | `VideoWindow.can_continue_from_previous()` | Checks for manual image-to-video mode, a model offering combined inputs and an empty starting image. |
 | `VideoWindow.update_continuation_control()` | Updates visibility and availability of **Use previous frame**. |
 | `RenderProject.uses_continuation` | Checks for image-to-video mode with a starting image or an enabled `continue_from_previous` flag. |
@@ -1328,17 +1333,29 @@ model ID and framing before a catalog refresh. The player uses the validated
 path in `ready_scene_paths` for the selected scene.
 
 `ProjectWindow.build_preview_tab()` connects **Preview** to the same queue.
-`preview_scene_inputs()` resolves the selected scene's visual inputs.
+`preview_scene_inputs()` resolves the selected scene's visual inputs and shows
+the current model, framing, duration, cast and reference count. The builder
+checks for reusable clips on entry. `add_preview_character()` and
+`remove_preview_character()` update the scene's character checkboxes through
+the normal editor path. The picker excludes image-bearing characters when the
+selected reference model's slots are full. `show_render_settings()` displays
+the output settings and planned prompt. For a live model,
+`project_render_prompt(option, segment, *, image_mode, has_source, reference_count)`
+uses the same continuity and prompt-length rules as the generation worker.
 `independent_scene_path(scene_number)` returns the clip path shared with
 **Player**. `project_opening_path(aspect_ratio)` returns the generated opening
 image's cache path or `None` if the project lacks the required settings.
 
 `SceneInputPreview(extract_final_frame)` in [scene_input_preview.py](../modules/scene_input_preview.py)
 accepts the video worker's exact frame extractor. Its
-`show_scene(*, clip, opening, previous, chained, first_scene, title, characters)`
+`show_scene(*, clip, opening, previous, chained, first_scene, title, characters, reference_model="")`
 uses optional local paths, two scene flags and the selected characters in
 reference order. Background tasks load images, stage MediaMan views and reuse
-`Character.reference_image()` for multi-view sheets. `clear()` discards the
+`Character.reference_image()` for multi-view sheets. The separate `thumbnails`
+list shows the starting frame for a chain or the tagged character references
+for a supplied reference model. `open_image(tile, path=None)` opens a local
+source or writes a full-size temporary PNG for a derived preview. The
+`viewer_error` signal reports failures to the status bar. `clear()` discards the
 gallery when the user leaves the tab. `title_preview.video_preview_image(path)`
 returns a first-frame `QImage` for worker threads. `video_preview_frame(path)`
 converts it to a `QPixmap` for the GUI.

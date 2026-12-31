@@ -23,7 +23,7 @@ try:
     from PySide6.QtCore import QEventLoop, QProcess, QSettings, Qt, QThreadPool, QTimer
     from PySide6.QtGui import QDesktopServices, QImage
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
+    from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMessageBox, QPlainTextEdit
 except ImportError:
     QApplication = None
 
@@ -389,6 +389,94 @@ class ProjectWizardTests(unittest.TestCase):
             self.assertFalse(window.input_preview.findChildren(ImagePreview))
 
     @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg is required for frame extraction")
+    def test_preview_render_settings_and_character_controls(self):
+        """Use the model limit, preview the exact prompt and open the original or derived reference."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = QSettings(str(root / "settings.ini"), QSettings.IniFormat)
+            window_class = self.project["ProjectWindow"]
+            with patch.dict(window_class.__init__.__globals__, {"QSettings": lambda *_: settings,
+                                                               "load_characters": list}):
+                window = window_class()
+            self.addCleanup(window.close)
+            window.api_key = ""
+            video = self.project["video"]
+            option = video.model_option({
+                "id": "seedance-reference-to-video", "model_spec": {"constraints": {
+                    "max_reference_images": 2, "durations": ["5s"], "resolutions": ["720p"],
+                    "aspect_ratios": ["16:9"],
+                }},
+            })
+            self.assertEqual(option.max_reference_images, 2)
+            window.models_loaded([(option, "reference")], "Loaded")
+            scenes = [Scene(1, 5, "Walk on the beach", ["Mara"]), Scene(2, 5, "Sail")]
+            window._apply_project(root / "Harbor.json", {"version": 2, "project_name": "Harbor",
+                                  "video_model": option.model_id, "video_model_kind": "reference"}, scenes)
+            image = QImage(32, 48, QImage.Format_RGB32)
+            image.fill(Qt.red)
+            image.save(str(root / "front.png"))
+            image.fill(Qt.blue)
+            image.save(str(root / "side.png"))
+            window.characters = [
+                Character("Mara", "Red coat", str(root / "front.png"), side_image_path=str(root / "side.png")),
+                Character("Mara", "Blue coat", str(root / "side.png"), scope="project"),
+                Character("Third", image_path=str(root / "front.png")),
+                Character("Narrator", "An unseen voice"),
+            ]
+            window.tabs.setCurrentWidget(window.preview_tab)
+            with patch.object(QInputDialog, "getItem", return_value=("Mara (Project)", True)):
+                window.preview_add_character.click()
+            self.assertIn("Reference images 2 / 2", window.input_status.text())
+            with patch.object(QInputDialog, "getItem", return_value=("Narrator", True)) as choose:
+                window.preview_add_character.click()
+                self.assertEqual(choose.call_args.args[3], ["Narrator"])
+            self.assertFalse(window.preview_add_character.isEnabled())
+            self.assertEqual(scenes[0].character_names, ["Mara", "project:Mara", "Narrator"])
+            self.assertFalse(scenes[1].character_names)
+            self.assertTrue(QThreadPool.globalInstance().waitForDone(10000))
+            self.app.processEvents()
+            gallery = window.input_preview
+            self.assertEqual(gallery.thumbnails.count(), 2)
+            self.assertEqual(gallery.thumbnails.item(0).text(), "<Image 1> · Mara")
+            self.assertFalse(gallery.thumbnails.item(0).icon().isNull())
+            with patch.object(QDesktopServices, "openUrl", return_value=True) as launch:
+                gallery.thumbnails.itemDoubleClicked.emit(gallery.thumbnails.item(1))
+                self.assertEqual(launch.call_args.args[0].toLocalFile(), str(root / "side.png"))
+                gallery.thumbnails.itemDoubleClicked.emit(gallery.thumbnails.item(0))
+                sheet = Path(launch.call_args.args[0].toLocalFile())
+                self.assertEqual(QImage(str(sheet)), QImage(str(window.characters[0].reference_image())))
+            with patch.object(QDialog, "exec"):
+                window.preview_settings_button.click()
+                dialog = next(item for item in window.findChildren(QDialog)
+                              if item.windowTitle() == "Render Settings · Scene 1")
+                prompt = dialog.findChild(QPlainTextEdit).toPlainText()
+                self.assertIn("Walk on the beach", prompt)
+                self.assertIn("Red coat. Match identity and appearance to <Image 1>", prompt)
+                self.assertIn("Blue coat. Match identity and appearance to <Image 2>", prompt)
+                self.assertIn("An unseen voice", prompt)
+            with patch.object(QInputDialog, "getItem", return_value=("Mara", True)):
+                window.preview_remove_character.click()
+            self.assertEqual(scenes[0].character_names, ["project:Mara", "Narrator"])
+            self.assertEqual(window.scene_characters.item(0).checkState(), Qt.Unchecked)
+            self.assertTrue(window.preview_add_character.isEnabled())
+            self.assertIn("Reference images 1 / 2", window.input_status.text())
+            self.assertEqual(gallery.thumbnails.item(0).text(), "<Image 1> · Mara (Project)")
+            self.assertEqual(len(window.characters), 4)
+            window.preview_scene.setCurrentIndex(1)
+            self.assertEqual(gallery.thumbnails.count(), 0)
+            self.assertFalse(window.preview_remove_character.isEnabled())
+            window.preview_scene.setCurrentIndex(0)
+            single = video.VideoModelOption("wan-reference-to-video", "Wan", durations=("5s",),
+                                            max_reference_images=1)
+            window.models_loaded([(option, "reference"), (single, "reference")], "Loaded")
+            window.model_combo.setCurrentIndex(1)
+            self.assertIn("Reference images 1 / 1", window.input_status.text())
+            self.assertFalse(window.preview_add_character.isEnabled())
+            self.assertEqual(gallery.thumbnails.item(0).text(), "@Image1 · Mara (Project)")
+            self.assertEqual(window.project_payload()["scenes"][0]["character_names"], ["project:Mara", "Narrator"])
+            self.assertTrue(QThreadPool.globalInstance().waitForDone(10000))
+            self.app.processEvents()
+
     def test_input_preview_uses_exact_previous_frame_for_unrendered_scene(self):
         """Compare an opening image and a two-color clip with the next scene's input."""
         from modules.image_edit_gui import ImagePreview
@@ -433,6 +521,11 @@ class ProjectWizardTests(unittest.TestCase):
             self.app.processEvents()
             tiles = window.input_preview.findChildren(ImagePreview)
             self.assertEqual(tiles[0].source.toImage(), final)
+            self.assertEqual(window.input_preview.thumbnails.count(), 1)
+            self.assertIn("Previous scene", window.input_preview.thumbnails.item(0).text())
+            with patch.object(QDesktopServices, "openUrl", return_value=True) as launch:
+                window.input_preview.thumbnails.itemDoubleClicked.emit(window.input_preview.thumbnails.item(0))
+                self.assertEqual(QImage(launch.call_args.args[0].toLocalFile()), final)
             self.assertIn("No saved clip", tiles[1].text())
             self.assertIn("No saved clip", tiles[2].text())
 

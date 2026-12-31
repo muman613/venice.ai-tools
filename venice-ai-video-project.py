@@ -176,6 +176,30 @@ def project_scene_prompt(overall_style, scene, characters, model_id, kind):
     )
 
 
+def project_render_prompt(option, segment, *, image_mode, has_source, reference_count):
+    """Build the queued scene prompt, fitting automatic continuity guidance to the model limit."""
+    full_prompt = video.VeniceVideoWorker.compose_segment_prompt(
+        segment, model_id=option.model_id, has_source=has_source, reference_count=reference_count,
+    )
+    limit = project_prompt_limit(option)
+    if limit is None or prompt_character_count(full_prompt) <= limit:
+        return full_prompt
+
+    validate_project_video_prompt(option, segment.description, f"Scene {segment.number}")
+    if image_mode:
+        guidance = (
+            "Use the input image as the exact first frame. Preserve identity, composition, lighting and style.",
+            "Use input image as the exact first frame.",
+        )
+    else:
+        guidance = ("Preserve visual and character continuity from the preceding scene.",) if segment.number > 1 else ()
+    for instruction in guidance:
+        prompt = f"{instruction}\n\n{segment.description}"
+        if prompt_character_count(prompt) <= limit:
+            return prompt
+    return segment.description
+
+
 def reference_scene_characters(scenes, characters, option):
     """Validate pending reference scenes and return the image-bearing characters by selection key."""
     available = {character.selection_key: character for character in characters if character.reference_views}
@@ -872,26 +896,10 @@ class ProjectGenerationWorker(ProjectMediaWorker):
 
     def video_prompt_for_segment(self, segment):
         """Fit automatic continuity guidance to the model's remaining prompt budget."""
-        full_prompt = super().video_prompt_for_segment(segment)
-        limit = project_prompt_limit(self.video_option)
-        if limit is None or prompt_character_count(full_prompt) <= limit:
-            return full_prompt
-
-        # The description contains the full authored style, character and scene text.
-        # Prefer progressively shorter continuity instructions before omitting boilerplate.
-        validate_project_video_prompt(self.video_option, segment.description, f"Scene {segment.number}")
-        if self.is_image_to_video:
-            guidance = (
-                "Use the input image as the exact first frame. Preserve identity, composition, lighting and style.",
-                "Use input image as the exact first frame.",
-            )
-        else:
-            guidance = ("Preserve visual and character continuity from the preceding scene.",) if segment.number > 1 else ()
-        for instruction in guidance:
-            prompt = f"{instruction}\n\n{segment.description}"
-            if prompt_character_count(prompt) <= limit:
-                return prompt
-        return segment.description
+        return project_render_prompt(
+            self.video_option, segment, image_mode=self.is_image_to_video,
+            has_source=bool(self.is_image_to_video and self.source_file), reference_count=len(self.reference_files),
+        )
 
     def queue_video_segment(self, segment, output_path, payload):
         """Retry an explicitly rejected scene prompt with the server's actual limit."""
@@ -1692,7 +1700,7 @@ class ProjectWindow(QMainWindow):
         self.preview_button.clicked.connect(lambda: self.tabs.setCurrentWidget(self.player_tab))
 
     def build_preview_tab(self):
-        """Provide a scene selector and a gallery of the project's visual inputs."""
+        """Show render settings and allow scene cast changes beside the visual inputs."""
         self.preview_tab = QWidget()
         layout = QVBoxLayout(self.preview_tab)
         selection = QHBoxLayout()
@@ -1700,12 +1708,24 @@ class ProjectWindow(QMainWindow):
         self.preview_scene.currentIndexChanged.connect(self.scene_list.setCurrentRow)
         selection.addWidget(QLabel("Scene"))
         selection.addWidget(self.preview_scene)
+        self.preview_add_character = QPushButton("Add Character…")
+        self.preview_remove_character = QPushButton("Remove Character…")
+        self.preview_add_character.clicked.connect(self.add_preview_character)
+        self.preview_remove_character.clicked.connect(self.remove_preview_character)
+        self.preview_settings_button = QPushButton("Render Settings…")
+        self.preview_settings_button.clicked.connect(self.show_render_settings)
+        selection.addStretch()
+        selection.addWidget(self.preview_add_character)
+        selection.addWidget(self.preview_remove_character)
+        selection.addWidget(self.preview_settings_button)
+        layout.addLayout(selection)
         self.input_status = QLabel()
         self.input_status.setTextFormat(Qt.PlainText)
         self.input_status.setWordWrap(True)
-        selection.addWidget(self.input_status, 1)
-        layout.addLayout(selection)
+        layout.addWidget(self.input_status)
         self.input_preview = SceneInputPreview(video.VeniceVideoWorker.extract_final_frame)
+        self.input_preview.viewer_error.connect(lambda message: self.statusBar().showMessage(message, 8000))
+        layout.addWidget(self.input_preview.thumbnails)
         layout.addWidget(self.input_preview)
         self.tabs.addTab(self.preview_tab, "Preview")
 
@@ -2296,8 +2316,7 @@ class ProjectWindow(QMainWindow):
                 for scene in self.scenes:
                     self.preview_scene.addItem(f"Scene {scene.number} — {scene.duration_seconds}s")
                 self.preview_scene.setCurrentIndex(self.scene_list.currentRow())
-            if self.uses_image_model():
-                self.scan_existing_scene_clips(log_results=False)
+            self.scan_existing_scene_clips(log_results=False)
             self.preview_scene_inputs()
         else:
             self.input_preview.clear()
@@ -2447,7 +2466,11 @@ class ProjectWindow(QMainWindow):
     def preview_scene_inputs(self):
         """Resolve the selected scene's inputs using the same paths as generation and playback."""
         row = self.scene_list.currentRow()
-        if not 0 <= row < len(self.scenes):
+        enabled = 0 <= row < len(self.scenes)
+        self.preview_settings_button.setEnabled(enabled)
+        if not enabled:
+            self.preview_add_character.setEnabled(False)
+            self.preview_remove_character.setEnabled(False)
             self.input_preview.clear()
             self.input_status.setText("Select a scene to preview its images.")
             return
@@ -2457,7 +2480,7 @@ class ProjectWindow(QMainWindow):
         opening = Path(source).expanduser() if source else None
         previous = None
         clip = None
-        self.input_status.clear()
+        self.input_status.setText(self._preview_summary(scene))
         try:
             if chained:
                 clip = self.ready_scene_paths.get(scene.number)
@@ -2470,13 +2493,140 @@ class ProjectWindow(QMainWindow):
             else:
                 clip = self.independent_scene_path(scene.number)
         except (ValueError, OSError) as exc:
-            self.input_status.setText(str(exc))
+            self.input_status.setText(f"{self.input_status.text()}\n{exc}")
         selected = {character.selection_key: character for character in self.characters}
+        model_data = self.model_combo.currentData()
+        kind = model_data[1] if model_data else self.saved_model_kind
+        available = self._available_preview_characters(scene)
+        self.preview_add_character.setEnabled(bool(available))
+        self.preview_add_character.setToolTip(
+            "Choose a character for this scene." if available else "No more characters are available for this scene."
+        )
+        self.preview_remove_character.setEnabled(bool(scene.character_names))
         self.input_preview.show_scene(
             clip=clip, opening=opening, previous=previous, chained=chained, first_scene=row == 0,
             title=self.title_preview_path(),
             characters=[selected[name] for name in scene.character_names if name in selected],
+            reference_model=self.current_model_id() if kind == "reference" else "",
         )
+
+    def _preview_summary(self, scene):
+        model_data = self.model_combo.currentData()
+        option, kind = model_data if model_data else (None, self.saved_model_kind)
+        resolution, ratio = self.renderer_framing()
+        fields = [self.current_model_id() or "Select a model", MODEL_KIND_LABELS.get(kind, ""),
+                  f"{scene.duration_seconds}s", resolution, ratio]
+        reusable = scene.number in self.ready_scene_paths
+        if reusable:
+            fields.append("Saved clip will be reused")
+        if kind == "reference":
+            count = self._reference_count(scene)
+            limit = option.max_reference_images if option else 0
+            fields.append(f"Reference images {count} / {limit}" if limit else f"Reference images {count}")
+            if not reusable and limit and count > limit:
+                fields.append("Over the model limit. Remove a character or choose another model.")
+            elif not reusable and not count:
+                fields.append("Select a character with an image for a new clip")
+        if scene.character_names:
+            labels = {character.selection_key: character.display_name for character in self.characters}
+            fields.append("Cast " + ", ".join(labels.get(key, f"{key} (missing)") for key in scene.character_names))
+        if not option:
+            fields.append("Refresh Models to check availability")
+        return " · ".join(field for field in fields if field)
+
+    def _reference_count(self, scene):
+        return sum(bool(character.reference_views) for character in self.characters
+                   if character.selection_key in scene.character_names)
+
+    def _available_preview_characters(self, scene):
+        model_data = self.model_combo.currentData()
+        limit = model_data[0].max_reference_images if model_data and model_data[1] == "reference" else 0
+        full = limit > 0 and self._reference_count(scene) >= limit
+        return [character for character in self.characters
+                if character.selection_key not in scene.character_names and not (full and character.reference_views)]
+
+    def add_preview_character(self):
+        """Add an available library character to the current scene within the model's image limit."""
+        scene = self.scenes[self.current_scene_index]
+        choices = {character.display_name: character.selection_key
+                   for character in self._available_preview_characters(scene)}
+        if not choices:
+            return
+        name, accepted = QInputDialog.getItem(self, "Add Character", "Character", list(choices), editable=False)
+        if accepted:
+            self._set_preview_characters([*scene.character_names, choices[name]])
+
+    def remove_preview_character(self):
+        """Remove a selection from this scene while keeping its library record."""
+        scene = self.scenes[self.current_scene_index]
+        labels = {character.selection_key: character.display_name for character in self.characters}
+        choices = {labels.get(key, f"{key} (missing)"): key for key in scene.character_names}
+        if not choices:
+            return
+        name, accepted = QInputDialog.getItem(self, "Remove Character", "Character", list(choices), editable=False)
+        if accepted:
+            self._set_preview_characters([key for key in scene.character_names if key != choices[name]])
+
+    def _set_preview_characters(self, selected):
+        self.populate_scene_characters(selected)
+        self.scene_editor_changed()
+        if self.uses_image_model():
+            self.scan_existing_scene_clips(log_results=False)
+        self.preview_scene_inputs()
+
+    def show_render_settings(self):
+        """Inspect the selected scene's planned prompt and output settings without submitting a job."""
+        scene = self.scenes[self.current_scene_index]
+        model_data = self.model_combo.currentData()
+        option, kind = model_data if model_data else (None, self.saved_model_kind)
+        description = project_scene_prompt(self.style_edit.toPlainText(), scene, self.characters,
+                                           self.current_model_id(), kind)
+        prompt = description
+        if option:
+            segment = video.Segment(scene.number, scene.duration_seconds, description)
+            try:
+                prompt = project_render_prompt(
+                    option, segment, image_mode=kind == "image", has_source=kind == "image",
+                    reference_count=self._reference_count(scene) if kind == "reference" else 0,
+                )
+            except ValueError as exc:
+                prompt = f"{exc}\n\n{description}"
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Render Settings · Scene {scene.number}")
+        dialog.resize(840, 620)
+        layout = QVBoxLayout(dialog)
+        summary = QLabel(self._preview_summary(scene))
+        summary.setTextFormat(Qt.PlainText)
+        summary.setWordWrap(True)
+        layout.addWidget(summary)
+        form = QFormLayout()
+        audio = self.audio_edit.text().strip()
+        sound = Path(audio).name if audio else "No soundtrack"
+        sound += " · " + ("Mute clip audio" if self.remove_audio_checkbox.isChecked() else "Keep clip audio")
+        title = self.title_card_seconds()
+        subtitles = "Burn into video" if self.burn_subtitles_checkbox.isChecked() else "Off"
+        output = Path(self.output_dir_edit.text()) / "video" / "output"
+        try:
+            output /= f"{project_slug(self.project_name_edit.text())}.mp4"
+        except ValueError as exc:
+            output = str(exc)
+        for label, value in (("Audio", sound), ("Title", f"{title:g}s" if title else "Off"),
+                             ("Subtitles", subtitles), ("Output", str(output))):
+            field = QLabel(value)
+            field.setTextFormat(Qt.PlainText)
+            field.setWordWrap(True)
+            form.addRow(label, field)
+        layout.addLayout(form)
+        layout.addWidget(QLabel("Scene prompt for a new clip"))
+        text = QPlainTextEdit(prompt)
+        text.setReadOnly(True)
+        layout.addWidget(text, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.exec()
+        dialog.deleteLater()
 
     def independent_scene_path(self, scene_number):
         """Find an independent clip using the current model and framing."""
@@ -3110,6 +3260,9 @@ class ProjectWindow(QMainWindow):
             self.set_scene_duration_choices(self.scenes[self.current_scene_index].duration_seconds)
         if self.thread is None:
             self.clear_scene_file_status()
+        if hasattr(self, "preview_tab") and self.tabs.currentWidget() is self.preview_tab:
+            self.scan_existing_scene_clips(log_results=False)
+            self.preview_scene_inputs()
         self.schedule_estimate_refresh()
 
     def model_selected(self):

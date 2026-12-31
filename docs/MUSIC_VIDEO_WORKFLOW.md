@@ -179,14 +179,16 @@ the selected model's supported clip lengths. It saves the project as
    The model interprets the lyrics overlapping each
    scene as one shot with a beginning, action and ending. Scene durations set
    the cuts. Review and refine the prompts before rendering.
-6. Choose **Estimate Cost** for the remaining clips, then **Start Generation**.
+6. Open **Preview** to inspect the input thumbnails and adjust the cast. Choose
+   **Render Settings…** to review the scene prompt, soundtrack and output file.
+7. Choose **Estimate Cost** for the remaining clips, then **Start Generation**.
    The builder stitches the clips and uses the original soundtrack. To render
    captions within the app, enable **Burn approved subtitles into a captioned
    final MP4** on **Render**. The next section describes manual burn-in.
-7. Open **Preview** to check the opening image, character references and the
-   first and last frames of a saved shot. For image-to-video, compare the
-   previous shot's last frame with the first frame of the current shot.
-8. Open **Player** to check the selected scene's saved MP4. Use the **Scene**
+8. Return to **Preview** to check the first and last frames of a saved shot.
+   For image-to-video, compare the previous shot's last frame with the first
+   frame of the current shot.
+9. Open **Player** to check the selected scene's saved MP4. Use the **Scene**
    list to switch shots. Review the soundtrack and captions in the assembled
    video in `video/output/`.
 
