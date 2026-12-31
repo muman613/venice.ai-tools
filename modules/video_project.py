@@ -163,9 +163,18 @@ class Scene:
     duration_seconds: int
     prompt: str = ""
     character_names: list[str] = field(default_factory=list)
+    renderer: dict | None = None
 
     @classmethod
     def from_dict(cls, value):
+        """Restore a queued scene and validate its optional renderer override."""
+        renderer = value.get("renderer")
+        if renderer is not None and (
+                not isinstance(renderer, dict) or not isinstance(renderer.get("model_id"), str)
+                or not renderer["model_id"].strip() or renderer.get("kind") not in ("image", "text", "reference")
+                or any(renderer.get(key) is not None and not isinstance(renderer[key], str)
+                       for key in ("resolution", "aspect_ratio"))):
+            raise ValueError("Invalid scene renderer settings.")
         return cls(
             number=int(value.get("number", 0)),
             duration_seconds=int(value.get("duration_seconds", 30)),
@@ -173,6 +182,7 @@ class Scene:
             character_names=[
                 str(name) for name in value.get("character_names", [])
             ],
+            renderer=renderer.copy() if renderer else None,
         )
 
 
@@ -461,6 +471,42 @@ def probe_video_dimensions(path):
     )
     width, height = map(int, result.stdout.strip().split("x"))
     return width, height
+
+
+def stitch_mixed_clips(clips, output, cancel_event=None, *, preserve_audio=False):
+    """Join clips from different models on the first clip's canvas without modifying the originals."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg was not found on PATH.")
+    width, height = probe_video_dimensions(clips[0])
+    width += width % 2
+    height += height % 2
+    audio = [media_has_audio(path) for path in clips] if preserve_audio else []
+    with_audio = any(audio)
+    command = [ffmpeg, "-nostdin", "-y", "-filter_complex_threads", "1"]
+    filters = []
+    streams = []
+    for index, path in enumerate(clips):
+        command.extend(["-i", str(path)])
+        filters.append(
+            f"[{index}:v:0]setpts=PTS-STARTPTS,scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v{index}]"
+        )
+        streams.append(f"[v{index}]")
+        if with_audio:
+            duration = probe_video_duration(path)
+            track = f"[{index}:a:0]aformat=sample_rates=48000:channel_layouts=stereo,apad" if audio[index] else (
+                "anullsrc=r=48000:cl=stereo"
+            )
+            filters.append(f"{track},atrim=duration={duration},asetpts=PTS-STARTPTS[a{index}]")
+            streams.append(f"[a{index}]")
+    filters.append(f"{''.join(streams)}concat=n={len(clips)}:v=1:a={int(with_audio)}[video]"
+                   + ("[audio]" if with_audio else ""))
+    command.extend(["-filter_complex", ";".join(filters), "-map", "[video]", "-c:v", "libx264",
+                    "-preset", "fast", "-crf", "18", "-fps_mode", "vfr"])
+    if with_audio:
+        command.extend(["-map", "[audio]", "-c:a", "aac", "-b:a", "192k"])
+    run_cancellable([*command, "-movflags", "+faststart", output], cancel_event)
 
 
 def plan_scene_durations(audio_seconds, supported_durations=TAIL_DURATIONS):

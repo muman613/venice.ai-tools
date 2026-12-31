@@ -1071,7 +1071,24 @@ This module manages global and project-local character descriptions and referenc
 - `reference_image(directory=None, *, parent=None)` returns `None` for a description-only character, a single image path, or a combined JPEG. Local sheets are cached under `.reference-sheets/` beside the images. For any remote view, supply a temporary directory for the downloads and sheet. A Qt parent displays transfer progress. Background workers omit the parent. Missing local images raise `FileNotFoundError`.
 - `CHARACTER_IMAGE_FIELDS` lists the three persisted reference-path attributes.
 
-`Scene(number, duration_seconds, prompt="", character_names=[])` is a mutable dataclass representing a numbered clip, duration, prompt and list of selection keys referring to the global and project-local libraries. Each instance owns its character-name list. `Scene.from_dict(value)` restores scene values and accepts missing optional fields.
+`Scene(number, duration_seconds, prompt="", character_names=[], renderer=None)` is a mutable dataclass representing a numbered clip, duration, prompt and list of selection keys referring to the global and project-local libraries. Each instance owns its character-name list. `Scene.from_dict(value)` restores scene values and validates the optional renderer override. Missing or null `renderer` inherits the project defaults.
+
+An explicit override records the model ID, kind and chosen framing in the scene's JSON.
+
+```json
+{
+  "number": 2,
+  "duration_seconds": 10,
+  "prompt": "Continue toward the lighthouse.",
+  "character_names": [],
+  "renderer": {
+    "model_id": "example-image-to-video",
+    "kind": "image",
+    "resolution": "720p",
+    "aspect_ratio": "16:9"
+  }
+}
+```
 
 Important constants are `APP_DATA_DIR` (under the user's local application data directory), `CHARACTERS_PATH` (the persistent library JSON), `TAIL_DURATIONS` (default supported scene lengths of 10, 15 and 30 seconds), and `SCENE_DURATION_TOLERANCE_SECONDS` (one second).
 
@@ -1185,6 +1202,7 @@ assert character.selection_key == "project:Mara"
 | `plan_scene_durations(audio_seconds, supported_durations=TAIL_DURATIONS)` | Returns a list of scene lengths using the longest permitted duration and rounding the tail up to the shortest supported length that covers it. |
 | `supported_scene_durations(option)` | Returns sorted, unique positive whole-second durations from the option object's `durations` sequence, such as `("5s", "10s")`. |
 | `scene_clip_path(paths, slug, number, framing=None)` | Returns a scene MP4 `Path`. When framing settings are present, hashes them to a separate cache directory. Without framing, can resolve an existing legacy root-level clip. |
+| `stitch_mixed_clips(clips, output, cancel_event=None, *, preserve_audio=False)` | Joins ordered MP4s with FFmpeg on the first clip's canvas. Optional audio is padded to each clip's duration. The source files stay intact. |
 
 ### Project creation and organization
 
@@ -1323,6 +1341,31 @@ In `ProjectWindow`, the **Project** tab's `refresh_models_button` triggers
 `refresh_models_action`, the same action exposed in **Tools**. It calls
 `load_models()` to fetch video and title image choices in the background.
 The editor disables both controls during discovery and generation.
+
+`ProjectWindow.scene_renderer(scene)` resolves the project's default or a scene
+override to a `SceneRenderer(model_id, kind, resolution, aspect_ratio, cache_framing, option=None, durations=())`.
+The live option can be absent during offline preview. `scene_model_changed()`
+updates only the selected scene and its supported durations. `uses_image_model()`
+checks the opening scene. Mixed prompt planning marks individual windows with
+`continues_previous` for shots that use the preceding frame.
+
+`scene_prompts(scenes, characters, style, renderers)` returns prompts keyed by
+scene number. The `renderers` mapping uses the same keys.
+`SceneRenderer.clip_path(paths, slug, scene, prompt, previous, source)` resolves
+the independent MP4 or the image cache key based on the opening data URL or
+the preceding clip's identity. It returns `None` when an input is missing.
+`inventory_scene_clips(paths, slug, scenes, renderers, prompts, source=None, *, trim=None)`
+returns reusable paths, missing scenes and invalid files. A missing predecessor
+blocks its image continuations. Later independent scenes remain eligible.
+
+`validate_scene_inputs(scenes, characters, renderers, prompts, *, require_prompt=True)`
+checks pending clips and returns selected reference characters. The estimator
+allows empty prompts. `render_quote_requests(paths, slug, scenes, characters, style, renderers, starting_image, title)`
+returns video quote requests, image requests and reusable paths. The optional
+`scene_renderers` argument to `ProjectGenerationWorker` supplies the same
+mapping for generation. Without it, the worker uses the project model. For
+each pending image scene after the first, it extracts the exact final frame
+of the immediately preceding clip and submits it as `image_url`.
 
 `ProjectWindow.build_player_tab()` connects the scene selector to the queue.
 `tab_changed(index)` starts `preview_selected_scene()` when **Player** opens and

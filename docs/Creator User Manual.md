@@ -471,6 +471,8 @@ Open **Preview** and select a scene. Check its reference count and use **Add Cha
 
 Select **Estimate Cost**, save the project, then choose **Start Generation**. Keep the window open as the scenes finish. Check the status log for the output path.
 
+To extend a finished shot, choose **Add Scene** in **Scenes & Characters**. Select an **Image-to-video** model under **Scene model** for the new shot. Describe the next action and check **Start frame · Previous scene** in **Preview**. Start generation to reuse the original clip and continue from its final frame. [Continue a rendered scene](venice-ai-video-project-user-manual.md#continue-a-rendered-scene-with-another-model)
+
 Open **Player** to review the selected shot. Use the **Scene** list to switch clips and the timeline to check a cut. Look in `video/scenes/` for individual shots and `video/output/` for the assembled movie. If generation stops, reopen the saved project and inspect the unfinished scenes. The builder can reuse valid scene files. For a caption correction, keep the cached clips and review the updated render.
 
 ## 9. Cut and export a film

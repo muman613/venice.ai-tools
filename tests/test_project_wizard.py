@@ -309,6 +309,66 @@ class ProjectWizardTests(unittest.TestCase):
                 self.assertTrue(source.call_args.args[0].isEmpty())
                 self.assertEqual(window.scene_list.currentRow(), 1)
 
+    def test_scene_model_override_persists_and_previews_the_previous_clip(self):
+        """Append a continuation without changing the first model, its duration or its cache."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = QSettings(str(root / "settings.ini"), QSettings.IniFormat)
+            window_class = self.project["ProjectWindow"]
+            with patch.dict(window_class.__init__.__globals__, {"QSettings": lambda *_: settings,
+                                                               "load_characters": list}):
+                window = window_class()
+                reopened = window_class()
+            self.addCleanup(window.close)
+            self.addCleanup(reopened.close)
+            window.api_key = reopened.api_key = ""
+            model = self.project["video"].VideoModelOption
+            first = model("reference", "Reference", durations=("30s",), resolutions=("1080p",),
+                          aspect_ratios=("16:9",))
+            second = model("image", "Image", durations=("5s", "10s"), resolutions=("720p",),
+                           aspect_ratios=("auto",))
+            window.models_loaded([(first, "reference"), (second, "image")], "Loaded")
+            data = {"version": 2, "project_name": "Harbor", "video_model": first.model_id,
+                    "video_model_kind": "reference", "render_settings": {"resolution": "1080p",
+                    "aspect_ratio": "16:9", "max_scene_seconds": 30}}
+            project_file = root / "Harbor.json"
+            window._apply_project(project_file, data, [Scene(1, 30, "Opening")])
+            window.project_paths(create=True)
+            clip = window.independent_scene_path(1)
+            clip.parent.mkdir(parents=True, exist_ok=True)
+            clip.touch()
+            window.add_default_scene()
+            window.scene_model_combo.setCurrentIndex(window.scene_model_combo.findData("image"))
+            window.scene_prompt_edit.setPlainText("Continue the camera movement")
+            window.duration_combo.setCurrentIndex(window.duration_combo.findData(5))
+            self.assertEqual(window.current_model_id(), "reference")
+            self.assertEqual(window.scenes[0].duration_seconds, 30)
+            self.assertEqual(window.independent_scene_path(1), clip)
+            saved = window.project_payload()
+            self.assertNotIn("renderer", saved["scenes"][0])
+            self.assertEqual(saved["scenes"][1]["renderer"]["model_id"], "image")
+            project_file.write_text(json.dumps(saved), encoding="utf-8")
+            with patch.dict(window_class.__init__.__globals__, {"probe_video_duration": lambda _: 30}):
+                reopened.load_project(project_file)
+                self.assertEqual(reopened.ready_scene_paths, {1: clip})
+                reopened.models_loaded([(second, "image")], "Loaded")
+                reopened.scene_list.setCurrentRow(1)
+                self.assertEqual(reopened.scene_model_combo.currentData(), "image")
+                self.assertEqual(reopened.duration_combo.currentData(), 5)
+                self.assertEqual(reopened.validate_generation()[2], second)
+                quotes, images, reusable = reopened.render_estimate_plan()()
+                self.assertEqual(quotes, [{"model": "image", "duration": "5s", "resolution": "720p",
+                                           "aspect_ratio": "auto"}])
+                self.assertEqual(images, [])
+                self.assertEqual(reusable, {1: clip})
+                with patch.object(reopened.input_preview, "show_scene") as gallery:
+                    reopened.tabs.setCurrentWidget(reopened.preview_tab)
+                    self.assertTrue(gallery.call_args.kwargs["chained"])
+                    self.assertEqual(gallery.call_args.kwargs["previous"], clip)
+                    self.assertIn("Image-to-video", reopened.input_status.text())
+                    reopened.preview_scene.setCurrentIndex(0)
+                    self.assertIn("Saved clip will be reused", reopened.input_status.text())
+
     def test_player_uses_saved_image_chain_without_model_refresh(self):
         """Match the saved model, opening image and previous clip before previewing a chained scene."""
         with tempfile.TemporaryDirectory() as directory:

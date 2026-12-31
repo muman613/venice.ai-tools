@@ -23,6 +23,71 @@ except ImportError:
 class ImageToVideoProjectTests(unittest.TestCase):
     """Exercise Venice request payloads and restart behavior with real frames."""
 
+    def test_append_image_scene_to_saved_reference_clip(self):
+        """Reuse a 30-second opening and pass its final frame to a different model exactly once."""
+        script = Path(__file__).resolve().parents[1] / "venice-ai-video-project.py"
+        spec = importlib.util.spec_from_file_location("mixed_video_project", script)
+        project = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(project)
+        reference = project.video.VideoModelOption("test-reference", "Reference", durations=("30s",))
+        image = project.video.VideoModelOption("test-image", "Image", durations=("5s",))
+        scenes = [project.Scene(1, 30, "Opening"), project.Scene(2, 5, "Continue walking")]
+        renderers = {
+            1: project.SceneRenderer(reference.model_id, "reference", None, None,
+                                     (reference.model_id, None, None), reference, (30,)),
+            2: project.SceneRenderer(image.model_id, "image", None, None, None, image, (5,)),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            paths = project.ProjectPaths(Path(directory)).create()
+            first = project.scene_clip_path(paths, "Test", 1, renderers[1].cache_framing)
+            first.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=64x64:r=10:d=29.8",
+                            "-f", "lavfi", "-i", "color=blue:s=64x64:r=10:d=0.2", "-filter_complex",
+                            "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "mpeg4", str(first)], check=True)
+            original = first.read_bytes()
+            second = paths.root / "new.mp4"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=blue:s=128x96:r=15:d=5",
+                            "-c:v", "libx264", str(second)], check=True)
+            quotes, images, reusable = project.render_quote_requests(
+                paths, "Test", scenes, [], "", renderers, "", None)
+            self.assertEqual(quotes, [{"model": "test-image", "duration": "5s"}])
+            self.assertEqual(images, [])
+            self.assertEqual(reusable, {1: first})
+            requests = []
+
+            def post(url, payload):
+                requests.append((url, payload))
+                return {"quote": 0.1} if url == project.video.VIDEO_QUOTE_URL else {"queue_id": "mock"}
+
+            def run():
+                worker = project.ProjectGenerationWorker(
+                    "unused", scenes, [], "", paths, "Test", "", True, reference, "reference", None, None,
+                    scene_renderers=renderers)
+                failures = []
+                worker.failed.connect(failures.append)
+                with patch.object(worker, "post_json", side_effect=post), patch.object(
+                        worker, "poll_video_job", side_effect=lambda **kw: shutil.copyfile(second, kw["output_path"])):
+                    worker.run()
+                worker.session.close()
+                self.assertEqual(failures, [])
+                self.assertEqual(first.read_bytes(), original)
+                self.assertAlmostEqual(project.probe_video_duration(worker.output_file), 35, delta=0.2)
+
+            run()
+            self.assertEqual([url for url, _ in requests], [project.video.VIDEO_QUOTE_URL, project.video.VIDEO_QUEUE_URL])
+            payload = requests[-1][1]
+            self.assertEqual(payload["model"], "test-image")
+            self.assertNotIn("reference_image_urls", payload)
+            frame = QImage.fromData(base64.b64decode(payload["image_url"].split(",", 1)[1]))
+            self.assertGreater(frame.pixelColor(0, 0).blue(), 240)
+            self.assertIn("first frame", payload["prompt"].lower())
+            requests.clear()
+            run()
+            self.assertEqual(requests, [])
+            first.unlink()
+            prompts = project.scene_prompts(scenes, [], "", renderers)
+            self.assertEqual(project.inventory_scene_clips(paths, "Test", scenes, renderers, prompts)[0], {})
+
     def test_resume_uses_last_frame_of_validated_predecessor(self):
         """A failed scene resumes from its predecessor and rebuilds its suffix."""
         self._verify_resume(supply_starting_image=True)

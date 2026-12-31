@@ -745,7 +745,9 @@ This application is intended for longer videos authored scene by scene:
 7. Select **Estimate Cost** for a live Venice quote. **Start Generation** saves and renders the project. Reusable scenes are stored in `video/scenes`, final videos in `video/output`, and lyrics and subtitles in `metadata`.
 8. Select a scene and open **Player** to play its saved MP4. Choose another scene from the list or use **Preview Selected Scene** in **Scenes & Characters**. [Scene playback controls](docs/venice-ai-video-project-user-manual.md#preview-a-scene)
 
-After changing scene lengths, use **Rebuild from Audio**, then **Plan Scene Prompts…**. Planning replaces every video scene prompt using the current timing, including prompts for scenes with cached clips.
+To extend a rendered clip, choose **Add Scene** and select an **Image-to-video** model under **Scene model** for the new scene. Write its prompt and check **Start frame · Previous scene** in **Preview**. The builder reuses the saved clip and sends its final frame to the new model. [Continue a rendered scene](docs/venice-ai-video-project-user-manual.md#continue-a-rendered-scene-with-another-model)
+
+To change the full soundtrack plan, use **Rebuild from Audio**, then **Plan Scene Prompts…**. Planning replaces every video scene prompt using the current timing, including prompts for scenes with cached clips.
 
 Video Project Builder and Music Slideshow skip any line containing square-bracketed text when importing `.txt`, `.md` or `.markdown` lyrics. This includes inline directions and Markdown links. Keep sung lines on separate lines from directions.
 

@@ -146,6 +146,9 @@ def plan_video_prompts(windows, api_key, cancel, progress, *, overall_style, bri
     )
     if continuous:
         instructions += " Each scene after the first starts from the preceding final frame. Continue the motion."
+    elif any(window.get("continues_previous") for window in windows):
+        instructions += (" For scenes marked continues_previous, start from the preceding final frame and "
+                         "continue the motion. For independent shots, describe the opening composition.")
     else:
         instructions += " Each clip is generated independently. Make the ending lead naturally into the next shot."
     context = {"brief": brief, "overall_style": overall_style, "continuous": continuous}
