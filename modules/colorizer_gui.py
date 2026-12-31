@@ -1,4 +1,4 @@
-"""Desktop queue for converting local documents to dictionary-highlighted HTML."""
+"""Preview typed text and convert queued documents to dictionary-highlighted HTML."""
 
 from collections import deque
 from pathlib import Path
@@ -6,12 +6,12 @@ from pathlib import Path
 from PySide6.QtCore import QLockFile, QSettings, QThread, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
-    QCheckBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMainWindow,
-    QMessageBox, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QToolButton,
-    QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMenu,
+    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem,
+    QTabWidget, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
 )
 
-from modules.colorizer_project import ColorizerProject
+from modules.colorizer_project import ColorizerProject, colorize_document
 from modules.dictionary_menu import DictionaryMenu
 from modules.document_queue import stored_path
 from modules.suite_storage import project_directory
@@ -39,7 +39,7 @@ class ColorizerWorker(QThread):
 
 
 class ColorizerWindow(QMainWindow):
-    """Create, resume and process a Text Colorizer project."""
+    """Colorize typed passages, manage project queues and view HTML reports."""
 
     def __init__(self):
         super().__init__()
@@ -65,11 +65,10 @@ class ColorizerWindow(QMainWindow):
         self.dictionary_menu = DictionaryMenu(self, project_selection=True)
         add_full_screen_menu(self)
         add_about_menu(self, "Venice AI Text Colorizer",
-                       "Highlight words and expressions in local documents and export HTML reports.")
+                       "Highlight typed text and local documents and view or export HTML reports.")
         self._build_layout()
         self.dictionary_menu.changed.connect(self._dictionary_changed)
         self._dictionary_changed()
-        self.statusBar().showMessage("Create or open a project to add documents.")
         fit_window_to_available_screen(self)
 
     def _build_layout(self):
@@ -78,15 +77,7 @@ class ColorizerWindow(QMainWindow):
         layout = QVBoxLayout(container)
         layout.setContentsMargins(16, 14, 16, 12)
         layout.setSpacing(12)
-        self.project_label = QLabel("No project open")
-        self.project_label.setTextFormat(Qt.PlainText)
-        layout.addWidget(self.project_label)
         options = QHBoxLayout()
-        self.add_button = QPushButton("Add Files…", clicked=self.choose_files)
-        self.directory_button = QPushButton("Add Directory…", clicked=self.choose_directory)
-        options.addWidget(self.add_button)
-        options.addWidget(self.directory_button)
-        options.addStretch()
         options.addWidget(QLabel("Dictionary"))
         self.dictionary_button = QToolButton()
         self.dictionary_button.setPopupMode(QToolButton.InstantPopup)
@@ -96,7 +87,52 @@ class ColorizerWindow(QMainWindow):
         self.frequencies.setChecked(True)
         self.frequencies.toggled.connect(self._settings_changed)
         options.addWidget(self.frequencies)
+        options.addStretch()
         layout.addLayout(options)
+
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs)
+        self.text_tab = QWidget()
+        text_layout = QVBoxLayout(self.text_tab)
+        controls = QHBoxLayout()
+        self.input_format = QComboBox()
+        self.input_format.addItem("Plain text", "text")
+        self.input_format.addItem("Markdown (.md)", "markdown")
+        format_label = QLabel("Input format")
+        format_label.setBuddy(self.input_format)
+        controls.addWidget(format_label)
+        controls.addWidget(self.input_format)
+        controls.addStretch()
+        self.colorize_button = QPushButton("Colorize Text", clicked=self.colorize_input)
+        controls.addWidget(self.colorize_button)
+        text_layout.addLayout(controls)
+        self.text_input = QPlainTextEdit()
+        self.text_input.setPlaceholderText("Type or paste text to colorize.")
+        self.text_input.setAccessibleName("Text to colorize")
+        self.text_input.textChanged.connect(self._update_colorize_button)
+        text_layout.addWidget(self.text_input)
+        self.tabs.addTab(self.text_tab, "Text")
+
+        self.queue_tab = QWidget()
+        self._build_queue()
+        self.tabs.addTab(self.queue_tab, "Queue")
+        self.preview = QTextBrowser()
+        self.preview.setOpenLinks(False)
+        self.preview.setPlaceholderText("Colorize text or choose View colorized text on a completed queue item.")
+        self.tabs.addTab(self.preview, "HTML")
+
+    def _build_queue(self):
+        layout = QVBoxLayout(self.queue_tab)
+        self.project_label = QLabel("Create or open a project to add documents.")
+        self.project_label.setTextFormat(Qt.PlainText)
+        layout.addWidget(self.project_label)
+        imports = QHBoxLayout()
+        self.add_button = QPushButton("Add Files…", clicked=self.choose_files)
+        self.directory_button = QPushButton("Add Directory…", clicked=self.choose_directory)
+        imports.addWidget(self.add_button)
+        imports.addWidget(self.directory_button)
+        imports.addStretch()
+        layout.addLayout(imports)
 
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Source", "HTML output", "Status", "Details"])
@@ -113,6 +149,8 @@ class ColorizerWindow(QMainWindow):
         self.table.setColumnWidth(2, 100)
         self.table.itemSelectionChanged.connect(self._update_controls)
         self.table.cellDoubleClicked.connect(self._open_report)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self.queue_menu)
         layout.addWidget(self.table)
 
         actions = QHBoxLayout()
@@ -173,6 +211,8 @@ class ColorizerWindow(QMainWindow):
         self._lock = lock
         self.project = project
         self.project_path = path
+        self.preview.clear()
+        self.tabs.setCurrentWidget(self.queue_tab)
         self.project_label.setText(f"{path.parent.name}    •    {project.output_dir}")
         self._groups = None
         self.frequencies.blockSignals(True)
@@ -254,6 +294,12 @@ class ColorizerWindow(QMainWindow):
     def _selected_rows(self):
         return [index.row() for index in self.table.selectionModel().selectedRows()]
 
+    def _update_colorize_button(self):
+        self.colorize_button.setEnabled(
+            self._worker is None and self.dictionary_menu.active is not None
+            and bool(self.text_input.toPlainText().strip())
+        )
+
     def _update_controls(self):
         idle = self._worker is None
         ready = idle and self.project is not None
@@ -262,8 +308,9 @@ class ColorizerWindow(QMainWindow):
         self.open_action.setEnabled(idle)
         self.save_action.setEnabled(ready)
         self.dictionary_menu.setEnabled(idle)
-        self.dictionary_button.setEnabled(ready)
-        self.frequencies.setEnabled(ready)
+        self.dictionary_button.setEnabled(idle)
+        self.frequencies.setEnabled(idle)
+        self._update_colorize_button()
         self.add_button.setEnabled(ready)
         self.directory_button.setEnabled(ready)
         self.remove_button.setEnabled(ready and bool(selected))
@@ -278,11 +325,60 @@ class ColorizerWindow(QMainWindow):
         self.stop_button.setEnabled(not idle and bool(self._pending))
 
     def _remove(self):
-        for row in sorted(self._selected_rows(), reverse=True):
+        self._remove_rows(self._selected_rows())
+
+    def _remove_rows(self, rows):
+        if self._worker or not rows:
+            return
+        for row in sorted(rows, reverse=True):
             del self.project.jobs[row]
             self.table.removeRow(row)
         self.save_project()
         self._update_controls()
+
+    def queue_menu(self, point):
+        """Offer actions for the clicked row independent of the current selection."""
+        row = self.table.indexAt(point).row()
+        if row < 0:
+            return
+        job = self.project.jobs[row]
+        menu = QMenu(self.table)
+        remove = menu.addAction("Remove from queue")
+        remove.setEnabled(self._worker is None)
+        if job.status == "done" and job.output.is_file():
+            menu.addAction("View colorized text", lambda: self.view_report(job.output))
+        action = menu.exec(self.table.viewport().mapToGlobal(point))
+        menu.deleteLater()
+        if action is remove:
+            self._remove_rows([row])
+
+    def colorize_input(self):
+        """Preview the entered text with the active dictionary without creating a queue entry."""
+        if not self.colorize_button.isEnabled():
+            return
+        try:
+            report = colorize_document(
+                "", self.text_input.toPlainText(), self.dictionary_menu.groups,
+                markdown=self.input_format.currentData() == "markdown",
+                include_frequencies=self.frequencies.isChecked(),
+            )
+        except (ValueError, RuntimeError) as exc:
+            QMessageBox.warning(self, "Colorize Text", str(exc))
+            return
+        self._show_preview(report)
+
+    def view_report(self, path):
+        """Display a saved HTML report without regenerating it or changing the queue."""
+        try:
+            report = path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as exc:
+            QMessageBox.warning(self, "View colorized text", str(exc))
+            return
+        self._show_preview(report)
+
+    def _show_preview(self, report):
+        self.preview.setHtml(report)
+        self.tabs.setCurrentWidget(self.preview)
 
     def _requeue(self):
         for row in self._selected_rows():

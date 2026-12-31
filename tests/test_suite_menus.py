@@ -1635,6 +1635,86 @@ class SuiteMenuTests(unittest.TestCase):
                     pixel = window.preview.grab().toImage().pixelColor(10, 10)
                     self.assertEqual(pixel.lightness() > 128, theme == "light")
 
+    def test_colorizer_previews_typed_plain_text_and_markdown(self):
+        """Render both formats without a project and retain the draft when returning to Text."""
+        spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-colorizer")
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"XDG_DATA_HOME": directory}), \
+                isolated_window(*spec, Path(directory)) as (window, _):
+            self.assertEqual([window.tabs.tabText(i) for i in range(3)], ["Text", "Queue", "HTML"])
+            self.assertIs(window.tabs.currentWidget(), window.text_tab)
+            self.assertFalse(window.colorize_button.isEnabled())
+            text = "# Ready\n\n**Color** & <style>hidden</style>"
+            window.text_input.setPlainText(text)
+            window.colorize_button.click()
+            self.assertIs(window.tabs.currentWidget(), window.preview)
+            self.assertIn(text, window.preview.toPlainText())
+            self.assertIn("Matched Word Frequencies", window.preview.toPlainText())
+            self.assertIn("background-color:", window.preview.toHtml())
+            window.tabs.setCurrentWidget(window.text_tab)
+            self.assertEqual(window.text_input.toPlainText(), text)
+            window.frequencies.setChecked(False)
+            window.input_format.setCurrentIndex(window.input_format.findData("markdown"))
+            window.colorize_button.click()
+            self.assertIs(window.tabs.currentWidget(), window.preview)
+            self.assertIn("Ready", window.preview.toPlainText())
+            self.assertIn("Color", window.preview.toPlainText())
+            self.assertNotIn("**", window.preview.toPlainText())
+            self.assertNotIn("hidden", window.preview.toPlainText())
+            self.assertNotIn("Matched Word Frequencies", window.preview.toPlainText())
+            self.assertIsNone(window.project)
+
+    def test_colorizer_queue_menu_targets_clicked_row_and_reads_saved_html(self):
+        """Preview a completed report and remove only the clicked row, retaining both files."""
+        spec = next(spec[:3] for spec in self.specs if spec[0] == "venice-ai-colorizer")
+        module = spec[1]
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"XDG_DATA_HOME": directory}), \
+                isolated_window(*spec, Path(directory)) as (window, _):
+            root = Path(directory)
+            project, path = module.ColorizerProject.create(root, "Review")
+            sources = [root / name for name in ("draft.txt", "finished.md")]
+            for source in sources:
+                source.write_text("Ready", encoding="utf-8")
+            project.add_files(sources)
+            draft, finished = project.jobs
+            finished.render(window.dictionary_menu.groups)
+            finished.status = "done"
+            sources[1].write_text("New draft", encoding="utf-8")
+            window._activate(project, path)
+            window.show()
+            self.app.processEvents()
+            self.assertIs(window.tabs.currentWidget(), window.queue_tab)
+            window.table.selectAll()
+
+            def choose(row, label):
+                labels = []
+
+                def pick():
+                    menu = self.app.activePopupWidget()
+                    if isinstance(menu, module.QMenu):
+                        actions = {action.text(): action for action in menu.actions()}
+                        labels.extend(actions)
+                        if label in actions:
+                            QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(actions[label]).center())
+                        else:
+                            menu.close()
+
+                QTimer.singleShot(0, pick)
+                point = window.table.visualItemRect(window.table.item(row, 1)).center()
+                window.table.customContextMenuRequested.emit(point)
+                return labels
+
+            self.assertEqual(choose(0, None), ["Remove from queue"])
+            self.assertEqual(choose(1, "View colorized text"), ["Remove from queue", "View colorized text"])
+            self.assertIs(window.tabs.currentWidget(), window.preview)
+            self.assertIn("Ready", window.preview.toPlainText())
+            self.assertNotIn("New draft", window.preview.toPlainText())
+            self.assertIn("background-color:", window.preview.toHtml())
+            window.tabs.setCurrentWidget(window.queue_tab)
+            choose(1, "Remove from queue")
+            self.assertEqual(module.ColorizerProject.load(path).jobs, [draft])
+            self.assertTrue(finished.source.is_file())
+            self.assertTrue(finished.output.is_file())
+
     def test_colorizer_regenerates_reports_and_scans_saved_folders(self):
         """Refresh completed HTML and discover nested documents without importing reports."""
         command, module, window_class, _ = next(spec for spec in self.specs if spec[0] == "venice-ai-colorizer")

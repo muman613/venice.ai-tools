@@ -127,19 +127,19 @@ covers sizing and page breaks.
 
 ### Text Colorizer
 
-Run `venice-ai-colorizer` to check repeated words across drafts offline. For a quick test, save this passage as `keeper.md` in a scratch folder.
+Run `venice-ai-colorizer` to check repeated words across drafts offline. Paste the passage below into **Text**, select **Plain text** and choose **Colorize Text**. The **HTML** tab shows the highlights and word counts.
 
 > The light was ready. The boat was ready. One oar was missing. I knew the color of the paint on the other one.
 
-1. Choose **File → New Project…** and name it *Draft review*. Use **Add Files…** for the passage or **Add Directory…** for a folder of drafts.
-2. Select the **Sample** dictionary and enable **Word frequency table**. Choose **Convert Queue**, then **Open HTML** on the completed row.
+1. To review a batch, save the passage as `keeper.md` in a scratch folder. Choose **File → New Project…** and name it *Draft review*. Use **Add Files…** for the passage or **Add Directory…** for a folder of drafts.
+2. Select the **Sample** dictionary and enable **Word frequency table**. Choose **Convert Queue**, then right-click the completed row and select **View colorized text**.
 3. Find the two uses of *ready*. In `projects/Draft review/markdown/keeper.md`, replace the second sentence with *The boat rocked in the shallows.* Save the file and choose **Regenerate All** to refresh every report. To refresh just one, select its row, choose **Requeue** and run **Convert Queue**.
 
 To highlight existing HTML exports in a shared project, select its `html/`
 folder directly with **Add Directory…**. Text Colorizer copies the inputs
 to `html/sources/` and gives each report a distinct filename.
 
-![Text Colorizer shows four HTML source copies and their separate report filenames.](../images/text-colorizer.png)
+![Text Colorizer shows the actions for a completed report on the Queue tab.](../images/text-colorizer.png)
 
 For your own vocabulary, use **Dictionary → New Dictionary…**. Add a group for sea imagery and a pattern such as `\b(?:sea|tide|water)\b`. Paste a sample into **Regex Test**, validate, then save. The [dictionary instructions](venice-ai-image-to-text-user-manual.md#edit-groups-and-patterns) explain how to style each group. Reports live in the project's `html/` folder.
 

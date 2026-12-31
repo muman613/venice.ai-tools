@@ -65,7 +65,7 @@ short descriptions and links to each user manual.
 | Production Project | `venice-ai-production` | Import a Suno take and its lyrics, publish Audio Post-Processing mixes, and open portable NLVE timelines. |
 | Story Writer | `venice-ai-story-writer` | Write and revise stories, save numbered responses, and look up definitions, synonyms and homonyms. |
 | Illustrated Story | `venice-ai-illustrated-story` | Edit Markdown with wrapped illustrations, optionally colorize story text and export the reviewed pages as PDF. |
-| Text Colorizer | `venice-ai-colorizer` | Apply a dictionary to a queue of text, Markdown and HTML documents and save colorized HTML reports offline. |
+| Text Colorizer | `venice-ai-colorizer` | Highlight typed text or queued documents offline and view colorized HTML in the app. |
 | Image Generator | `venice-ai-image` | Generate image variants with model-aware dimensions, styles, and parameters. |
 | Reference to Image | `venice-ai-reference-to-image` | Generate PNGs from character views, local images and a prompt. Save the project and generate images in its output folder. |
 | Image Editor | `venice-ai-image-edit` | Compare an original image with successive prompt-driven edits and export revisions. |
@@ -1064,11 +1064,16 @@ Use `venice-ai-video` for new projects that need live model selection, text-to-v
 ## Text Colorizer
 
 Run `venice-ai-colorizer` or start `python venice-ai-colorizer.py` from the
-source checkout. Choose **File → New Project…**, then use **Add Files…** or
+source checkout. On **Text**, select **Plain text** or **Markdown (.md)**,
+enter a passage and click **Colorize Text** to see the result in **HTML**.
+This works without a project.
+
+For a batch, choose **File → New Project…**, then use **Add Files…** or
 **Add Directory…** to queue `.md`, `.txt`, `.html` and `.htm` documents.
 Select a **Dictionary** and click **Convert Queue**. Each report goes into the
 project's `html/` folder. The app saves progress automatically so you can
-resume with **File → Open Project…**.
+resume with **File → Open Project…**. Right-click a **Queue** row to choose
+**Remove from queue** or, for a completed report, **View colorized text**.
 
 **Convert Queue** rescans saved folders and processes new, queued and failed
 documents. **Regenerate All** also rebuilds completed HTML reports using the

@@ -27,6 +27,13 @@ def _write(path, text):
         raise OSError(file.errorString())
 
 
+def colorize_document(title, text, groups, *, markdown=False, include_frequencies=True):
+    """Return the highlighted HTML for plain text or the visible body of a Markdown document."""
+    if markdown:
+        text = extract_text_from_html(markdown_to_html(text), body_only=True)
+    return colorize_text(title, text, groups, include_frequencies=include_frequencies)["html"]
+
+
 @dataclass
 class ColorizerJob:
     """A source document, its assigned HTML file and the latest conversion state."""
@@ -48,13 +55,14 @@ class ColorizerJob:
             text = extract_text(self.source, body_only=True)
         else:
             text = self.source.read_text(encoding="utf-8-sig")
-            if self.source.suffix.lower() == ".md":
-                text = extract_text_from_html(markdown_to_html(text), body_only=True)
-        report = colorize_text(self.source.name, text, groups, include_frequencies=include_frequencies)
+        report = colorize_document(
+            self.source.name, text, groups, markdown=self.source.suffix.lower() == ".md",
+            include_frequencies=include_frequencies,
+        )
         if self.output.parent.is_symlink() or self.output.is_symlink():
             raise ValueError("The output directory and file must be local to the project.")
         self.output.parent.mkdir(exist_ok=True)
-        _write(self.output, report["html"])
+        _write(self.output, report)
 
 
 @dataclass
