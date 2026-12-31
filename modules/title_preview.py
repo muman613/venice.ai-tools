@@ -15,15 +15,19 @@ from modules.music_video import (
 )
 
 
-def video_preview_frame(path):
-    """Decode a local clip's first frame into a pixmap for the title or slide preview."""
+def video_preview_image(path):
+    """Decode a local clip's first frame into an owned image suitable for worker threads."""
     with av.open(str(path)) as container:
         frame = next(container.decode(video=0), None)
         if frame is None:
             raise ValueError(f"No video frames found: {path}")
         image = frame.to_image()
-        return QPixmap.fromImage(
-            QImage(image.tobytes(), image.width, image.height, image.width * 3, QImage.Format_RGB888))
+        return QImage(image.tobytes(), image.width, image.height, image.width * 3, QImage.Format_RGB888).copy()
+
+
+def video_preview_frame(path):
+    """Decode a local clip's first frame into a pixmap for the title or slide preview."""
+    return QPixmap.fromImage(video_preview_image(path))
 
 
 class StillTitlePreview(QLabel):

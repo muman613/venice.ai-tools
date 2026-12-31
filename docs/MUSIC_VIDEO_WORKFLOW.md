@@ -183,7 +183,10 @@ the selected model's supported clip lengths. It saves the project as
    The builder stitches the clips and uses the original soundtrack. To render
    captions within the app, enable **Burn approved subtitles into a captioned
    final MP4** on **Render**. The next section describes manual burn-in.
-7. Open **Player** to check the selected scene's saved MP4. Use the **Scene**
+7. Open **Preview** to check the opening image, character references and the
+   first and last frames of a saved shot. For image-to-video, compare the
+   previous shot's last frame with the first frame of the current shot.
+8. Open **Player** to check the selected scene's saved MP4. Use the **Scene**
    list to switch shots. Review the soundtrack and captions in the assembled
    video in `video/output/`.
 

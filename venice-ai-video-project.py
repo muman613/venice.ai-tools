@@ -85,6 +85,7 @@ from modules.music_video import (
 )
 from modules import mediaman
 from modules.title_preview import StillTitlePreview
+from modules.scene_input_preview import SceneInputPreview
 from modules.project_wizard import (
     LYRICS_FILE_FILTER, MODEL_KIND_LABELS, NewProjectWizard, OrganizeProjectDialog, RendererOptions,
     TitleImageOptions, TitleVideoOptions,
@@ -1690,6 +1691,24 @@ class ProjectWindow(QMainWindow):
         self.preview_button = QPushButton("Preview Selected Scene")
         self.preview_button.clicked.connect(lambda: self.tabs.setCurrentWidget(self.player_tab))
 
+    def build_preview_tab(self):
+        """Provide a scene selector and a gallery of the project's visual inputs."""
+        self.preview_tab = QWidget()
+        layout = QVBoxLayout(self.preview_tab)
+        selection = QHBoxLayout()
+        self.preview_scene = QComboBox()
+        self.preview_scene.currentIndexChanged.connect(self.scene_list.setCurrentRow)
+        selection.addWidget(QLabel("Scene"))
+        selection.addWidget(self.preview_scene)
+        self.input_status = QLabel()
+        self.input_status.setTextFormat(Qt.PlainText)
+        self.input_status.setWordWrap(True)
+        selection.addWidget(self.input_status, 1)
+        layout.addLayout(selection)
+        self.input_preview = SceneInputPreview(video.VeniceVideoWorker.extract_final_frame)
+        layout.addWidget(self.input_preview)
+        self.tabs.addTab(self.preview_tab, "Preview")
+
     def build_player_tab(self):
         """Provide a full-size scene preview with an independent playback timeline."""
         self.player_tab = QWidget()
@@ -1810,6 +1829,7 @@ class ProjectWindow(QMainWindow):
         scenes_layout = QVBoxLayout(self.scenes_tab)
         scenes_layout.addWidget(content_splitter)
         self.tabs.addTab(self.scenes_tab, "Scenes && Characters")
+        self.build_preview_tab()
         self.build_player_tab()
 
         self.music_tab = QWidget()
@@ -2270,6 +2290,17 @@ class ProjectWindow(QMainWindow):
             self.preview_selected_scene()
             return
         self.release_scene_preview()
+        if page is self.preview_tab and page.isEnabled():
+            with QSignalBlocker(self.preview_scene):
+                self.preview_scene.clear()
+                for scene in self.scenes:
+                    self.preview_scene.addItem(f"Scene {scene.number} — {scene.duration_seconds}s")
+                self.preview_scene.setCurrentIndex(self.scene_list.currentRow())
+            if self.uses_image_model():
+                self.scan_existing_scene_clips(log_results=False)
+            self.preview_scene_inputs()
+        else:
+            self.input_preview.clear()
         if page is self.render_tab:
             self.update_title_controls()
 
@@ -2413,6 +2444,45 @@ class ProjectWindow(QMainWindow):
             self.srt_edit.document().setModified(False)
             self.append_log(f"Exported subtitles: {path}")
 
+    def preview_scene_inputs(self):
+        """Resolve the selected scene's inputs using the same paths as generation and playback."""
+        row = self.scene_list.currentRow()
+        if not 0 <= row < len(self.scenes):
+            self.input_preview.clear()
+            self.input_status.setText("Select a scene to preview its images.")
+            return
+        scene = self.scenes[row]
+        chained = self.uses_image_model()
+        source = self.starting_image_edit.text().strip()
+        opening = Path(source).expanduser() if source else None
+        previous = None
+        clip = None
+        self.input_status.clear()
+        try:
+            if chained:
+                clip = self.ready_scene_paths.get(scene.number)
+                if row:
+                    previous = self.ready_scene_paths.get(self.scenes[row - 1].number)
+                if opening is None:
+                    path = self.project_opening_path(self.renderer_framing()[1])
+                    if path and usable_project_image(path):
+                        opening = path
+            else:
+                clip = self.independent_scene_path(scene.number)
+        except (ValueError, OSError) as exc:
+            self.input_status.setText(str(exc))
+        selected = {character.selection_key: character for character in self.characters}
+        self.input_preview.show_scene(
+            clip=clip, opening=opening, previous=previous, chained=chained, first_scene=row == 0,
+            title=self.title_preview_path(),
+            characters=[selected[name] for name in scene.character_names if name in selected],
+        )
+
+    def independent_scene_path(self, scene_number):
+        """Find an independent clip using the current model and framing."""
+        return scene_clip_path(self.project_paths(), project_slug(self.project_name_edit.text()),
+                               scene_number, self.independent_scene_framing())
+
     def preview_selected_scene(self):
         """Play the current scene's local clip or explain its absence in the player."""
         self.release_scene_preview()
@@ -2425,12 +2495,10 @@ class ProjectWindow(QMainWindow):
             clip = self.ready_scene_paths.get(scene_number)
         else:
             try:
-                slug = project_slug(self.project_name_edit.text())
-                paths = self.project_paths()
+                clip = self.independent_scene_path(scene_number)
             except ValueError as exc:
                 self.player_status.setText(str(exc))
                 return
-            clip = scene_clip_path(paths, slug, scene_number, self.independent_scene_framing())
         if clip is None or not clip.is_file():
             self.player_status.setText("No clip for this scene. Generate the scene to preview it.")
             return
@@ -2762,8 +2830,8 @@ class ProjectWindow(QMainWindow):
         if self.uses_image_model():
             self.clear_scene_file_status()
 
-    def cached_project_opening_image(self, aspect_ratio):
-        """Find the generated first frame for the current editor settings."""
+    def project_opening_path(self, aspect_ratio):
+        """Resolve the generated opening image path for the current editor settings."""
         if not self.scenes or not self.output_dir_edit.text().strip():
             return None
         try:
@@ -2774,7 +2842,12 @@ class ProjectWindow(QMainWindow):
             self.project_paths(), slug, self.scenes[0], self.characters,
             self.style_edit.toPlainText().strip(), aspect_ratio,
         )
-        return cached_opening_image(path)
+        return path
+
+    def cached_project_opening_image(self, aspect_ratio):
+        """Find the generated first frame for the current editor settings."""
+        path = self.project_opening_path(aspect_ratio)
+        return cached_opening_image(path) if path else None
 
     def scan_existing_scene_clips(self, log_results=True):
         """Inventory reusable scene files for the current project."""
@@ -2835,6 +2908,10 @@ class ProjectWindow(QMainWindow):
         self.duration_combo.setEnabled(enabled)
         self.scene_prompt_edit.setEnabled(enabled)
         self.scene_characters.setEnabled(enabled)
+        if self.tabs.currentWidget() is self.preview_tab:
+            with QSignalBlocker(self.preview_scene):
+                self.preview_scene.setCurrentIndex(row)
+            self.preview_scene_inputs()
         if self.tabs.currentWidget() is self.player_tab:
             with QSignalBlocker(self.player_scene):
                 self.player_scene.setCurrentIndex(row)
@@ -3553,7 +3630,7 @@ class ProjectWindow(QMainWindow):
             return resolve_project_path(value, root, project_file, version)
 
         self.stop_soundtrack()
-        if self.tabs.currentWidget() is self.player_tab:
+        if self.tabs.currentWidget() in (self.player_tab, self.preview_tab):
             self.tabs.setCurrentWidget(self.scenes_tab)
         self.log.clear()
         self.progress.setRange(0, 100)
@@ -4035,7 +4112,7 @@ class ProjectWindow(QMainWindow):
             page = self.tabs.widget(index)
             if page is not self.status_tab:
                 page.setDisabled(generating)
-        if not generating and self.tabs.currentWidget() is self.player_tab:
+        if not generating and self.tabs.currentWidget() in (self.player_tab, self.preview_tab):
             self.tab_changed(self.tabs.currentIndex())
         self._update_project_actions()
 

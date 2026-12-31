@@ -285,7 +285,7 @@ The top-level Python scripts provide user interfaces and coordinate operations. 
 | Image Browser | [venice-ai-image-browser.py](../venice-ai-image-browser.py) | `image_catalog`, `image_catalog_browser_gui`, `image_edit_gui`, `qt_theme`, `qt_window`. An optional argument opens a catalog file or directory. |
 | Character Editor | [venice-ai-character-editor.py](../venice-ai-character-editor.py) | `character_editor`, `character_editor_gui`, `video_project`, `slideshow_project`, `image_edit`, `image_edit_gui`, `qt_theme`. |
 | Video Generator | [venice-ai-video.py](../venice-ai-video.py) | `music_video` for cancellation and subprocess execution, `video_project` for duration choices and exclusive file publication, `mediaman` for remote selection and transfers. The Project Builder reuses the video generation worker. |
-| Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `scene_planning`, `music_video`, `project_wizard`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
+| Video Project Builder | [venice-ai-video-project.py](../venice-ai-video-project.py) | `video_project`, `scene_planning`, `music_video`, `project_wizard`, `scene_input_preview`, `title_preview`, `venice_pricing`. The script loads the Video Generator to reuse its video models and generation worker. |
 | Music Slideshow | [venice-ai-slideshow-project.py](../venice-ai-slideshow-project.py) | `slideshow_project`, `slideshow_planning`, `scene_planning`, `image_edit`, `music_video`, `video_project`, `project_wizard`, `title_preview`, `tts`, `qt_theme`. |
 | Suno Library CLI | [suno-library.py](../suno-library.py) | `suno_library`, `suno_mcp`, SQLite, CSV, JSON. |
 | Production Project | [venice-ai-production.py](../venice-ai-production.py) | `production_project`, `production_project_gui`, `suno_music_project`, `audio_post_processing`, `video_editor`. |
@@ -1326,6 +1326,22 @@ with the current framing and plan key. For Image-to-video,
 `scan_existing_scene_clips()` can identify the cached sequence from the saved
 model ID and framing before a catalog refresh. The player uses the validated
 path in `ready_scene_paths` for the selected scene.
+
+`ProjectWindow.build_preview_tab()` connects **Preview** to the same queue.
+`preview_scene_inputs()` resolves the selected scene's visual inputs.
+`independent_scene_path(scene_number)` returns the clip path shared with
+**Player**. `project_opening_path(aspect_ratio)` returns the generated opening
+image's cache path or `None` if the project lacks the required settings.
+
+`SceneInputPreview(extract_final_frame)` in [scene_input_preview.py](../modules/scene_input_preview.py)
+accepts the video worker's exact frame extractor. Its
+`show_scene(*, clip, opening, previous, chained, first_scene, title, characters)`
+uses optional local paths, two scene flags and the selected characters in
+reference order. Background tasks load images, stage MediaMan views and reuse
+`Character.reference_image()` for multi-view sheets. `clear()` discards the
+gallery when the user leaves the tab. `title_preview.video_preview_image(path)`
+returns a first-frame `QImage` for worker threads. `video_preview_frame(path)`
+converts it to a `QPixmap` for the GUI.
 
 ## 10. Video project wizard
 

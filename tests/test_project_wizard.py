@@ -5,6 +5,7 @@ import json
 import os
 import runpy
 import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -19,7 +20,7 @@ from modules.venice_songwriting import SongwritingModel
 from modules.slideshow_project import TextImageModel
 
 try:
-    from PySide6.QtCore import QEventLoop, QProcess, QSettings, Qt, QTimer
+    from PySide6.QtCore import QEventLoop, QProcess, QSettings, Qt, QThreadPool, QTimer
     from PySide6.QtGui import QDesktopServices, QImage
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
@@ -343,6 +344,97 @@ class ProjectWizardTests(unittest.TestCase):
                     window.tabs.setCurrentWidget(window.player_tab)
                     self.assertEqual(set_source.call_args.args[0].toLocalFile(), str(clip))
                     play.assert_called_once()
+
+    def test_input_preview_follows_scene_and_project_changes(self):
+        """Keep the active scene's title, reference views and contact sheet together."""
+        from modules.image_edit_gui import ImagePreview
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = QSettings(str(root / "settings.ini"), QSettings.IniFormat)
+            window_class = self.project["ProjectWindow"]
+            with patch.dict(window_class.__init__.__globals__, {"QSettings": lambda *_: settings,
+                                                               "load_characters": list}):
+                window = window_class()
+            self.addCleanup(window.close)
+            window.api_key = ""
+            for color in ("red", "green", "blue"):
+                image = QImage(32, 48, QImage.Format_RGB32)
+                image.fill(Qt.GlobalColor[color])
+                self.assertTrue(image.save(str(root / f"{color}.png")))
+            character = Character("Mara", image_path=str(root / "red.png"),
+                                  side_image_path=str(root / "green.png"), back_image_path=str(root / "blue.png"))
+            data = {"version": 2, "project_name": "Harbor", "video_model_kind": "reference"}
+            scenes = [Scene(1, 5), Scene(2, 5, character_names=["Mara"])]
+            window._apply_project(root / "Harbor.json", data, scenes)
+            window.characters = [character]
+            window.title_source_combo.setCurrentIndex(window.title_source_combo.findData("image"))
+            window.title_image_edit.setText(str(root / "blue.png"))
+            window.scene_list.setCurrentRow(1)
+            window.tabs.setCurrentWidget(window.preview_tab)
+            self.assertEqual(window.preview_scene.currentIndex(), 1)
+            self.assertTrue(QThreadPool.globalInstance().waitForDone(10000))
+            self.app.processEvents()
+            tiles = window.input_preview.findChildren(ImagePreview)
+            self.assertEqual(len(tiles), 7)
+            self.assertIn("No saved clip", tiles[0].text())
+            self.assertEqual(tiles[2].source.size(), image.size())
+            self.assertEqual(tiles[3].source.toImage(), QImage(str(character.reference_image())))
+            self.assertEqual([tile.source.toImage().pixelColor(0, 0).name() for tile in tiles[4:]],
+                             ["#ff0000", "#00ff00", "#0000ff"])
+            window.preview_scene.setCurrentIndex(0)
+            self.assertEqual(window.scene_list.currentRow(), 0)
+            self.assertEqual(len(window.input_preview.findChildren(ImagePreview)), 3)
+            window._apply_project(root / "New.json", {"version": 2, "project_name": "New"}, [Scene(1, 5)])
+            self.assertFalse(window.input_preview.findChildren(ImagePreview))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg is required for frame extraction")
+    def test_input_preview_uses_exact_previous_frame_for_unrendered_scene(self):
+        """Compare an opening image and a two-color clip with the next scene's input."""
+        from modules.image_edit_gui import ImagePreview
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = QSettings(str(root / "settings.ini"), QSettings.IniFormat)
+            window_class = self.project["ProjectWindow"]
+            with patch.dict(window_class.__init__.__globals__, {"QSettings": lambda *_: settings,
+                                                               "load_characters": list}):
+                window = window_class()
+            self.addCleanup(window.close)
+            window.api_key = ""
+            image = QImage(64, 64, QImage.Format_RGB32)
+            image.fill(Qt.green)
+            image.save(str(root / "opening.png"))
+            model = "saved-image-to-video"
+            data = {"version": 2, "project_name": "Harbor", "video_model": model,
+                    "video_model_kind": "image", "starting_image_path": "opening.png",
+                    "render_settings": {"resolution": "720p", "aspect_ratio": "16:9"}}
+            scenes = [Scene(1, 2, "Opening"), Scene(2, 2, "Sunset")]
+            window._apply_project(root / "Harbor.json", data, scenes)
+            cache = self.project["ImageSceneClips"](
+                window.project_paths(), "Harbor", self.project["starting_image_data_url"](root / "opening.png"),
+                model, *window.renderer_framing())
+            cache.directory.mkdir(parents=True)
+            prompt = self.project["project_scene_prompt"]("", scenes[0], [], model, "image")
+            clip = cache.path_for(scenes[0], prompt, None)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=64x64:d=1.8",
+                            "-f", "lavfi", "-i", "color=blue:s=64x64:d=0.2", "-filter_complex",
+                            "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "mpeg4", str(clip)], check=True)
+            window.tabs.setCurrentWidget(window.preview_tab)
+            self.assertTrue(QThreadPool.globalInstance().waitForDone(10000))
+            self.app.processEvents()
+            tiles = window.input_preview.findChildren(ImagePreview)
+            self.assertGreater(tiles[0].source.toImage().pixelColor(0, 0).green(), 240)
+            self.assertGreater(tiles[1].source.toImage().pixelColor(0, 0).red(), 240)
+            final = tiles[2].source.toImage()
+            self.assertGreater(final.pixelColor(0, 0).blue(), 240)
+            window.preview_scene.setCurrentIndex(1)
+            self.assertTrue(QThreadPool.globalInstance().waitForDone(10000))
+            self.app.processEvents()
+            tiles = window.input_preview.findChildren(ImagePreview)
+            self.assertEqual(tiles[0].source.toImage(), final)
+            self.assertIn("No saved clip", tiles[1].text())
+            self.assertIn("No saved clip", tiles[2].text())
 
     def test_generated_title_uses_overall_style_and_its_own_model(self):
         """Save and reopen a generated title with a prompt and independent renderer."""
