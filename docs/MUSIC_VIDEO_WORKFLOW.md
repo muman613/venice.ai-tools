@@ -183,6 +183,9 @@ the selected model's supported clip lengths. It saves the project as
    The builder stitches the clips and uses the original soundtrack. To render
    captions within the app, enable **Burn approved subtitles into a captioned
    final MP4** on **Render**. The next section describes manual burn-in.
+7. Open **Player** to check the selected scene's saved MP4. Use the **Scene**
+   list to switch shots. Review the soundtrack and captions in the assembled
+   video in `video/output/`.
 
 See the [Video Project Builder manual](venice-ai-video-project-user-manual.md#plan-scene-prompts-from-lyrics).
 

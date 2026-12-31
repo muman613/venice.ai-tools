@@ -270,6 +270,80 @@ class ProjectWizardTests(unittest.TestCase):
                 self.assertTrue(set_source.call_args.args[0].isEmpty())
             window.close()
 
+    def test_player_follows_scene_selection_and_clears_missing_clips(self):
+        """Open the selected clip from the queue and change scenes from the Player tab."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = QSettings(str(root / "settings.ini"), QSettings.IniFormat)
+            window_class = self.project["ProjectWindow"]
+            with patch.dict(window_class.__init__.__globals__, {"QSettings": lambda *_: settings,
+                                                               "load_characters": list}):
+                window = window_class()
+            self.addCleanup(window.close)
+            window.api_key = ""
+            data = {"version": 2, "project_name": "Harbor", "scene_plan_id": "new-plan"}
+            window._apply_project(root / "Harbor.json", data, [Scene(1, 5), Scene(2, 5)])
+            clip = self.project["scene_clip_path"](window.project_paths(), "Harbor", 2,
+                                                  window.independent_scene_framing())
+            clip.parent.mkdir(parents=True, exist_ok=True)
+            clip.touch()
+            window.tabs.setCurrentWidget(window.scenes_tab)
+            window.scene_list.setCurrentRow(1)
+            player = window.preview_player
+            with patch.object(player, "setSource") as source, patch.object(player, "play") as play:
+                window.preview_button.click()
+                self.assertIs(window.tabs.currentWidget(), window.player_tab)
+                self.assertEqual(window.player_scene.currentIndex(), 1)
+                self.assertEqual(source.call_args.args[0].toLocalFile(), str(clip))
+                play.assert_called_once()
+                window.player_scene.setCurrentIndex(0)
+                self.assertEqual(window.scene_list.currentRow(), 0)
+                self.assertTrue(source.call_args.args[0].isEmpty())
+                self.assertIn("No clip", window.player_status.text())
+                self.assertFalse(window.player_play.isEnabled())
+                play.assert_called_once()
+                window.player_scene.setCurrentIndex(1)
+                self.assertEqual(play.call_count, 2)
+                window.tabs.setCurrentWidget(window.scenes_tab)
+                self.assertTrue(source.call_args.args[0].isEmpty())
+                self.assertEqual(window.scene_list.currentRow(), 1)
+
+    def test_player_uses_saved_image_chain_without_model_refresh(self):
+        """Match the saved model, opening image and previous clip before previewing a chained scene."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = QSettings(str(root / "settings.ini"), QSettings.IniFormat)
+            window_class = self.project["ProjectWindow"]
+            with patch.dict(window_class.__init__.__globals__, {"QSettings": lambda *_: settings,
+                                                               "load_characters": list}):
+                window = window_class()
+            self.addCleanup(window.close)
+            window.api_key = ""
+            model_id = "saved-image-to-video"
+            data = {"version": 2, "project_name": "Harbor", "video_model": model_id,
+                    "video_model_kind": "image", "starting_image_path": "opening.png",
+                    "render_settings": {"resolution": "720p", "aspect_ratio": "16:9"}}
+            scenes = [Scene(1, 5, "Opening"), Scene(2, 5, "Sunset")]
+            paths = self.project["ProjectPaths"](root)
+            source = "data:image/png;base64,AAA="
+            cache = self.project["ImageSceneClips"](paths, "Harbor", source, model_id, "720p", "16:9")
+            cache.directory.mkdir(parents=True)
+            clip = None
+            for scene in scenes:
+                prompt = self.project["project_scene_prompt"]("", scene, [], model_id, "image")
+                clip = cache.path_for(scene, prompt, clip)
+                clip.touch()
+            with patch.dict(window_class.__init__.__globals__, {"starting_image_data_url": lambda _: source,
+                                                               "probe_video_duration": lambda _: 5}):
+                window._apply_project(root / "Harbor.json", data, scenes)
+                self.assertIsNone(window.model_combo.currentData())
+                window.scene_list.setCurrentRow(1)
+                player = window.preview_player
+                with patch.object(player, "setSource") as set_source, patch.object(player, "play") as play:
+                    window.tabs.setCurrentWidget(window.player_tab)
+                    self.assertEqual(set_source.call_args.args[0].toLocalFile(), str(clip))
+                    play.assert_called_once()
+
     def test_generated_title_uses_overall_style_and_its_own_model(self):
         """Save and reopen a generated title with a prompt and independent renderer."""
         with tempfile.TemporaryDirectory() as directory:

@@ -452,7 +452,7 @@ If you change the scene lengths, use **Rebuild from Audio** and then **Plan Scen
 
 On **Render**, choose a font and size and enable caption burn-in if wanted. Use **Preview Title Card** to check placement. Select **Estimate Cost**, save the project, then choose **Start Generation**. Keep the window open as the scenes finish. Check the status log for the output path.
 
-Look in `video/scenes/` for individual shots and `video/output/` for the assembled movie. If generation stops, reopen the saved project and inspect the unfinished scenes. The builder can reuse valid scene files. For a caption correction, keep the cached clips and review the updated render.
+Open **Player** to review the selected shot. Use the **Scene** list to switch clips and the timeline to check a cut. Look in `video/scenes/` for individual shots and `video/output/` for the assembled movie. If generation stops, reopen the saved project and inspect the unfinished scenes. The builder can reuse valid scene files. For a caption correction, keep the cached clips and review the updated render.
 
 ## 9. Cut and export a film
 

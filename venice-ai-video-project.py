@@ -24,7 +24,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import requests
-from PySide6.QtCore import QObject, QProcess, QSettings, QSignalBlocker, Qt, QThread, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, QProcess, QSettings, QSignalBlocker, Qt, QThread, QTime, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QAction, QDesktopServices, QImageReader, QKeySequence
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSlider,
     QSpinBox,
     QSplitter,
     QStyle,
@@ -1687,13 +1688,59 @@ class ProjectWindow(QMainWindow):
         self.subtitle_size_spin.setRange(8, 144)
         self.burn_subtitles_checkbox = QCheckBox("Burn approved subtitles into a captioned final MP4")
         self.preview_button = QPushButton("Preview Selected Scene")
-        self.preview_button.clicked.connect(self.preview_selected_scene)
+        self.preview_button.clicked.connect(lambda: self.tabs.setCurrentWidget(self.player_tab))
+
+    def build_player_tab(self):
+        """Provide a full-size scene preview with an independent playback timeline."""
+        self.player_tab = QWidget()
+        layout = QVBoxLayout(self.player_tab)
+        selection = QHBoxLayout()
+        self.player_scene = QComboBox()
+        self.player_scene.currentIndexChanged.connect(self.scene_list.setCurrentRow)
+        self.player_status = QLabel()
+        self.player_status.setTextFormat(Qt.PlainText)
+        self.player_status.setWordWrap(True)
+        selection.addWidget(QLabel("Scene"))
+        selection.addWidget(self.player_scene)
+        selection.addWidget(self.player_status, 1)
+        layout.addLayout(selection)
+
         self.preview_video = QVideoWidget()
         self.preview_video.setMinimumHeight(220)
+        layout.addWidget(self.preview_video, 1)
         self.preview_audio = QAudioOutput(self)
         self.preview_player = QMediaPlayer(self)
         self.preview_player.setAudioOutput(self.preview_audio)
         self.preview_player.setVideoOutput(self.preview_video)
+        controls = QHBoxLayout()
+        self.player_play = QPushButton("Play")
+        self.player_play.clicked.connect(self.toggle_scene_playback)
+        self.player_stop = QPushButton("Stop")
+        self.player_stop.clicked.connect(self.preview_player.stop)
+        self.player_seek = QSlider(Qt.Horizontal)
+        self.player_seek.setAccessibleName("Scene playback position")
+        self.player_seek.setRange(0, 0)
+        self.player_seek.setTracking(False)
+        self.player_seek.valueChanged.connect(self.preview_player.setPosition)
+        self.player_time = QLabel("00:00 / 00:00")
+        self.player_mute = QCheckBox("Mute")
+        if self.preview_audio is None:
+            self.player_mute.setEnabled(False)
+        else:
+            self.player_mute.toggled.connect(self.preview_audio.setMuted)
+        controls.addWidget(self.player_play)
+        controls.addWidget(self.player_stop)
+        controls.addWidget(self.player_seek, 1)
+        controls.addWidget(self.player_time)
+        controls.addWidget(self.player_mute)
+        layout.addLayout(controls)
+        self.preview_player.playbackStateChanged.connect(self.update_player_controls)
+        self.preview_player.seekableChanged.connect(self.update_player_controls)
+        self.preview_player.positionChanged.connect(self.update_player_time)
+        self.preview_player.durationChanged.connect(self.update_player_time)
+        self.preview_player.errorOccurred.connect(self.scene_playback_error)
+        self.update_player_controls()
+        self.tabs.addTab(self.player_tab, "Player")
 
     def build_layout(self):
         """Arrange the editor tabs and buttons that apply across the window."""
@@ -1736,7 +1783,6 @@ class ProjectWindow(QMainWindow):
         scene_left_layout.addWidget(self.scene_list, 1)
         scene_left_layout.addLayout(self.scene_buttons)
         scene_left_layout.addWidget(self.preview_button)
-        scene_left_layout.addWidget(self.preview_video, 1)
         scene_right = QWidget()
         scene_right_layout = QVBoxLayout(scene_right)
         scene_right_layout.addWidget(QLabel("Selected scene duration"))
@@ -1763,7 +1809,8 @@ class ProjectWindow(QMainWindow):
         content_splitter.setStretchFactor(1, 1)
         scenes_layout = QVBoxLayout(self.scenes_tab)
         scenes_layout.addWidget(content_splitter)
-        self.tabs.addTab(self.scenes_tab, "Scenes & Characters")
+        self.tabs.addTab(self.scenes_tab, "Scenes && Characters")
+        self.build_player_tab()
 
         self.music_tab = QWidget()
         music_layout = QVBoxLayout(self.music_tab)
@@ -1795,7 +1842,7 @@ class ProjectWindow(QMainWindow):
         lyric_splitter.addWidget(lyrics_widget)
         lyric_splitter.addWidget(srt_widget)
         music_layout.addWidget(lyric_splitter, 1)
-        self.tabs.addTab(self.music_tab, "Music & Subtitles")
+        self.tabs.addTab(self.music_tab, "Music && Subtitles")
 
         self.render_tab = QWidget()
         render_layout = QVBoxLayout(self.render_tab)
@@ -1852,7 +1899,7 @@ class ProjectWindow(QMainWindow):
             )
         )
         self.tabs.addTab(self.render_tab, "Render")
-        self.tabs.currentChanged.connect(self.refresh_render_preview)
+        self.tabs.currentChanged.connect(self.tab_changed)
 
         self.status_tab = QWidget()
         status_layout = QVBoxLayout(self.status_tab)
@@ -2206,9 +2253,24 @@ class ProjectWindow(QMainWindow):
             self.subtitle_size_spin.value(), self.title_alignment_combo.currentData(), self.title_preview_frame_size(),
         )
 
-    def refresh_render_preview(self, index):
-        """Reload the current title preview whenever the Render tab is opened."""
-        if self.tabs.widget(index) is self.render_tab:
+    def tab_changed(self, index):
+        """Start the selected scene on entry and release its file on exit."""
+        page = self.tabs.widget(index)
+        if page is self.player_tab:
+            if not page.isEnabled():
+                self.player_status.setText("Preview is available when the current job finishes.")
+                return
+            with QSignalBlocker(self.player_scene):
+                self.player_scene.clear()
+                for scene in self.scenes:
+                    self.player_scene.addItem(f"Scene {scene.number} — {scene.duration_seconds}s")
+                self.player_scene.setCurrentIndex(self.scene_list.currentRow())
+            if self.uses_image_model() and not self.ready_scene_paths:
+                self.scan_existing_scene_clips(log_results=False)
+            self.preview_selected_scene()
+            return
+        self.release_scene_preview()
+        if page is self.render_tab:
             self.update_title_controls()
 
     def title_preview_path(self):
@@ -2352,28 +2414,74 @@ class ProjectWindow(QMainWindow):
             self.append_log(f"Exported subtitles: {path}")
 
     def preview_selected_scene(self):
+        """Play the current scene's local clip or explain its absence in the player."""
+        self.release_scene_preview()
         row = self.scene_list.currentRow()
         if row < 0 or row >= len(self.scenes):
-            QMessageBox.information(self, "No scene selected", "Select a scene to preview.")
-            return
-        try:
-            slug = project_slug(self.project_name_edit.text())
-            paths = self.project_paths()
-        except Exception as exc:
-            QMessageBox.warning(self, "Cannot preview", str(exc))
+            self.player_status.setText("Select a scene to preview.")
             return
         scene_number = self.scenes[row].number
         if self.uses_image_model():
-            self.scan_existing_scene_clips(log_results=False)
             clip = self.ready_scene_paths.get(scene_number)
         else:
+            try:
+                slug = project_slug(self.project_name_edit.text())
+                paths = self.project_paths()
+            except ValueError as exc:
+                self.player_status.setText(str(exc))
+                return
             clip = scene_clip_path(paths, slug, scene_number, self.independent_scene_framing())
         if clip is None or not clip.is_file():
-            QMessageBox.information(self, "No clip", "This scene does not have an existing video clip.")
+            self.player_status.setText("No clip for this scene. Generate the scene to preview it.")
             return
         self.stop_soundtrack()
+        self.player_status.setText(clip.name)
         self.preview_player.setSource(QUrl.fromLocalFile(str(clip)))
+        self.update_player_controls()
         self.preview_player.play()
+
+    def release_scene_preview(self):
+        """Stop playback and discard the previous scene's frame and controls."""
+        self.preview_player.stop()
+        self.preview_player.setSource(QUrl())
+        self.player_status.clear()
+        self.update_player_controls()
+        self.update_player_time()
+
+    def toggle_scene_playback(self):
+        """Pause a playing clip or resume it from the current position."""
+        if self.preview_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self.preview_player.pause()
+        else:
+            self.stop_soundtrack()
+            self.preview_player.play()
+
+    def update_player_controls(self):
+        """Reflect playback and seeking availability in the transport controls."""
+        loaded = not self.preview_player.source().isEmpty()
+        playing = self.preview_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        self.player_play.setText("Pause" if playing else "Play")
+        self.player_play.setEnabled(loaded)
+        self.player_stop.setEnabled(loaded)
+        self.player_seek.setEnabled(loaded and self.preview_player.isSeekable())
+
+    def update_player_time(self):
+        """Show the clip's elapsed and total time without seeking on position updates."""
+        position = self.preview_player.position()
+        duration = self.preview_player.duration()
+        with QSignalBlocker(self.player_seek):
+            self.player_seek.setMaximum(duration)
+            if not self.player_seek.isSliderDown():
+                self.player_seek.setValue(position)
+        start = QTime(0, 0).addMSecs(position).toString("mm:ss")
+        end = QTime(0, 0).addMSecs(duration).toString("mm:ss")
+        self.player_time.setText(f"{start} / {end}")
+
+    def scene_playback_error(self, error, message):
+        """Keep an unreadable clip from leaving stale video or enabled controls."""
+        if error != QMediaPlayer.Error.NoError and not self.preview_player.source().isEmpty():
+            self.release_scene_preview()
+            self.player_status.setText(f"Cannot play this clip. {message}")
 
     def start_music_preparation(self, mode):
         if any(thread is not None for thread in (self.music_thread, self.thread, self.title_thread)):
@@ -2683,11 +2791,9 @@ class ProjectWindow(QMainWindow):
         paths = self.project_paths()
         image_clips = None
         prompts = None
-        if self.model_combo.currentData() is None and self.uses_image_model():
-            self.clear_scene_file_status()
-            return list(self.scenes)
         if self.uses_image_model():
-            option, _kind = self.model_combo.currentData()
+            # Saved model and framing identify the cache even before a catalog refresh.
+            model_id = self.current_model_id()
             resolution, aspect_ratio = self.renderer_framing()
             starting_image = self.starting_image_edit.text().strip()
             try:
@@ -2701,10 +2807,10 @@ class ProjectWindow(QMainWindow):
                 self.clear_scene_file_status()
                 return list(self.scenes)
             image_clips = ImageSceneClips(
-                paths, slug, source_data_url, option.model_id, resolution, aspect_ratio
+                paths, slug, source_data_url, model_id, resolution, aspect_ratio
             )
             overall_style = self.style_edit.toPlainText().strip()
-            prompts = {scene.number: project_scene_prompt(overall_style, scene, self.characters, option.model_id, "image")
+            prompts = {scene.number: project_scene_prompt(overall_style, scene, self.characters, model_id, "image")
                        for scene in self.scenes}
         reusable, missing, invalid = inventory_scene_clips(
             paths, slug, self.scenes, self.independent_scene_framing(), image_clips, prompts,
@@ -2729,6 +2835,10 @@ class ProjectWindow(QMainWindow):
         self.duration_combo.setEnabled(enabled)
         self.scene_prompt_edit.setEnabled(enabled)
         self.scene_characters.setEnabled(enabled)
+        if self.tabs.currentWidget() is self.player_tab:
+            with QSignalBlocker(self.player_scene):
+                self.player_scene.setCurrentIndex(row)
+            self.preview_selected_scene()
         if not enabled:
             return
         scene = self.scenes[row]
@@ -3071,6 +3181,7 @@ class ProjectWindow(QMainWindow):
 
     def _reset_project(self):
         """Reset project data and show the same editor used at startup."""
+        self.tabs.setCurrentWidget(self.project_tab)
         self.current_project_file = None
         self.pending_title_document = None
         self.render_settings = None
@@ -3082,8 +3193,6 @@ class ProjectWindow(QMainWindow):
         self.scenes.clear()
         self.ready_scene_paths.clear()
         self.stop_soundtrack()
-        self.preview_player.stop()
-        self.preview_player.setSource(QUrl())
 
         self.project_name_edit.clear()
         self.output_dir_edit.clear()
@@ -3120,7 +3229,6 @@ class ProjectWindow(QMainWindow):
         self.progress.reset()
         self.model_changed()
         self.add_scene(self.scene_duration_choices()[-1])
-        self.tabs.setCurrentWidget(self.project_tab)
         self.project_name_edit.setFocus()
         self.saved_project_data = self.project_payload()
         self._update_project_actions()
@@ -3235,8 +3343,7 @@ class ProjectWindow(QMainWindow):
         if dialog.exec() != QDialog.Accepted:
             return None
         self.stop_soundtrack()
-        self.preview_player.stop()
-        self.preview_player.setSource(QUrl())
+        self.release_scene_preview()
         return organize_project_document(paths, project_file, data, dialog.selected_destinations())
 
     def report_project_organization(self, moved, remaining):
@@ -3446,8 +3553,8 @@ class ProjectWindow(QMainWindow):
             return resolve_project_path(value, root, project_file, version)
 
         self.stop_soundtrack()
-        self.preview_player.stop()
-        self.preview_player.setSource(QUrl())
+        if self.tabs.currentWidget() is self.player_tab:
+            self.tabs.setCurrentWidget(self.scenes_tab)
         self.log.clear()
         self.progress.setRange(0, 100)
         self.progress.resetFormat()
@@ -3921,7 +4028,6 @@ class ProjectWindow(QMainWindow):
             self.estimate_revision += 1
             self.estimate_timer.stop()
             self.stop_soundtrack()
-            self.preview_player.stop()
             self.tabs.setCurrentWidget(self.status_tab)
         else:
             self.schedule_estimate_refresh()
@@ -3929,6 +4035,8 @@ class ProjectWindow(QMainWindow):
             page = self.tabs.widget(index)
             if page is not self.status_tab:
                 page.setDisabled(generating)
+        if not generating and self.tabs.currentWidget() is self.player_tab:
+            self.tab_changed(self.tabs.currentIndex())
         self._update_project_actions()
 
     def _update_project_actions(self):
@@ -3978,6 +4086,7 @@ class ProjectWindow(QMainWindow):
             event.ignore()
             return
         self.stop_soundtrack()
+        self.release_scene_preview()
         self.stop_status_refreshes()
         if self.balance_thread is not None or self.cost_thread is not None:
             self.setEnabled(False)
