@@ -48,8 +48,8 @@ def extract_text_from_html(html, source=None, *, body_only=False):
     return format_text(soup.get_text())
 
 
-def extract_text(filename, *, body_only=False):
-    """Extract formatted visible text from an HTML file path."""
+def read_html(filename):
+    """Decode local HTML using UTF-8 with the same Windows-1252 fallback as narration."""
     with open(filename, "rb") as f:
         content = f.read()
 
@@ -63,7 +63,12 @@ def extract_text(filename, *, body_only=False):
         )
         html = content.decode("cp1252", errors="replace")
 
-    return extract_text_from_html(html, source=filename, body_only=body_only)
+    return html
+
+
+def extract_text(filename, *, body_only=False):
+    """Extract formatted visible text from an HTML file path."""
+    return extract_text_from_html(read_html(filename), source=filename, body_only=body_only)
 
 
 def dump_text(filename):

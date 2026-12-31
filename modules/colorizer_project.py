@@ -15,6 +15,7 @@ from modules.document_queue import (
 )
 from modules.html_text_extractor import extract_text, extract_text_from_html
 from modules.markdown_converter import markdown_to_html
+from modules.report_style import ReportStyle
 
 
 PROJECT_FILE = "project.venice-colorizer-project.json"
@@ -38,25 +39,6 @@ def save_draft(path, text, *, overwrite=False):
         _write(path, text)
     else:
         document_queue.write_new_file(path, text.encode("utf-8"))
-
-
-@dataclass(frozen=True)
-class ReportStyle:
-    """Project typography in points and the background used by both HTML render paths."""
-
-    font_family: str | None = None
-    font_size: int | None = None
-    background: str = "light"
-
-    def __post_init__(self):
-        family = self.font_family
-        if family is not None and (not isinstance(family, str) or not family.strip()
-                                   or not family.isprintable() or "<" in family or ">" in family):
-            raise ValueError("Invalid report font family.")
-        if self.font_size is not None and (type(self.font_size) is not int or not 1 <= self.font_size <= 144):
-            raise ValueError("Invalid report font size.")
-        if self.background not in ("light", "dark"):
-            raise ValueError("Invalid report background.")
 
 
 def colorize_document(title, text, groups, *, markdown=False, include_frequencies=True, style=ReportStyle()):
@@ -207,10 +189,7 @@ class ColorizerProject:
         folder = data.get("output_dir", "output")
         if folder not in ("html", "output"):
             raise ValueError("Invalid Text Colorizer output directory.")
-        try:
-            style = ReportStyle(**data.get("report_style", {}))
-        except TypeError as exc:
-            raise ValueError("Invalid report style.") from exc
+        style = ReportStyle.from_dict(data.get("report_style", {}))
         project = cls(path.parent / folder, data["dictionary_uuid"], data["include_frequencies"],
                       directories=read_directories(data, path.parent), style=style)
         if project.output_dir.is_symlink():

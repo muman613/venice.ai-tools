@@ -8,6 +8,7 @@ import re
 
 from modules.html_text_extractor import extract_text_from_html
 from modules.markdown_converter import markdown_to_html
+from modules.report_style import ReportStyle
 
 
 DEFAULT_DICTIONARY = Path(__file__).with_name("sample-patterns.json")
@@ -288,12 +289,8 @@ def render_html(title, text, groups, matches, rows, font_family=None, font_size=
     )
     body_font_size = f"{font_size}pt" if font_size else "18pt"
     text_font_size = f"{font_size}pt" if font_size else "12pt"
-    if background == "light":
-        foreground, page, border, header = "#1f2933", "#ffffff", "#d8dee4", "#eef1f5"
-    elif background == "dark":
-        foreground, page, border, header = "#f1f3f4", "#202124", "#51565e", "#34373c"
-    else:
-        raise ValueError("Choose a light or dark report background.")
+    foreground, page = ReportStyle(background=background).colors
+    border, header = ("#51565e", "#34373c") if background == "dark" else ("#d8dee4", "#eef1f5")
     return f"""<!doctype html>
 <html lang="en">
 <head>

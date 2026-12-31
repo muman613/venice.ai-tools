@@ -742,13 +742,23 @@ text_file_to_mp3(
 | API | Behavior |
 | --- | --- |
 | `scan_directory(directory)` | Return supported files in sorted path order, including subfolders. Skip symbolic links. |
-| `TtsProject(output_dir=None, jobs=[], directories=[], source_root=None)` | Hold a destination directory, ordered `SpeechJob` entries and recursive scan roots. Each instance gets independent lists. |
+| `TtsProject(output_dir=None, jobs=[], directories=[], source_root=None, preview_style=ReportStyle())` | Hold a destination directory, ordered `SpeechJob` entries, recursive scan roots and preview choices. Each instance gets independent lists. |
 | `TtsProject.create(parent, name, *, copy_sources=False)` | Create the named directory, `audio/` and `project.venice-tts-project.json`. Return the project and manifest path. |
 | `project.add_files(files, *, model, voice, response_format, review_html)` | Add distinct supported files with the given settings and reserve unique MP3 names. Return the number added. |
 | `project.add_directory(directory, *, model, voice, response_format, review_html)` | Scan the selected folder once, append its documents recursively with the supplied settings and record the root. Return the number added. |
 | `project.save(filename, *, new=False)` | Atomically write the project JSON. |
 | `TtsProject.load(filename)` | Validate the JSON and return a project. Retain missing sources. Restore interrupted jobs and completed jobs with missing output as queued. |
 | `SpeechJob(source, output, model, voice, response_format, review_html, status="queued", error="", origin=None)` | Store the source and output as `Path` objects with per-file settings and state. |
+
+The optional `preview_style` object stores `font_family`, `font_size` and
+`background` for the **Preview** tab. Older manifests use `ReportStyle()`.
+`TextToSpeechWindow.update_preview()` clears the previous source on selection
+changes and reads the current `SpeechJob.source` when **Preview** is active.
+`SourcePreview.show_source(path, style)` renders a read-only Qt document.
+Markdown uses the same fenced code and table extensions as narration. HTML
+uses `read_html()` and text files use UTF-8. Local images can load from the
+source directory and its subfolders. `preview_style_changed()` updates the
+project and redraws the document without starting a speech worker.
 
 `TextToSpeechWindow.convert_text()` validates the independent **Text** form and starts a worker with `DIRECT_TEXT` as its index. The standalone job uses the selected model's response format and keeps the queue and project budget separate. `restore_text_models()` retains supported choices when the shared catalog refreshes.
 
@@ -776,6 +786,7 @@ This module extracts readable text from HTML using Beautiful Soup. It is useful 
 | --- | --- |
 | `format_text(text, width=80, indent="    ")` | Joins lines within paragraphs and preserves blank-line paragraph breaks. The width and indent arguments are reserved for compatibility. |
 | `extract_text_from_html(html, source=None, *, body_only=False)` | Parses HTML text or a readable stream, preserving paragraph boundaries. Uses the optional source label in warnings. Returns a string. |
+| `read_html(filename)` | Decode an HTML file as UTF-8, warning and falling back to Windows-1252 on a decoding error. Return the original markup as a string. |
 | `extract_text(filename, *, body_only=False)` | Reads a file as UTF-8 with a Windows-1252 fallback and a warning when necessary. Returns extracted text. |
 | `dump_text(filename)` | Prints the result of `extract_text()` to standard output. |
 
@@ -2080,7 +2091,7 @@ can exceed that rectangle should be placed in a resizable `QScrollArea`, with
 primary actions kept outside the scrolled region when they must remain visible.
 
 Story Writer and Text to Speech measure their styled layouts after initializing
-the cost label and the three narration tabs, respectively. The `QScrollArea` caps the
+the cost label and the four narration tabs, respectively. The `QScrollArea` caps the
 preferred size, so each window substitutes the content widget's size hint for
 the scroll area's hint. This preserves the
 space Qt reserves for the menu bar. If the preferred height exceeds the
@@ -3014,6 +3025,12 @@ paths are absolute.
 
 The optional `report_style` object stores `font_family`, `font_size` and
 `background`. Older manifests without this object use `ReportStyle()`.
+Text Colorizer and Text to Speech share [modules/report_style.py](../modules/report_style.py)
+and [modules/report_style_gui.py](../modules/report_style_gui.py).
+`ReportStyle.from_dict(data)` validates a manifest object and `colors` returns
+the foreground and page colors. `ReportStyleControls(parent=None)` emits
+`changed` on edits. `value()` returns the current style and `set_value(style)`
+restores the controls without signaling an edit.
 
 | API | Behavior |
 | --- | --- |

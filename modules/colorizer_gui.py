@@ -4,10 +4,10 @@ from collections import deque
 from pathlib import Path
 
 from PySide6.QtCore import QLockFile, QSettings, QSignalBlocker, QThread, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QFontDatabase, QKeySequence
+from PySide6.QtGui import QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMenu,
-    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
+    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem,
     QTabWidget, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -18,6 +18,7 @@ from modules.suite_storage import project_directory
 from modules.qt_menus import RecentProjects, add_about_menu, add_full_screen_menu, add_quit_action, choose_project_name
 from modules.qt_theme import add_theme_menu
 from modules.qt_window import fit_window_to_available_screen
+from modules.report_style_gui import ReportStyleControls
 
 
 TEXT_FILTER = "Plain text (*.txt)"
@@ -96,31 +97,12 @@ class ColorizerWindow(QMainWindow):
         options.addStretch()
         layout.addLayout(options)
 
-        appearance = QHBoxLayout()
-        self.font_combo = QComboBox()
-        self.font_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.font_combo.setMinimumContentsLength(18)
-        self.font_combo.addItem("Default")
-        for family in QFontDatabase.families():
-            self.font_combo.addItem(family, family)
-        self.font_size = QSpinBox()
-        self.font_size.setRange(0, 144)
-        self.font_size.setSpecialValueText("Default")
-        self.font_size.setSuffix(" pt")
-        self.background_combo = QComboBox()
-        self.background_combo.addItem("Light", "light")
-        self.background_combo.addItem("Dark", "dark")
-        for label, widget in (("Font", self.font_combo), ("Size", self.font_size),
-                              ("Background", self.background_combo)):
-            caption = QLabel(label)
-            caption.setBuddy(widget)
-            appearance.addWidget(caption)
-            appearance.addWidget(widget)
-        appearance.addStretch()
-        layout.addLayout(appearance)
-        self.font_combo.currentIndexChanged.connect(self._settings_changed)
-        self.font_size.valueChanged.connect(self._settings_changed)
-        self.background_combo.currentIndexChanged.connect(self._settings_changed)
+        self.appearance = ReportStyleControls()
+        self.font_combo = self.appearance.font_combo
+        self.font_size = self.appearance.font_size
+        self.background_combo = self.appearance.background_combo
+        self.appearance.changed.connect(self._settings_changed)
+        layout.addWidget(self.appearance)
 
         self.tabs = QTabWidget()
         layout.addWidget(self.tabs)
@@ -250,15 +232,9 @@ class ColorizerWindow(QMainWindow):
         self.tabs.setCurrentWidget(self.queue_tab)
         self.project_label.setText(f"{path.parent.name}    •    {project.output_dir}")
         self._groups = None
-        with QSignalBlocker(self.frequencies), QSignalBlocker(self.font_combo), \
-                QSignalBlocker(self.font_size), QSignalBlocker(self.background_combo):
+        with QSignalBlocker(self.frequencies):
             self.frequencies.setChecked(project.include_frequencies)
-            family = project.style.font_family
-            if family and self.font_combo.findData(family) < 0:
-                self.font_combo.addItem(family, family)
-            self.font_combo.setCurrentIndex(self.font_combo.findData(family) if family else 0)
-            self.font_size.setValue(project.style.font_size or 0)
-            self.background_combo.setCurrentIndex(self.background_combo.findData(project.style.background))
+        self.appearance.set_value(project.style)
         self.dictionary_menu.set_project_dictionary(None if new else project.dictionary_uuid)
         self.recent_projects.remember(path)
 
@@ -279,8 +255,7 @@ class ColorizerWindow(QMainWindow):
         self._settings_changed()
 
     def _report_style(self):
-        return ReportStyle(self.font_combo.currentData(), self.font_size.value() or None,
-                           self.background_combo.currentData())
+        return self.appearance.value()
 
     def _settings_changed(self):
         entry = self.dictionary_menu.active
@@ -362,9 +337,7 @@ class ColorizerWindow(QMainWindow):
         self.dictionary_menu.setEnabled(idle)
         self.dictionary_button.setEnabled(idle)
         self.frequencies.setEnabled(idle)
-        self.font_combo.setEnabled(idle)
-        self.font_size.setEnabled(idle)
-        self.background_combo.setEnabled(idle)
+        self.appearance.setEnabled(idle)
         self._update_text_buttons()
         self.add_button.setEnabled(ready)
         self.directory_button.setEnabled(ready)
