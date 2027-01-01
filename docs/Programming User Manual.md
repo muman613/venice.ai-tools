@@ -1068,10 +1068,11 @@ This module manages global and project-local character descriptions and referenc
 - `reference_sheet_instruction` returns a prompt instruction identifying the views of a single character when multiple views are configured, or an empty string for zero or one view.
 - `reference_source()` returns the character for deferred MediaMan loading or the result of `reference_image()` for local views.
 - `reference_identity()` returns ordered view identities using remote server and ID pairs or local image hashes.
+- `staged_reference_views(directory=None, *, parent=None)` returns ordered `(view, path)` pairs with local files for each available angle. Supply a workspace for MediaMan downloads. Missing images raise `FileNotFoundError`.
 - `reference_image(directory=None, *, parent=None)` returns `None` for a description-only character, a single image path, or a combined JPEG. Local sheets are cached under `.reference-sheets/` beside the images. For any remote view, supply a temporary directory for the downloads and sheet. A Qt parent displays transfer progress. Background workers omit the parent. Missing local images raise `FileNotFoundError`.
 - `CHARACTER_IMAGE_FIELDS` lists the three persisted reference-path attributes.
 
-`Scene(number, duration_seconds, prompt="", character_names=[], renderer=None)` is a mutable dataclass representing a numbered clip, duration, prompt and list of selection keys referring to the global and project-local libraries. Each instance owns its character-name list. `Scene.from_dict(value)` restores scene values and validates the optional renderer override. Missing or null `renderer` inherits the project defaults.
+`Scene(number, duration_seconds, prompt="", character_names=[], renderer=None, use_previous_frame=False)` represents a numbered clip and its selected characters. `Scene.from_dict(value)` validates the optional renderer and frame setting. Missing or null `renderer` inherits the project defaults. Set `use_previous_frame` to true for a compatible reference continuation after scene 1. The builder omits the field when false.
 
 An explicit override records the model ID, kind and chosen framing in the scene's JSON.
 
@@ -1216,9 +1217,10 @@ assert character.selection_key == "project:Mara"
 | `remap_project_assets(data, paths, project_file, moved)` | Returns a deep-copied project dictionary with known resource references updated after relocation. Preserves the document version. |
 | `organize_project_document(paths, project_file, data, destinations)` | Validates user-selected relocations, installs destination copies or links without filename collisions, saves updated references and removes the originals after successful publication. Returns `(updated_data, moved_mapping, remaining_originals)`. |
 | `create_project_document(paths, project_file, data, *, organize_assets=False)` | Creates the resource layout and installs selected audio, starting image and title image into the project. Can organize recognized loose files. Publishes the initial JSON exclusively, updating the supplied dictionary's owned resource paths. Returns the list of originals that could not be removed after organization. |
-| `reference_image_tag(model_id, index)` | Returns a one-based image tag such as `<Image 2>` for Seedance or `@Image2` for other models. |
-| `character_continuity(characters, model_id, *, first_image_index=None)` | Formats the selected characters in order. A supplied first index adds image tags and sheet instructions for characters with views. Returns an empty string for an empty cast. |
-| `build_scene_prompt(overall_style, scene, characters, model_id, *, include_reference_images=True)` | Builds a scene prompt combining style, selected character descriptions resolved by selection key, scene number/duration, instructions and optional reference-image tags. Identifies multi-view sheets as views of one character. Uses Seedance-style tags for Seedance model IDs and other reference tags for other models. |
+| `uses_character_elements(model_id)` | Identifies Kling reference models that use structured character elements. |
+| `reference_image_tag(model_id, index, *, elements=False)` | Returns a one-based tag such as `<Image 2>` for Seedance, `@Image2` for other flat references or `@Element2` for structured elements. |
+| `character_continuity(characters, model_id, *, first_image_index=None, elements=False)` | Formats selected characters in order. A supplied first index adds tags. Flat references also include sheet instructions for multiple views. Returns an empty string for an empty cast. |
+| `build_scene_prompt(overall_style, scene, characters, model_id, *, include_reference_images=True)` | Combines style, selected characters, scene number, duration and instructions. Chooses element or image tags for the model when references are enabled. |
 | `save_project(path, payload)` | Writes a JSON payload using an adjacent temporary file and replaces the project document. Creates parent directories. |
 
 The organization APIs accept mappings of source `Path` objects to ordinary media destinations within `ProjectPaths.resource_directories`. The private character library directory and its image folder are excluded from the organizer. Existing destination names are preserved by allocating suffixed filenames. Organization verifies the saved project has not changed before updating it and publishes the new references before removing originals.
@@ -1351,10 +1353,17 @@ checks the opening scene. Mixed prompt planning marks individual windows with
 
 `scene_prompts(scenes, characters, style, renderers)` returns prompts keyed by
 scene number. The `renderers` mapping uses the same keys.
-`SceneRenderer.clip_path(paths, slug, scene, prompt, previous, source)` resolves
+`SceneRenderer.supports_reference_frame` checks model support for combined
+inputs. `chained(scene)` recognizes Image-to-video and opted-in reference
+continuations. `ProjectWindow.previous_frame_changed(checked)` updates that
+scene and invalidates dependent clips. `reference_limit(option)` returns the
+character slot limit. The start frame is separate from the element count.
+
+`SceneRenderer.clip_path(paths, slug, scene, prompt, previous, source, characters=())` resolves
 the independent MP4 or the image cache key based on the opening data URL or
 the preceding clip's identity. It returns `None` when an input is missing.
-`inventory_scene_clips(paths, slug, scenes, renderers, prompts, source=None, *, trim=None)`
+For reference continuations the cache key also includes the selected views'
+identities. `inventory_scene_clips(paths, slug, scenes, renderers, prompts, source=None, *, trim=None, characters=())`
 returns reusable paths, missing scenes and invalid files. A missing predecessor
 blocks its image continuations. Later independent scenes remain eligible.
 
@@ -1364,8 +1373,10 @@ allows empty prompts. `render_quote_requests(paths, slug, scenes, characters, st
 returns video quote requests, image requests and reusable paths. The optional
 `scene_renderers` argument to `ProjectGenerationWorker` supplies the same
 mapping for generation. Without it, the worker uses the project model. For
-each pending image scene after the first, it extracts the exact final frame
-of the immediately preceding clip and submits it as `image_url`.
+each pending continuation, it extracts the exact final frame of the immediately
+preceding clip and submits it as `image_url`. Kling elements use
+`frontal_image_url` and optional `reference_image_urls` for the other angles.
+Flat reference models receive the usual ordered images or sheets.
 
 `ProjectWindow.build_player_tab()` connects the scene selector to the queue.
 `tab_changed(index)` starts `preview_selected_scene()` when **Player** opens and
@@ -1394,9 +1405,9 @@ accepts the video worker's exact frame extractor. Its
 `show_scene(*, clip, opening, previous, chained, first_scene, title, characters, reference_model="")`
 uses optional local paths, two scene flags and the selected characters in
 reference order. Background tasks load images, stage MediaMan views and reuse
-`Character.reference_image()` for multi-view sheets. The separate `thumbnails`
-list shows the starting frame for a chain or the tagged character references
-for a supplied reference model. `open_image(tile, path=None)` opens a local
+`Character.reference_image()` for flat multi-view sheets. The separate `thumbnails`
+list shows the starting frame followed by tagged references when both are
+supplied. The start frame does not shift character numbering. `open_image(tile, path=None)` opens a local
 source or writes a full-size temporary PNG for a derived preview. The
 `viewer_error` signal reports failures to the status bar. `clear()` discards the
 gallery when the user leaves the tab. `title_preview.video_preview_image(path)`

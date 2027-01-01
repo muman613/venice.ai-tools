@@ -309,6 +309,52 @@ class ProjectWizardTests(unittest.TestCase):
                 self.assertTrue(source.call_args.args[0].isEmpty())
                 self.assertEqual(window.scene_list.currentRow(), 1)
 
+    def test_reference_previous_frame_control_and_preview(self):
+        """Keep the frame separate from numbered elements and save only explicit continuations."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = QSettings(str(root / "settings.ini"), QSettings.IniFormat)
+            window_class = self.project["ProjectWindow"]
+            with patch.dict(window_class.__init__.__globals__, {"QSettings": lambda *_: settings,
+                                                               "load_characters": list}):
+                window = window_class()
+            self.addCleanup(window.close)
+            window.api_key = ""
+            model = self.project["video"].VideoModelOption
+            kling = model("kling-o3-pro-reference-to-video", "Kling", durations=("5s",), max_reference_images=4)
+            grok = model("grok-reference-to-video", "Grok", durations=("5s",), max_reference_images=7)
+            window.models_loaded([(kling, "reference"), (grok, "reference")], "Loaded")
+            data = {"version": 2, "project_name": "Harbor", "video_model": kling.model_id,
+                    "video_model_kind": "reference"}
+            scenes = [Scene(1, 5, "Opening"), Scene(2, 5, "Continue", ["Mara"])]
+            window._apply_project(root / "Harbor.json", data, scenes)
+            self.assertTrue(window.use_previous_frame.isHidden())
+            image = QImage(64, 64, QImage.Format_RGB32)
+            image.fill(Qt.red)
+            image.save(str(root / "front.png"))
+            window.characters = [Character("Mara", image_path=str(root / "front.png"))]
+            window.scene_list.setCurrentRow(1)
+            self.assertFalse(window.use_previous_frame.isHidden())
+            self.assertFalse(window.use_previous_frame.isChecked())
+            window.use_previous_frame.click()
+            saved = window.project_payload()
+            self.assertNotIn("use_previous_frame", saved["scenes"][0])
+            self.assertTrue(Scene.from_dict(saved["scenes"][1]).use_previous_frame)
+            window.tabs.setCurrentWidget(window.preview_tab)
+            self.assertIn("Previous frame + character references", window.input_status.text())
+            thumbnails = window.input_preview.thumbnails
+            self.assertEqual([thumbnails.item(i).text() for i in range(thumbnails.count())],
+                             ["Start frame · Previous scene", "@Element1 · Mara"])
+            self.assertTrue(QThreadPool.globalInstance().waitForDone(10000))
+            self.app.processEvents()
+            window.tabs.setCurrentWidget(window.scenes_tab)
+            window.scene_model_combo.setCurrentIndex(window.scene_model_combo.findData(grok.model_id))
+            self.assertFalse(scenes[1].use_previous_frame)
+            self.assertTrue(window.use_previous_frame.isHidden())
+            scenes[1].use_previous_frame = True
+            with self.assertRaisesRegex(ValueError, "compatible reference model"):
+                window.render_estimate_plan()()
+
     def test_scene_model_override_persists_and_previews_the_previous_clip(self):
         """Append a continuation without changing the first model, its duration or its cache."""
         with tempfile.TemporaryDirectory() as directory:

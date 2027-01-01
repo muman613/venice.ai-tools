@@ -8,8 +8,8 @@ generate or reuse Venice scenes, and optionally burn styled subtitles into a
 
 The tool supports music videos, narrated visual sequences, and trailers.
 Image-to-video starts from a still image and carries the final frame of each
-scene into the next. Text-to-video and Reference-to-video generate independent
-scenes using your overall style, scene prompts, and character definitions.
+scene into the next. Text-to-video generates independent shots. Compatible
+Reference-to-video models can use the last frame alongside character images.
 
 ## 1. Requirements
 
@@ -152,7 +152,7 @@ is replaced by a new generation. The application asks before replacing an
 existing final project MP4. The editable JSON project is automatically saved
 immediately before generation.
 
-Image-to-video clips are stored in `video/scenes/image-to-video`. The app checks
+Image-to-video clips and reference continuations are stored in `video/scenes/image-to-video`. The app checks
 the model, framing, duration, prompt and input frame for each clip. Replacing
 an earlier clip invalidates its Image-to-video continuations up to the next
 independent shot. Appending a scene leaves earlier cache keys intact.
@@ -203,7 +203,7 @@ Check **Status** for the model counts or an error message.
   overall style, and character descriptions. Each later scene starts from the
   previous scene's final frame.
 - **Reference-to-video** requires a checked character with an image in each
-  scene that needs a new clip.
+  scene that needs a new clip. Compatible models offer **Use previous frame**.
 - **Text-to-video** receives the written scene prompt and character
   descriptions.
 
@@ -214,6 +214,37 @@ keep the generated frame dimensions in the final export, including title cards.
 
 The default model name shown before a successful refresh is only a placeholder.
 Refresh the catalog to select a live model for each new clip.
+
+### Combine character references with the previous frame
+
+For a continuous shot, use the last frame to carry the composition and motion
+into the next scene. Keep the same characters selected to guide their appearance.
+
+1. On **Project**, choose **Refresh Models**. In **Scenes & Characters**, select
+   scene 2 or a later scene. Choose a compatible **Reference-to-video** model
+   under **Scene model**, such as Kling O3 Standard or Pro.
+2. Check **Use previous frame** and select the characters in this shot. For
+   Kling, each character needs a front view. Side and back views are optional.
+   Describe what happens next in **Scene prompt**.
+
+![Scene 2 with Kling O3 Standard, Use previous frame checked and Mara Vale selected](../images/video-project/reference-continuation.png)
+
+3. Open **Preview**. **Start frame · Previous scene** shows the preceding
+   clip's final frame. The numbered character thumbnails follow it. Select
+   **Render Settings…** to review the prompt and its character tags.
+
+![Preview showing the previous frame, the first character element and its three views](../images/video-project/reference-continuation-preview.png)
+
+4. Choose **Start Generation**. The builder reuses the preceding clip if
+   available or generates it first. It sends the last decoded frame and the
+   selected character views in the same request. After rendering, compare
+   the start input with **First frame of saved clip** to check the handoff.
+
+**Use previous frame** is saved per scene and starts unchecked. It appears
+after scene 1 for supported reference models. Grok Imagine R2V takes character
+references alone. If you change the previous clip, the continuation prompt
+or a selected reference image, the builder checks for a matching cached
+continuation before requesting a new clip. [Venice reference inputs](https://docs.venice.ai/guides/media/reference-to-video)
 
 ### Continue a rendered scene with another model
 
@@ -407,9 +438,11 @@ horizontally through the strip. Scroll down to inspect other images and frames.
   **First frame of saved clip** to check the transition. You can inspect the
   input before generating the new clip.
   The opening frame is the single input thumbnail for this mode.
+- For a reference scene with **Use previous frame**, the start frame appears
+  before the character thumbnails and uses no character slot.
 - For each selected character, check the available front, side and back
-  images. With multiple views, **Contact sheet** shows the combined reference
-  used by **Reference-to-video**. A single view serves as its own reference.
+  images. Flat reference models use a **Contact sheet** for multiple views.
+  Kling elements use the individual views.
 
 Missing files appear as messages in their image panels. Reopen **Preview** to
 refresh the images after editing a file. MediaMan views download to temporary
@@ -460,11 +493,11 @@ selected file is missing. Reusable clips need no new images.
 
 ![The Project tab shows the reference requirement below the model settings](../images/video-project/reference-requirement.png)
 
-The available front, side and back views are combined into one reference sheet
-per character. The prompt identifies them as views of the same character, and
-the sheet counts as one image against the model's reference limit. A character
-with a single view uses that image directly. The standalone Character Editor
-retains the editable source views.
+Flat reference models receive one reference sheet per character, or the
+single image when only one view exists. Kling element models receive the
+front view and any side and back views separately, grouped under one tag
+such as `@Element1`. Each character uses one slot. The standalone Character
+Editor retains the editable source views.
 Reference images work best when each file clearly shows one character, matches
 the description, and uses a readable pose and lighting. The application copies
 character reference images into the library's `images/` directory and stores
@@ -649,7 +682,7 @@ The application then processes each scene in order:
    scene prompt.
 3. For Image-to-video, use the opening image for scene 1 or extract the
    preceding clip's last frame. For Reference-to-video, upload the selected
-   character references.
+   character references and include the preceding frame if enabled.
 4. Queue the scene with Venice and poll until it completes.
 5. Download and validate the scene MP4 in `video/scenes`.
 6. Join all scene files with FFmpeg.
@@ -783,7 +816,8 @@ remotely and the local project may be incomplete.
 Scene planning sends the brief, style, scene timings, overlapping lyric text,
 existing directions and selected character descriptions to a Venice text model.
 The application sends scene prompts and, for reference models, selected
-character images to Venice. The soundtrack is processed locally and is not
+character images to Venice. For a continuation, it also sends the previous
+clip's last frame as an image. The soundtrack is processed locally and is not
 included in the video-generation request. The final stitching and audio work
 also happen locally through FFmpeg.
 

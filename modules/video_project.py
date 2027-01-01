@@ -98,24 +98,28 @@ class Character:
                       else hashlib.sha256(path.read_bytes()).hexdigest())
                      for view, path in self.reference_views)
 
-    def reference_image(self, directory=None, *, parent=None):
-        """Build a reference sheet, staging remote views and their sheet inside the job directory."""
+    def staged_reference_views(self, directory=None, *, parent=None):
+        """Return ordered local paths for individual views, staging remote files in the workspace."""
         views = self.reference_views
-        if not views:
-            return None
         if any(mediaman.remote(path) for _, path in views):
             if directory is None:
                 raise ValueError("A temporary workspace is required for MediaMan character views.")
             views = [(view, Path(mediaman.download(parent, path, directory)) if mediaman.remote(path) else path)
                      for view, path in views]
-            cache = directory / ".reference-sheets"
-        else:
-            cache = views[0][1].resolve().parent / ".reference-sheets"
         for view, path in views:
             if not path.is_file():
                 raise FileNotFoundError(f"{self.name}: {view} reference image is missing:\n{path}")
+        return views
+
+    def reference_image(self, directory=None, *, parent=None):
+        """Build a reference sheet, staging remote views and their sheet inside the job directory."""
+        views = self.staged_reference_views(directory, parent=parent)
+        if not views:
+            return None
         if len(views) == 1:
             return views[0][1].resolve()
+        remote = any(mediaman.remote(path) for _, path in self.reference_views)
+        cache = (directory if remote else views[0][1].resolve().parent) / ".reference-sheets"
 
         # Address the derived image by its source contents so edits automatically invalidate it.
         digest = hashlib.sha256(b"character-reference-sheet-v1")
@@ -164,11 +168,14 @@ class Scene:
     prompt: str = ""
     character_names: list[str] = field(default_factory=list)
     renderer: dict | None = None
+    use_previous_frame: bool = False
 
     @classmethod
     def from_dict(cls, value):
         """Restore a queued scene and validate its optional renderer override."""
         renderer = value.get("renderer")
+        if not isinstance(value.get("use_previous_frame", False), bool):
+            raise ValueError("Invalid previous frame setting.")
         if renderer is not None and (
                 not isinstance(renderer, dict) or not isinstance(renderer.get("model_id"), str)
                 or not renderer["model_id"].strip() or renderer.get("kind") not in ("image", "text", "reference")
@@ -183,6 +190,7 @@ class Scene:
                 str(name) for name in value.get("character_names", [])
             ],
             renderer=renderer.copy() if renderer else None,
+            use_previous_frame=value.get("use_previous_frame", False),
         )
 
 
@@ -871,12 +879,20 @@ def create_project_document(paths, project_file, data, *, organize_assets=False)
     return _remove_original_assets(sources, original_versions)
 
 
-def reference_image_tag(model_id, index):
-    """Return the model's prompt tag for a one-based flat reference image index."""
+def uses_character_elements(model_id):
+    """Identify Kling reference models that accept separate character views as elements."""
+    model_id = model_id.lower()
+    return model_id.startswith(("kling-o3-", "kling-v3-4k-", "kling-v4-")) and "reference" in model_id
+
+
+def reference_image_tag(model_id, index, *, elements=False):
+    """Return the prompt tag for a one-based reference image or element index."""
+    if elements:
+        return f"@Element{index}"
     return f"<Image {index}>" if "seedance" in model_id.lower() else f"@Image{index}"
 
 
-def character_continuity(characters, model_id, *, first_image_index=None):
+def character_continuity(characters, model_id, *, first_image_index=None, elements=False):
     """Describe selected characters in order, tagging image-bearing entries from the given index."""
     details = []
     image_index = first_image_index
@@ -885,9 +901,10 @@ def character_continuity(characters, model_id, *, first_image_index=None):
         if character.description:
             detail += ": " + character.description
         if image_index is not None and character.reference_views:
-            tag = reference_image_tag(model_id, image_index)
+            tag = reference_image_tag(model_id, image_index, elements=elements)
             detail += f". Match identity and appearance to {tag}."
-            detail += character.reference_sheet_instruction
+            if not elements:
+                detail += character.reference_sheet_instruction
             image_index += 1
         details.append(detail)
     if not details:
@@ -908,7 +925,8 @@ def build_scene_prompt(overall_style, scene, characters, model_id, *, include_re
         lines.append("OVERALL VIDEO STYLE (apply consistently):\n" + overall_style.strip())
     if selected:
         lines.append(character_continuity(
-            selected, model_id, first_image_index=1 if include_reference_images else None
+            selected, model_id, first_image_index=1 if include_reference_images else None,
+            elements=uses_character_elements(model_id),
         ))
     lines.append(f"SCENE {scene.number} ({scene.duration_seconds} seconds):\n{scene.prompt.strip()}")
     lines.append(

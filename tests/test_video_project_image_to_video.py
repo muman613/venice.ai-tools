@@ -23,6 +23,65 @@ except ImportError:
 class ImageToVideoProjectTests(unittest.TestCase):
     """Exercise Venice request payloads and restart behavior with real frames."""
 
+    def test_reference_continuation_sends_frame_and_ordered_character_views(self):
+        """Send the saved clip's last frame alongside separate Kling elements and track their cache identity."""
+        script = Path(__file__).resolve().parents[1] / "venice-ai-video-project.py"
+        spec = importlib.util.spec_from_file_location("reference_continuation", script)
+        project = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(project)
+        option = project.video.VideoModelOption("kling-o3-standard-reference-to-video", "Kling", durations=("3s",),
+                                                max_reference_images=4)
+        scenes = [project.Scene(1, 3, "Opening"), project.Scene(2, 3, "Walk", ["Mara", "Ivo"],
+                                                               use_previous_frame=True)]
+        with tempfile.TemporaryDirectory() as directory:
+            paths = project.ProjectPaths(Path(directory)).create()
+            first = project.scene_clip_path(paths, "Test", 1)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=64x64:r=10:d=2.8",
+                            "-f", "lavfi", "-i", "color=blue:s=64x64:r=10:d=0.2", "-filter_complex",
+                            "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "mpeg4", str(first)], check=True)
+            front, side, other = [paths.images / f"{name}.png" for name in ("front", "side", "other")]
+            for path, color in zip((front, side, other), ("red", "green", "yellow")):
+                Image.new("RGB", (320, 320), color).save(path)
+            cast = [project.Character("Ivo", image_path=str(other)),
+                    project.Character("Mara", image_path=str(front), side_image_path=str(side))]
+            worker = project.ProjectGenerationWorker(
+                "unused", scenes, cast, "", paths, "Test", "", True, option, "reference", None, None)
+            self.addCleanup(worker.session.close)
+            failures = []
+            worker.failed.connect(failures.append)
+            with patch.object(worker, "post_json", side_effect=[{"quote": 1}, {"queue_id": "mock"}]) as post, \
+                    patch.object(worker, "poll_video_job", side_effect=lambda **kw: shutil.copyfile(first, kw["output_path"])), \
+                    patch.object(worker, "stitch_segments"), patch.object(project, "normalize_video_1080p"), \
+                    patch.object(project, "mux_project_audio", side_effect=lambda *_a, **_k: shutil.copyfile(first, worker.output_file)):
+                worker.run()
+            self.assertEqual(failures, [])
+            self.assertEqual(post.call_count, 2)
+            payload = post.call_args.args[1]
+            frame = QImage.fromData(base64.b64decode(payload["image_url"].split(",", 1)[1]))
+            self.assertGreater(frame.pixelColor(0, 0).blue(), 240)
+            self.assertNotIn("reference_image_urls", payload)
+            self.assertEqual(payload["elements"], [
+                {"frontal_image_url": worker.image_to_data_url(front),
+                 "reference_image_urls": [worker.image_to_data_url(side)]},
+                {"frontal_image_url": worker.image_to_data_url(other)},
+            ])
+            self.assertIn("Mara. Match identity and appearance to @Element1", payload["prompt"])
+            self.assertIn("Ivo. Match identity and appearance to @Element2", payload["prompt"])
+            self.assertNotIn("@Image", payload["prompt"])
+            self.assertIn("exact first frame", payload["prompt"])
+            def estimate():
+                return project.render_quote_requests(paths, "Test", scenes, cast, "", worker.scene_renderers, "", None)
+
+            self.assertEqual(estimate()[0], [])
+            Image.new("RGB", (320, 320), "blue").save(side)
+            self.assertEqual(estimate()[2], {1: first})
+            self.assertEqual(estimate()[0], [{"model": option.model_id, "duration": "3s"}])
+            first.unlink()
+            prompts = project.scene_prompts(scenes, cast, "", worker.scene_renderers)
+            reusable, _, _ = project.inventory_scene_clips(
+                paths, "Test", scenes, worker.scene_renderers, prompts, characters=cast)
+            self.assertEqual(reusable, {})
+
     def test_append_image_scene_to_saved_reference_clip(self):
         """Reuse a 30-second opening and pass its final frame to a different model exactly once."""
         script = Path(__file__).resolve().parents[1] / "venice-ai-video-project.py"
