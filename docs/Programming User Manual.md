@@ -1217,6 +1217,7 @@ assert character.selection_key == "project:Mara"
 | `remap_project_assets(data, paths, project_file, moved)` | Returns a deep-copied project dictionary with known resource references updated after relocation. Preserves the document version. |
 | `organize_project_document(paths, project_file, data, destinations)` | Validates user-selected relocations, installs destination copies or links without filename collisions, saves updated references and removes the originals after successful publication. Returns `(updated_data, moved_mapping, remaining_originals)`. |
 | `create_project_document(paths, project_file, data, *, organize_assets=False)` | Creates the resource layout and installs selected audio, starting image and title image into the project. Can organize recognized loose files. Publishes the initial JSON exclusively, updating the supplied dictionary's owned resource paths. Returns the list of originals that could not be removed after organization. |
+| `is_wan_reference_model(model_id)` | Identifies Wan 3.0 standard, Prime, Pro and Prime Pro reference IDs, including dotted aliases. |
 | `uses_character_elements(model_id)` | Identifies Kling reference models that use structured character elements. |
 | `reference_image_tag(model_id, index, *, elements=False)` | Returns a one-based tag such as `<Image 2>` for Seedance, `@Image2` for other flat references or `@Element2` for structured elements. |
 | `character_continuity(characters, model_id, *, first_image_index=None, elements=False)` | Formats selected characters in order. A supplied first index adds tags. Flat references also include sheet instructions for multiple views. Returns an empty string for an empty cast. |
@@ -1357,7 +1358,9 @@ scene number. The `renderers` mapping uses the same keys.
 inputs. `chained(scene)` recognizes Image-to-video and opted-in reference
 continuations. `ProjectWindow.previous_frame_changed(checked)` updates that
 scene and invalidates dependent clips. `reference_limit(option)` returns the
-character slot limit. The start frame is separate from the element count.
+reference limit. `SceneRenderer.frame_reference(scene)` identifies Wan
+continuations that use an image slot for the previous frame.
+`SceneRenderer.uses_start_frame(scene)` identifies an explicit opening image.
 
 `SceneRenderer.clip_path(paths, slug, scene, prompt, previous, source, characters=())` resolves
 the independent MP4 or the image cache key based on the opening data URL or
@@ -1374,9 +1377,11 @@ returns video quote requests, image requests and reusable paths. The optional
 `scene_renderers` argument to `ProjectGenerationWorker` supplies the same
 mapping for generation. Without it, the worker uses the project model. For
 each pending continuation, it extracts the exact final frame of the immediately
-preceding clip and submits it as `image_url`. Kling elements use
+preceding clip. A fixed opening frame uses `image_url`. Kling elements use
 `frontal_image_url` and optional `reference_image_urls` for the other angles.
-Flat reference models receive the usual ordered images or sheets.
+Wan 3.0 Reference uses `reference_image_urls` with the preceding frame first.
+The prompt tags that frame as `@Image1` and starts character references at
+`@Image2`. The frame counts toward the ten-image limit.
 
 `ProjectWindow.build_player_tab()` connects the scene selector to the queue.
 `tab_changed(index)` starts `preview_selected_scene()` when **Player** opens and
@@ -1407,7 +1412,8 @@ uses optional local paths, two scene flags and the selected characters in
 reference order. Background tasks load images, stage MediaMan views and reuse
 `Character.reference_image()` for flat multi-view sheets. The separate `thumbnails`
 list shows the starting frame followed by tagged references when both are
-supplied. The start frame does not shift character numbering. `open_image(tile, path=None)` opens a local
+supplied. A separate start frame leaves character numbering unchanged. Wan's
+frame reference occupies the first slot. `open_image(tile, path=None)` opens a local
 source or writes a full-size temporary PNG for a derived preview. The
 `viewer_error` signal reports failures to the status bar. `clear()` discards the
 gallery when the user leaves the tab. `title_preview.video_preview_image(path)`

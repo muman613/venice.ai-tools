@@ -747,6 +747,8 @@ This application is intended for longer videos authored scene by scene:
 
 To keep character references and carry motion across a cut, select a compatible **Reference-to-video** model for the next scene, check **Use previous frame** and select the characters. **Preview** shows the starting frame and the character inputs together. [Combine character references with the previous frame](docs/venice-ai-video-project-user-manual.md#combine-character-references-with-the-previous-frame)
 
+For **Wan 3.0 Reference**, check **Use previous frame as reference** to send the preceding frame as `@Image1` alongside character images. For a fixed opening image, choose **Wan 3.0 Image-to-video**. [Wan 3.0 workflow](docs/venice-ai-video-project-user-manual.md#continue-with-wan-30)
+
 To extend a rendered clip, choose **Add Scene** and select an **Image-to-video** model under **Scene model** for the new scene. Write its prompt and check **Start frame · Previous scene** in **Preview**. The builder reuses the saved clip and sends its final frame to the new model. [Continue a rendered scene](docs/venice-ai-video-project-user-manual.md#continue-a-rendered-scene-with-another-model)
 
 To change the full soundtrack plan, use **Rebuild from Audio**, then **Plan Scene Prompts…**. Planning replaces every video scene prompt using the current timing, including prompts for scenes with cached clips.

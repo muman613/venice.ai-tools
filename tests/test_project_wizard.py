@@ -323,7 +323,9 @@ class ProjectWizardTests(unittest.TestCase):
             model = self.project["video"].VideoModelOption
             kling = model("kling-o3-pro-reference-to-video", "Kling", durations=("5s",), max_reference_images=4)
             grok = model("grok-reference-to-video", "Grok", durations=("5s",), max_reference_images=7)
-            window.models_loaded([(kling, "reference"), (grok, "reference")], "Loaded")
+            wan = model("wan-3-0-reference-to-video", "Wan 3.0", uncensored=True, durations=("5s",),
+                        max_reference_images=2)
+            window.models_loaded([(kling, "reference"), (grok, "reference"), (wan, "reference")], "Loaded")
             data = {"version": 2, "project_name": "Harbor", "video_model": kling.model_id,
                     "video_model_kind": "reference"}
             scenes = [Scene(1, 5, "Opening"), Scene(2, 5, "Continue", ["Mara"])]
@@ -345,6 +347,19 @@ class ProjectWizardTests(unittest.TestCase):
             thumbnails = window.input_preview.thumbnails
             self.assertEqual([thumbnails.item(i).text() for i in range(thumbnails.count())],
                              ["Start frame · Previous scene", "@Element1 · Mara"])
+            self.assertTrue(QThreadPool.globalInstance().waitForDone(10000))
+            self.app.processEvents()
+            window.tabs.setCurrentWidget(window.scenes_tab)
+            window.scene_model_combo.setCurrentIndex(window.scene_model_combo.findData(wan.model_id))
+            self.assertEqual(window.use_previous_frame.text(), "Use previous frame as reference")
+            self.assertTrue(window.use_previous_frame.isChecked())
+            window.characters.append(Character("Second", image_path=str(root / "front.png")))
+            window.tabs.setCurrentWidget(window.preview_tab)
+            self.assertIn("Reference images 2 / 2", window.input_status.text())
+            self.assertIn("visual guide", window.input_status.text())
+            self.assertFalse(window.preview_add_character.isEnabled())
+            self.assertEqual([thumbnails.item(i).text() for i in range(thumbnails.count())],
+                             ["@Image1 · Previous frame", "@Image2 · Mara"])
             self.assertTrue(QThreadPool.globalInstance().waitForDone(10000))
             self.app.processEvents()
             window.tabs.setCurrentWidget(window.scenes_tab)

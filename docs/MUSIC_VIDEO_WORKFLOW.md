@@ -176,6 +176,8 @@ the selected model's supported clip lengths. It saves the project as
    **Scene model** for the following scene. It starts from the preceding
    clip's final frame. To also include character references, use a compatible
    reference model for the next scene and check **Use previous frame**.
+   With **Wan 3.0 Reference**, choose **Use previous frame as reference**
+   to guide the composition with the preceding shot's last frame.
    Choose **Plan Scene Prompts…** and add a **Planning brief** if needed. Use **Song
    time** for an SRT timed from the song and **Video time** when the SRT
    includes the opening title.

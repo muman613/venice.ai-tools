@@ -168,7 +168,8 @@ Venice model.
 Each scene can inherit the project model or choose its own. An image-to-video
 continuation starts from the final frame of the preceding clip, including a
 saved reference-to-video or text-to-video shot. Compatible reference models
-can also use the preceding frame alongside the selected character images. Each new
+can also use the preceding frame alongside the selected character images.
+Wan 3.0 Reference uses that frame as a visual guide in its first image slot. Each new
 reference-to-video scene requires an image from a selected character.
 Individual scene files are retained so valid footage can
 be reused when revisiting a production.

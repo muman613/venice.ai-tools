@@ -203,7 +203,8 @@ Check **Status** for the model counts or an error message.
   overall style, and character descriptions. Each later scene starts from the
   previous scene's final frame.
 - **Reference-to-video** requires a checked character with an image in each
-  scene that needs a new clip. Compatible models offer **Use previous frame**.
+  scene that needs a new clip. Compatible models offer **Use previous frame**
+  or **Use previous frame as reference**.
 - **Text-to-video** receives the written scene prompt and character
   descriptions.
 
@@ -245,6 +246,40 @@ after scene 1 for supported reference models. Grok Imagine R2V takes character
 references alone. If you change the previous clip, the continuation prompt
 or a selected reference image, the builder checks for a matching cached
 continuation before requesting a new clip. [Venice reference inputs](https://docs.venice.ai/guides/media/reference-to-video)
+
+### Continue with Wan 3.0
+
+Choose the Wan 3.0 variant that fits the cut. Both appear in the model list
+after **Refresh Models**. The catalog marks both as uncensored.
+
+- **Wan 3.0 Reference** (`wan-3-0-reference-to-video`) uses the preceding
+  frame as a visual guide alongside the characters. The model can change the
+  composition of the first frame.
+- **Wan 3.0 Image-to-video** (`wan-3-0-image-to-video`) takes the preceding
+  frame as the opening image. It receives the selected character descriptions
+  in the prompt. Use this when the opening composition needs to match.
+
+For a short reference test, keep the existing clip and select **Add Scene**
+in **Scenes & Characters**. Choose **Wan 3.0 Reference** under **Scene model**,
+set **Selected scene duration** to **5 seconds** and check **Use previous frame
+as reference**. Select the characters and describe the next action. The same
+control works with the Wan 3.0 Prime, Pro and Prime Pro reference variants.
+
+![Wan 3.0 Reference selected for a five-second continuation with Use previous frame as reference checked](../images/video-project/wan-frame.png)
+
+In **Preview**, check **@Image1 · Previous frame**. Character images start
+at `@Image2`. A character's multi-view sheet occupies one image slot. The
+previous frame takes one of Wan's ten slots, leaving up to nine characters
+with images. **Render Settings…** shows the prompt with these tags.
+
+![Wan 3.0 Preview showing the preceding frame and Mara Vale's contact sheet as two of ten references](../images/video-project/wan-frame-preview.png)
+
+Choose **Estimate Cost** to check the price for the new clip, then **Start
+Generation**. For a saved, valid opening clip, the builder quotes and submits
+only the continuation. Compare the new clip's first frame with the input in
+**Preview**. If the cut needs a closer match, switch that scene to the
+Image-to-video variant and check the estimate again before rendering.
+[Wan 3.0 inputs and limits](https://docs.venice.ai/guides/media/wan-3-0)
 
 ### Continue a rendered scene with another model
 
@@ -440,6 +475,8 @@ horizontally through the strip. Scroll down to inspect other images and frames.
   The opening frame is the single input thumbnail for this mode.
 - For a reference scene with **Use previous frame**, the start frame appears
   before the character thumbnails and uses no character slot.
+- With **Use previous frame as reference**, Wan counts the preceding frame
+  as the first reference image and numbers characters from `@Image2`.
 - For each selected character, check the available front, side and back
   images. Flat reference models use a **Contact sheet** for multiple views.
   Kling elements use the individual views.

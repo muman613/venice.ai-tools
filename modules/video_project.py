@@ -885,6 +885,13 @@ def uses_character_elements(model_id):
     return model_id.startswith(("kling-o3-", "kling-v3-4k-", "kling-v4-")) and "reference" in model_id
 
 
+def is_wan_reference_model(model_id):
+    """Recognize the Wan 3.0 tiers and their dotted aliases in reference mode."""
+    return bool(re.fullmatch(
+        r"wan-3[.-]0(?:-prime)?(?:-pro)?-reference-to-video", model_id.lower()
+    ))
+
+
 def reference_image_tag(model_id, index, *, elements=False):
     """Return the prompt tag for a one-based reference image or element index."""
     if elements:
@@ -923,9 +930,13 @@ def build_scene_prompt(overall_style, scene, characters, model_id, *, include_re
     lines = []
     if overall_style.strip():
         lines.append("OVERALL VIDEO STYLE (apply consistently):\n" + overall_style.strip())
+    frame_reference = include_reference_images and scene.use_previous_frame and is_wan_reference_model(model_id)
+    if frame_reference:
+        lines.append("Continue the action from @Image1, the previous scene's final frame. "
+                     "Match its composition, camera position, lighting and subject placement in the opening shot.")
     if selected:
         lines.append(character_continuity(
-            selected, model_id, first_image_index=1 if include_reference_images else None,
+            selected, model_id, first_image_index=1 + int(frame_reference) if include_reference_images else None,
             elements=uses_character_elements(model_id),
         ))
     lines.append(f"SCENE {scene.number} ({scene.duration_seconds} seconds):\n{scene.prompt.strip()}")

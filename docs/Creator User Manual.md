@@ -473,6 +473,8 @@ Select **Estimate Cost**, save the project, then choose **Start Generation**. Ke
 
 To keep a character consistent across a cut, select a compatible reference model such as Kling O3 for the next scene. Select the character and check **Use previous frame** in **Scenes & Characters**. You can check the frame and character views together in **Preview**. [Combine references and the previous frame](venice-ai-video-project-user-manual.md#combine-character-references-with-the-previous-frame)
 
+For **Wan 3.0 Reference**, select the characters and check **Use previous frame as reference**. In **Preview**, the previous frame is `@Image1` and the first character is `@Image2`. Wan uses the frame as a visual guide. Choose **Wan 3.0 Image-to-video** for a fixed opening frame. [Wan 3.0 workflow](venice-ai-video-project-user-manual.md#continue-with-wan-30)
+
 To extend a finished shot, choose **Add Scene** in **Scenes & Characters**. Select an **Image-to-video** model under **Scene model** for the new shot. Describe the next action and check **Start frame · Previous scene** in **Preview**. Start generation to reuse the original clip and continue from its final frame. [Continue a rendered scene](venice-ai-video-project-user-manual.md#continue-a-rendered-scene-with-another-model)
 
 Open **Player** to review the selected shot. Use the **Scene** list to switch clips and the timeline to check a cut. Look in `video/scenes/` for individual shots and `video/output/` for the assembled movie. If generation stops, reopen the saved project and inspect the unfinished scenes. The builder can reuse valid scene files. For a caption correction, keep the cached clips and review the updated render.

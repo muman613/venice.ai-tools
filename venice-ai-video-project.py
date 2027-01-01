@@ -112,6 +112,7 @@ from modules.video_project import (
     Scene,
     build_scene_prompt,
     create_project_document,
+    is_wan_reference_model,
     load_characters,
     load_project_characters,
     misplaced_project_assets,
@@ -207,8 +208,10 @@ def project_render_prompt(option, segment, *, image_mode, has_source, reference_
 
 
 def reference_limit(option):
-    """Count character slots separately from a starting frame on element-based models."""
+    """Return the model's reference limit, including any frame used as an image reference."""
     limit = option.max_reference_images
+    if is_wan_reference_model(option.model_id):
+        return min(limit or 10, 10)
     return min(limit or 4, 4) if uses_character_elements(option.model_id) else limit
 
 
@@ -222,6 +225,9 @@ def reference_scene_characters(scenes, characters, option):
         keys = set(scene.character_names).intersection(available)
         if not keys:
             missing.append(scene.number)
+        if scene.use_previous_frame and is_wan_reference_model(option.model_id) and len(keys) >= limit:
+            raise ValueError(f"Scene {scene.number}: the previous frame uses one of {limit} reference images. "
+                             f"Choose at most {limit - 1} characters with images.")
         if limit and len(keys) > limit:
             raise ValueError(f"Scene {scene.number} exceeds the model's limit of {limit} character images.")
         if uses_character_elements(option.model_id):
@@ -484,17 +490,25 @@ class SceneRenderer(NamedTuple):
 
     @property
     def supports_reference_frame(self):
-        """Allow combined inputs for documented models or explicit catalog capabilities."""
+        """Allow the previous frame as a visual reference or as a separate starting image."""
         if self.kind != "reference" or "grok" in self.model_id.lower():
             return False
         constraints = self.option.constraints if self.option else {}
-        return uses_character_elements(self.model_id) or any(
+        return is_wan_reference_model(self.model_id) or uses_character_elements(self.model_id) or any(
             constraints.get(key) is True for key in ("supportsStartImage", "supportsStartFrame", "start_image")
         )
 
     def chained(self, scene):
-        """Return whether this shot requires an opening image or the preceding final frame."""
+        """Return whether this shot depends on an opening image or the preceding final frame."""
         return self.kind == "image" or (self.kind == "reference" and scene.use_previous_frame and scene.number > 1)
+
+    def frame_reference(self, scene):
+        """Return whether the preceding frame occupies a Wan reference slot."""
+        return self.chained(scene) and is_wan_reference_model(self.model_id)
+
+    def uses_start_frame(self, scene):
+        """Return whether the frame belongs in image_url as a fixed opening input."""
+        return self.chained(scene) and not self.frame_reference(scene)
 
     def clip_path(self, paths, slug, scene, prompt, previous, source, characters=()):
         """Return the expected clip, or None until the required input becomes available."""
@@ -1020,7 +1034,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
                     sheets[key] = character.reference_image(workspace)
         return sheets
 
-    def _reference_inputs(self, scene, sheets):
+    def _reference_inputs(self, scene, sheets, frame=None):
         self.reference_files = []
         self.model_settings.pop("elements", None)
         if self.model_kind_value != "reference":
@@ -1038,6 +1052,8 @@ class ProjectGenerationWorker(ProjectMediaWorker):
             self.model_settings["elements"] = elements
             return []
         self.reference_files = [sheets[key] for key in scene.character_names if key in sheets]
+        if frame:
+            self.reference_files.insert(0, frame)
         return [self.image_to_data_url(path) for path in self.reference_files]
 
     def _select_renderer(self, scene):
@@ -1045,7 +1061,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
         self.video_option = renderer.option
         self.video_model = renderer.model_id
         self.model_kind_value = renderer.kind
-        self.generation_mode = video.IMAGE_TO_VIDEO_MODE if renderer.chained(scene) else video.TEXT_TO_VIDEO_MODE
+        self.generation_mode = video.IMAGE_TO_VIDEO_MODE if renderer.uses_start_frame(scene) else video.TEXT_TO_VIDEO_MODE
         self.video_resolution = renderer.resolution
         self.video_aspect_ratio = renderer.aspect_ratio
 
@@ -1134,16 +1150,18 @@ class ProjectGenerationWorker(ProjectMediaWorker):
                     raise RuntimeError(f"Scene {scene.number} is missing its starting frame.")
                 output_path.parent.mkdir(parents=True, exist_ok=True)
                 download_path = temp_dir / f"scene-{scene.number}.mp4"
-                source_data_url = None
-                if self.is_image_to_video:
-                    source_data_url = opening
-                    if previous:
-                        self.progress.emit(scene.number - 1, "Extracting the preceding scene's final frame...")
-                        continuation_frame = temp_dir / "continuation.jpg"
-                        self.extract_final_frame(previous, continuation_frame, exact=True)
+                source_data_url = opening if self.is_image_to_video else None
+                reference_frame = None
+                if renderer.chained(scene) and previous:
+                    self.progress.emit(scene.number - 1, "Extracting the preceding scene's final frame...")
+                    continuation_frame = temp_dir / "continuation.jpg"
+                    self.extract_final_frame(previous, continuation_frame, exact=True)
+                    if renderer.frame_reference(scene):
+                        reference_frame = continuation_frame
+                    else:
                         source_data_url = self.image_to_data_url(continuation_frame)
                     self.check_cancelled()
-                reference_urls = self._reference_inputs(scene, character_references)
+                reference_urls = self._reference_inputs(scene, character_references, reference_frame)
                 segment = video.Segment(
                     number=scene.number,
                     duration_seconds=scene.duration_seconds,
@@ -2610,7 +2628,9 @@ class ProjectWindow(QMainWindow):
         if reusable:
             fields.append("Saved clip will be reused")
         if kind == "reference":
-            if renderer.chained(scene):
+            if renderer.frame_reference(scene):
+                fields.append("Previous frame is a visual guide")
+            elif renderer.chained(scene):
                 fields.append("Previous frame + character references")
             count = self._reference_count(scene)
             limit = reference_limit(option) if option else 0
@@ -2618,7 +2638,7 @@ class ProjectWindow(QMainWindow):
             fields.append(f"{label} {count} / {limit}" if limit else f"{label} {count}")
             if not reusable and limit and count > limit:
                 fields.append("Over the model limit. Remove a character or choose another model.")
-            elif not reusable and not count:
+            elif not reusable and count == int(renderer.frame_reference(scene)):
                 fields.append("Select a character with an image for a new clip")
         if scene.character_names:
             labels = {character.selection_key: character.display_name for character in self.characters}
@@ -2628,8 +2648,9 @@ class ProjectWindow(QMainWindow):
         return " · ".join(field for field in fields if field)
 
     def _reference_count(self, scene):
-        return sum(bool(character.reference_views) for character in self.characters
-                   if character.selection_key in scene.character_names)
+        count = sum(bool(character.reference_views) for character in self.characters
+                    if character.selection_key in scene.character_names)
+        return count + int(self.scene_renderer(scene).frame_reference(scene))
 
     def _available_preview_characters(self, scene):
         renderer = self.scene_renderer(scene)
@@ -2678,7 +2699,8 @@ class ProjectWindow(QMainWindow):
             segment = video.Segment(scene.number, scene.duration_seconds, description)
             try:
                 prompt = project_render_prompt(
-                    option, segment, image_mode=renderer.chained(scene), has_source=renderer.chained(scene),
+                    option, segment, image_mode=renderer.uses_start_frame(scene),
+                    has_source=renderer.uses_start_frame(scene),
                     reference_count=self._reference_count(scene) if kind == "reference" else 0,
                 )
             except ValueError as exc:
@@ -3358,6 +3380,12 @@ class ProjectWindow(QMainWindow):
         scene = self.scenes[row] if 0 <= row < len(self.scenes) else None
         renderer = self.scene_renderer(scene) if scene else None
         available = bool(row > 0 and renderer and renderer.supports_reference_frame)
+        visual_guide = bool(renderer and is_wan_reference_model(renderer.model_id))
+        self.use_previous_frame.setText("Use previous frame as reference" if visual_guide else "Use previous frame")
+        self.use_previous_frame.setToolTip(
+            "Wan uses the previous frame as @Image1. For a fixed first frame, select Wan Image-to-video."
+            if visual_guide else "Send the preceding clip’s last frame together with this scene’s character references."
+        )
         with QSignalBlocker(self.use_previous_frame):
             self.use_previous_frame.setVisible(available or bool(scene and scene.use_previous_frame))
             self.use_previous_frame.setChecked(bool(scene and scene.use_previous_frame))
