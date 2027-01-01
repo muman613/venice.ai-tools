@@ -211,6 +211,8 @@ The blossom examples use *Cherry Tree in Lakones* by Elena Stravoravdi, distribu
 
 Run `venice-ai-character-editor`. A turnaround shows the same character from the front, side and back. Use **Global Library** for a reusable keeper. For a character that should travel with a video, slideshow, Suno or Reference to Image project, use **Open Project…** and select its JSON file.
 
+For a recurring prop, choose **New Character**, enter a name such as *Oak chair* and check **Single image**. Use **Import…** to select a photo or describe the chair and choose **Generate Image**. Select **Save Character** and use its name in your scene. [Single-image workflow](venice-ai-character-editor-user-manual.md#use-a-single-image-for-an-object)
+
 1. Choose **New Character** and name the keeper *Mara*. Set **Description** to *Short silver hair, yellow raincoat with three dark buttons, navy boots*. Put *Full-length indigo and amber linocut, plain ivory background* in **Generation prompt**.
 2. Select **Refresh Models** beside the API key. Both model lists show **[Uncensored]** for models Venice identifies as uncensored. Choose compatible models, a tall **Aspect ratio** and a **Front resolution**. Check the USD estimates, then select **Generate Front**. Revise the prompt and repeat until you like the front, or use **Import…**. Select **Generate Missing Views** to complete the turnaround.
 3. Check the buttons, coat length and boots across all three views. Select **Full Screen** under an image to inspect it and press **Esc** to return. Use **Edit…** for a correction and **Use This View** to return the result to the draft. Choose **Save Character**.

@@ -71,7 +71,7 @@ short descriptions and links to each user manual.
 | Image Editor | `venice-ai-image-edit` | Compare an original image with successive prompt-driven edits and export revisions. |
 | Image to Text | `venice-ai-image-to-text` | Describe images with Venice vision models, highlight words in stories, organize projects, and review batch filenames and descriptions for a SQLite image catalog. |
 | Image Browser | `venice-ai-image-browser` | Browse local Directory Catalog images and search their saved descriptions and filenames offline. |
-| Character Editor | `venice-ai-character-editor` | Manage global and project-local characters, generate matching front, side and back views from text or reference images, and refine each image. |
+| Character Editor | `venice-ai-character-editor` | Manage global and project-local characters, create a single reference image or matching front, side and back views, and refine each image. |
 | Video Generator | `venice-ai-video` | Create a video with reusable characters, stitch sequential clips and keep numbered renders. |
 | Video Project Builder | `venice-ai-video-project` | Plan scene prompts from timed lyrics, preview clips, isolate vocals, and render captioned music videos. |
 | Music Slideshow | `venice-ai-slideshow-project` | Plan scenes from timed lyrics and combine WAV or MP3 soundtracks with stills, MP4 clips, transitions and titles. |
@@ -648,6 +648,10 @@ venice-ai-character-editor
 ```
 
 You can also pass an existing video, slideshow, Suno music or Reference to Image project JSON file on the command line, or choose **Open Project…** in the editor. Use **Global Library** for reusable characters and the project library for characters specific to that production. Use **Character Editor…** in the Video Generator, Video Project Builder, Music Slideshow or Reference to Image to open the current project’s library.
+
+For an object such as a chair or table, choose **New Character**, enter a name and check **Single image**. Use **Import…** for an existing image, **Generate Image** for a text prompt or **Generate from Image…** for a reference. Review the result and choose **Save Character**. [Single-image workflow](docs/venice-ai-character-editor-user-manual.md#use-a-single-image-for-an-object)
+
+For a three-view design, follow these steps.
 
 1. Select a character or choose **New Character**. Enter its name, description and generation prompt.
 2. Select **Refresh Models** beside the API key to update both model lists and the USD estimates for the front, all three views and missing views. Look for **[Uncensored]** on models Venice identifies as uncensored. Choose the models, aspect ratio and front resolution. **Safe mode** controls Venice's blur setting. Use **Generate Front** to review a design or try a revised prompt. Select **Use front prompt as written** to send only the text in **Generation prompt** for the front. Select **Generate Missing Views** to complete the character from the reviewed front, or **Generate All 3 Views** to create a new turnaround in one operation.

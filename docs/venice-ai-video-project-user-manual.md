@@ -504,7 +504,7 @@ reference images in `characters/images/`. Project-local characters are available
 only in that project and appear with a `(Project)` suffix in character selections.
 Global and private characters may have the same name and can be selected separately.
 
-Select **Character Editor…** to create three-view character designs and refine
+Select **Character Editor…** to create single-image objects or three-view character designs and refine
 individual images. See the [Character Editor user manual](venice-ai-character-editor-user-manual.md).
 When you return, choose **Reload** to load its saved changes. You can also use
 the built-in **New** dialog and provide:

@@ -328,8 +328,9 @@ and details before committing it to a larger production.
 selected image. Screenshot from the application's offline demonstration.*
 
 The **Character Editor** provides a dedicated workspace to establish a cast's
-visual identity. Describe each character, generate three turnaround views from
-text or a reference image, and refine individual views using the Image Editor's revision workflow.
+visual identity. Use **Single image** for a prop such as a chair, or generate
+front, side and back views from text or a reference image. Refine individual
+images using the Image Editor's revision workflow.
 **Refresh Models** updates both image model lists and marks models Venice
 identifies as uncensored with **[Uncensored]**. The editor estimates the cost
 of each generation option. Choose the front resolution and use **Generate Front** to review a design before

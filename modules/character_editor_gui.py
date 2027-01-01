@@ -1,4 +1,4 @@
-"""Desktop character library manager and three-view generation workspace."""
+"""Desktop character library manager for single images and three-view turnarounds."""
 
 import argparse
 import sys
@@ -44,7 +44,7 @@ class CharacterViewEditor(ImageEditorWindow):
         self.setParent(parent, Qt.Window)
         self.setWindowModality(Qt.WindowModal)
         self.setAttribute(Qt.WA_DeleteOnClose)
-        self.setWindowTitle(f"Edit Character — {view} View")
+        self.setWindowTitle("Edit Character — Image" if parent.single_image.isChecked() else f"Edit Character — {view} View")
         self.on_accept = on_accept
         self.safe_mode_check.setChecked(parent.safe_mode.isChecked())
         self.safe_mode_check.toggled.connect(parent.safe_mode.setChecked)
@@ -72,7 +72,7 @@ class CharacterViewEditor(ImageEditorWindow):
 
 
 class CharacterEditorWindow(QMainWindow):
-    """Manage either character library and generate, review and edit turnaround views."""
+    """Manage a character library and generate, review and edit single images or turnarounds."""
 
     generated_view = Signal(str, object)
 
@@ -150,6 +150,9 @@ class CharacterEditorWindow(QMainWindow):
         library_layout.addLayout(library_actions)
 
         self.name_edit = QLineEdit()
+        self.single_image = QCheckBox("Single image")
+        self.single_image.setToolTip("Use one image for an object or character. Switch back to restore side and back views.")
+        self.single_image.toggled.connect(self._layout_changed)
         self.description_edit = QPlainTextEdit()
         self.description_edit.setPlaceholderText("Appearance, age, clothing, distinguishing features…")
         self.description_edit.setFixedHeight(86)
@@ -157,7 +160,10 @@ class CharacterEditorWindow(QMainWindow):
         self.prompt_edit.setPlaceholderText("Art direction, visual style, materials, lighting…")
         self.prompt_edit.setFixedHeight(86)
         details = QFormLayout()
-        details.addRow("Name", self.name_edit)
+        name_row = QHBoxLayout()
+        name_row.addWidget(self.name_edit, 1)
+        name_row.addWidget(self.single_image)
+        details.addRow("Name", name_row)
         details.addRow("Description", self.description_edit)
         details.addRow("Generation prompt", self.prompt_edit)
         for field in (self.name_edit, self.description_edit, self.prompt_edit):
@@ -190,15 +196,11 @@ class CharacterEditorWindow(QMainWindow):
         self.safe_mode = QCheckBox("Safe mode")
         self.safe_mode.setChecked(self.preferences.value("safe_mode", False, bool))
         self.safe_mode.setToolTip("Ask Venice to blur images it classifies as adult content.")
-        self.verbatim_prompt = QCheckBox("Use front prompt as written")
-        self.verbatim_prompt.setToolTip("Send only the Generation prompt for the front, without added pose instructions.")
+        self.verbatim_prompt = QCheckBox()
         self.verbatim_prompt.toggled.connect(self._update_controls)
         self.cost_label = QLabel()
         self.cost_label.setWordWrap(True)
-        self.cost_label.setToolTip(
-            "Base prices from Refresh Models. Each side or back view uses one edit. "
-            "Extra input charges and retries are excluded."
-        )
+        self.cost_label.setToolTip("Base prices from Refresh Models. Extra input charges and retries are excluded.")
         self.api_key_edit.textChanged.connect(self._update_controls)
         options = QFormLayout()
         credentials = QHBoxLayout()
@@ -209,7 +211,8 @@ class CharacterEditorWindow(QMainWindow):
         options.addRow("Image-to-image model", self.edit_model)
         framing = QHBoxLayout()
         framing.addWidget(self.aspect)
-        framing.addWidget(QLabel("Front resolution"))
+        self.resolution_label = QLabel("Front resolution")
+        framing.addWidget(self.resolution_label)
         framing.addWidget(self.resolution)
         framing.addWidget(self.safe_mode)
         framing.addWidget(self.verbatim_prompt)
@@ -241,15 +244,12 @@ class CharacterEditorWindow(QMainWindow):
                 actions.addWidget(button)
                 buttons.append(button)
             remote = QPushButton("MediaMan…")
-            remote.setToolTip(f"Use an existing MediaMan image for the {view.lower()} view.")
             remote.clicked.connect(partial(self._import_remote, view))
             self.remote_buttons[view] = remote
             actions.insertWidget(1, remote)
             full_screen_button = QPushButton("Full Screen")
-            full_screen_button.setToolTip(f"View the {view.lower()} image full screen. Press Esc to return.")
             full_screen_button.clicked.connect(partial(self._show_full_screen, view))
             reference_button = QPushButton("Generate from Image…")
-            reference_button.setToolTip(f"Generate the {view.lower()} view from an existing view or image file.")
             reference_button.clicked.connect(partial(self._generate_from_image, view))
             view_buttons = QHBoxLayout()
             view_buttons.addWidget(full_screen_button)
@@ -268,8 +268,7 @@ class CharacterEditorWindow(QMainWindow):
         storage.addWidget(self.storage_button)
         storage.addWidget(self.storage_label, 1)
 
-        self.generate_front_button = QPushButton("Generate Front")
-        self.generate_front_button.setToolTip("Generate only the front from the current description and prompt.")
+        self.generate_front_button = QPushButton()
         self.generate_front_button.clicked.connect(partial(self._generate, False, front_only=True))
         self.generate_button = QPushButton("Generate All 3 Views")
         self.generate_button.clicked.connect(partial(self._generate, False))
@@ -324,7 +323,34 @@ class CharacterEditorWindow(QMainWindow):
     def _draft(self):
         return Character(self.name_edit.text().strip(), self.description_edit.toPlainText().strip(),
                          self.paths["Front"], self.prompt_edit.toPlainText().strip(),
-                         self.paths["Side"], self.paths["Back"], self.scope, self.media_destination)
+                         self.paths["Side"], self.paths["Back"], self.scope, self.media_destination,
+                         single_image=self.single_image.isChecked())
+
+    def _active_views(self):
+        return ("Front",) if self.single_image.isChecked() else tuple(VIEWS)
+
+    def _view_label(self, view):
+        return "Image" if self.single_image.isChecked() else f"{view} view"
+
+    def _layout_changed(self, single):
+        self.resolution_label.setText("Resolution" if single else "Front resolution")
+        self.verbatim_prompt.setText("Use prompt as written" if single else "Use front prompt as written")
+        self.verbatim_prompt.setToolTip("Send only the Generation prompt, without added instructions.")
+        self.generate_front_button.setText("Generate Image" if single else "Generate Front")
+        self.generate_front_button.setToolTip(
+            "Generate one image from the current description and prompt." if single
+            else "Generate only the front from the current description and prompt."
+        )
+        self.generate_button.setVisible(not single)
+        self.complete_button.setVisible(not single)
+        self.storage_button.setText("Save image to MediaMan…" if single else "Save views to MediaMan…")
+        for view, group in self.view_groups.items():
+            active = view in self._active_views()
+            group.setVisible(active)
+            if active:
+                self._preview(view)
+        self._show_destination()
+        self._update_controls()
 
     def _dirty(self):
         return self.draft_active and self._draft() != (self.original or Character("", scope=self.scope))
@@ -348,10 +374,9 @@ class CharacterEditorWindow(QMainWindow):
         self.description_edit.setPlainText(value.description)
         self.prompt_edit.setPlainText(value.generation_prompt)
         self.paths = {view: getattr(value, field) for view, field in VIEWS.items()}
-        self._show_destination()
-        for view in VIEWS:
-            self._preview(view)
-        self._update_controls()
+        with QSignalBlocker(self.single_image):
+            self.single_image.setChecked(value.single_image)
+        self._layout_changed(value.single_image)
 
     def _load_library(self, selected_name=None):
         try:
@@ -395,9 +420,10 @@ class CharacterEditorWindow(QMainWindow):
         """Display the base name used for new and revised views."""
         if self.media_destination:
             server, folder, filename = mediaman.parse(self.media_destination, output=True, suffix=".png")
-            self.storage_label.setText(f"{server}/{folder}  ·  {Path(filename).stem}-[front, side, back].png")
+            target = filename if self.single_image.isChecked() else f"{Path(filename).stem}-[front, side, back].png"
+            self.storage_label.setText(f"{server}/{folder}  ·  {target}")
         elif self.view_server:
-            self.storage_label.setText("MediaMan references selected. Choose a destination for new views.")
+            self.storage_label.setText("MediaMan references selected. Choose a destination for new images.")
         else:
             self.storage_label.setText("Save images in the local character library.")
 
@@ -424,7 +450,7 @@ class CharacterEditorWindow(QMainWindow):
 
     def _publish_views(self):
         """Keep verified receipts in the draft so retrying skips successful uploads."""
-        pending = [view for view, path in self.paths.items() if path and not mediaman.remote(path)]
+        pending = [view for view in self._active_views() if self.paths[view] and not mediaman.remote(self.paths[view])]
         if not pending:
             return True
         if not self.media_destination:
@@ -440,7 +466,8 @@ class CharacterEditorWindow(QMainWindow):
                 source = image.save(Path(self.temporary.name) / f"{uuid.uuid4().hex}.png")
             sources[view] = source
         for view, source in sources.items():
-            destination = mediaman.view_destination(self.media_destination, view)
+            destination = (self.media_destination if self.single_image.isChecked()
+                           else mediaman.view_destination(self.media_destination, view))
             receipt = mediaman.upload(self, destination, source, suffix=".png")
             self.local_views[receipt] = str(source)
             self.paths[view] = receipt
@@ -560,7 +587,11 @@ class CharacterEditorWindow(QMainWindow):
             self.blank_views.add(view)
             suffix = " — no visible detail"
             preview.setToolTip(f"{path}\nImport or regenerate this view to replace the image.")
-        self.view_groups[view].setTitle(f"{view} view{suffix}")
+        label = self._view_label(view)
+        self.view_groups[view].setTitle(f"{label}{suffix}")
+        self.remote_buttons[view].setToolTip(f"Use an existing MediaMan image for the {label.lower()}.")
+        self.view_actions[view][3].setToolTip(f"Generate the {label.lower()} from a reference image.")
+        self.view_actions[view][4].setToolTip(f"View the {label.lower()} full screen. Press Esc to return.")
 
     def _show_full_screen(self, view):
         source = self.previews[view].source
@@ -569,7 +600,7 @@ class CharacterEditorWindow(QMainWindow):
         # GNOME confines dialog-type windows to the work area even in full screen.
         # Keep QDialog's Escape handling but request a normal top-level window.
         dialog = QDialog(self, Qt.Window | Qt.FramelessWindowHint)
-        dialog.setWindowTitle(f"{view} view — Esc to return")
+        dialog.setWindowTitle(f"{self._view_label(view)} — Esc to return")
         dialog.setWindowModality(Qt.WindowModal)
         dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.setScreen(self.screen())
@@ -587,7 +618,8 @@ class CharacterEditorWindow(QMainWindow):
             prefix = project_slug(self.name_edit.text())
         except ValueError:
             prefix = "character"
-        target = Path(self.temporary.name) / f"{prefix}-{view.lower()}-{uuid.uuid4().hex[:10]}.png"
+        suffix = "image" if self.single_image.isChecked() else view.lower()
+        target = Path(self.temporary.name) / f"{prefix}-{suffix}-{uuid.uuid4().hex[:10]}.png"
         image.save(target)
         self.paths[view] = str(target)
         self._show_destination()
@@ -595,7 +627,7 @@ class CharacterEditorWindow(QMainWindow):
         self._update_controls()
 
     def _import_view(self, view):
-        filename, _ = QFileDialog.getOpenFileName(self, f"Import {view} View", self.paths[view], IMAGE_FILTER)
+        filename, _ = QFileDialog.getOpenFileName(self, f"Import {self._view_label(view)}", self.paths[view], IMAGE_FILTER)
         if filename:
             try:
                 # Snapshot the file so changes to the original cannot affect the draft.
@@ -628,19 +660,19 @@ class CharacterEditorWindow(QMainWindow):
         self._update_controls()
 
     def _choose_reference_path(self, view):
-        other_views = [source for source in VIEWS if source != view]
-        sources = {f"{source} view": self._local_view(source) for source in (*other_views, view)
+        other_views = [source for source in self._active_views() if source != view]
+        sources = {self._view_label(source): self._local_view(source) for source in (*other_views, view)
                    if not self.previews[source].source.isNull()}
         if sources:
             reference, accepted = QInputDialog.getItem(
-                self, f"Generate {view} View from Image", "Reference image",
+                self, f"Generate {self._view_label(view)} from Image", "Reference image",
                 [*sources, "Image file…"], 0, False,
             )
             if not accepted:
                 return ""
             if reference in sources:
                 return sources[reference]
-        filename, _ = QFileDialog.getOpenFileName(self, f"Choose Reference for {view} View", "", IMAGE_FILTER)
+        filename, _ = QFileDialog.getOpenFileName(self, f"Choose Reference for {self._view_label(view)}", "", IMAGE_FILTER)
         return filename
 
     def _generate_from_image(self, view):
@@ -658,11 +690,11 @@ class CharacterEditorWindow(QMainWindow):
                             aspect_ratio=self.aspect.currentText(), safe_mode=self.safe_mode.isChecked(),
                             budget=self._budget())
         self._start_request(operation, partial(self._single_view_finished, view),
-                            f"Generating {view.lower()} view from reference image…")
+                            f"Generating {self._view_label(view).lower()} from reference image…")
 
     def _single_view_finished(self, view, image):
         if self._accept_view(view, image):
-            self.statusBar().showMessage(f"{view} view generated. Review the image and Save Character.")
+            self.statusBar().showMessage(f"{self._view_label(view)} generated. Review the image and Save Character.")
 
     def _edit_view(self, view):
         try:
@@ -721,9 +753,11 @@ class CharacterEditorWindow(QMainWindow):
         self._update_controls()
 
     def _missing_views(self):
-        return {view for view, preview in self.previews.items() if preview.source.isNull()} | self.blank_views
+        return {view for view in self._active_views()
+                if self.previews[view].source.isNull() or view in self.blank_views}
 
     def _generate(self, missing_only, *, front_only=False):
+        front_only = front_only or self.single_image.isChecked()
         if missing_only and self.remote_errors:
             QMessageBox.warning(self, "MediaMan views unavailable", "Reload the character before generating missing views.")
             return
@@ -749,7 +783,7 @@ class CharacterEditorWindow(QMainWindow):
                             aspect_ratio=self.aspect.currentText(), existing=existing, front_only=front_only,
                             resolution=self.resolution.currentData(), safe_mode=self.safe_mode.isChecked(),
                             front_prompt=front_prompt, on_view=self.generated_view.emit, budget=self._budget())
-        message = "Generating front view…" if front_only else "Generating character views…"
+        message = f"Generating {self._view_label('Front').lower()}…" if front_only else "Generating character views…"
         self._start_request(operation, self._generation_finished, message)
 
     @Slot(str, object)
@@ -763,11 +797,13 @@ class CharacterEditorWindow(QMainWindow):
             self.failed_staging = True
             QMessageBox.warning(self, "Store generated view", str(exc))
             return
-        self.statusBar().showMessage(f"{view} view generated.")
+        self.statusBar().showMessage(f"{self._view_label(view)} generated.")
 
     def _generation_finished(self, result):
         if self.failed_staging:
             self.statusBar().showMessage("Some generated views could not be stored. Review the available images.")
+        elif self.single_image.isChecked():
+            self.statusBar().showMessage("Review the image and Save Character.")
         elif result.keys() == {"Front"}:
             self.statusBar().showMessage("Review the front view. Generate again, complete missing views, or save.")
         else:
@@ -815,7 +851,7 @@ class CharacterEditorWindow(QMainWindow):
                        self.new_action, self.open_action, self.api_key_edit, self.text_model, self.edit_model, self.aspect,
                        self.resolution, self.safe_mode, self.verbatim_prompt):
             widget.setEnabled(ready)
-        for widget in (self.name_edit, self.description_edit, self.prompt_edit):
+        for widget in (self.name_edit, self.description_edit, self.prompt_edit, self.single_image):
             widget.setEnabled(active)
         self.delete_button.setEnabled(active and self.original is not None)
         self.copy_button.setEnabled(active and self.original is not None and self.project_paths is not None)
@@ -830,20 +866,22 @@ class CharacterEditorWindow(QMainWindow):
         can_generate_from_text = active and has_key and has_prompt and bool(self.text_model.currentText().strip())
         can_generate_from_image = active and has_key and bool(self.edit_model.currentText().strip())
         self.generate_front_button.setEnabled(can_generate_from_text)
-        self.generate_button.setEnabled(can_generate_from_text and can_generate_from_image)
+        single = self.single_image.isChecked()
+        self.generate_button.setEnabled(not single and can_generate_from_text and can_generate_from_image)
         missing = self._missing_views()
         self._update_cost(missing)
-        self.complete_button.setEnabled(active and has_key and bool(missing) and not self.remote_errors
+        self.complete_button.setEnabled(not single and active and has_key and bool(missing) and not self.remote_errors
                                         and ("Front" not in missing or can_generate_from_text)
                                         and (not missing.intersection(("Side", "Back")) or can_generate_from_image))
         for view, (import_button, edit_button, clear_button, reference_button, full_screen_button) in self.view_actions.items():
-            has_image = active and not self.previews[view].source.isNull()
-            import_button.setEnabled(active)
-            self.remote_buttons[view].setEnabled(active)
+            enabled = active and view in self._active_views()
+            has_image = enabled and not self.previews[view].source.isNull()
+            import_button.setEnabled(enabled)
+            self.remote_buttons[view].setEnabled(enabled)
             edit_button.setEnabled(has_image)
             full_screen_button.setEnabled(has_image)
-            clear_button.setEnabled(active and bool(self.paths[view]))
-            reference_button.setEnabled(can_generate_from_image)
+            clear_button.setEnabled(enabled and bool(self.paths[view]))
+            reference_button.setEnabled(enabled and can_generate_from_image)
 
     def _update_cost(self, missing):
         text_model = selected_image_model(self.text_model, TextImageModel)
@@ -854,7 +892,10 @@ class CharacterEditorWindow(QMainWindow):
         costs = estimate_character_costs(text_model, edit_model, self.aspect.currentText(), missing,
                                          resolution=self.resolution.currentData())
         prices = [f"${cost:.4f}" if cost is not None else "unavailable" for cost in costs]
-        self.cost_label.setText(f"Front {prices[0]}   ·   All 3 {prices[1]}   ·   Missing {prices[2]}")
+        if self.single_image.isChecked():
+            self.cost_label.setText(f"Image {prices[0]}")
+        else:
+            self.cost_label.setText(f"Front {prices[0]}   ·   All 3 {prices[1]}   ·   Missing {prices[2]}")
 
     def closeEvent(self, event):
         """Allow closing after generation and unsaved changes have been resolved."""

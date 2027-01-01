@@ -43,15 +43,18 @@ class Character:
     back_image_path: str = ""
     scope: str = field(default="global", compare=False, repr=False)
     media_destination: str = ""
+    single_image: bool = False
 
     @classmethod
     def from_dict(cls, value):
         """Restore a character, including older single-reference records."""
+        if not isinstance(value.get("single_image", False), bool):
+            raise ValueError("Invalid single-image setting.")
         character = cls(**{
             key: str(value.get(key, "")).strip()
             for key in ("name", "description", "image_path", "generation_prompt",
                         "side_image_path", "back_image_path", "media_destination")
-        })
+        }, single_image=value.get("single_image", False))
         if character.media_destination:
             mediaman.parse(character.media_destination, output=True, suffix=".png")
         for _, source in character.reference_views:
@@ -71,10 +74,10 @@ class Character:
 
     @property
     def reference_views(self):
-        """Return local paths or MediaMan references in front, side, back order."""
+        """Return active references in order, excluding parked views in single-image mode."""
         return [(view, path if mediaman.remote(path) else Path(path).expanduser()) for view, path in (
             ("front", self.image_path), ("side", self.side_image_path), ("back", self.back_image_path),
-        ) if path]
+        ) if path and (view == "front" or not self.single_image)]
 
     @property
     def reference_sheet_instruction(self):
@@ -254,6 +257,8 @@ def _save_character_records(characters, path):
     for character in characters:
         record = asdict(character)
         record.pop("scope")
+        if not record["single_image"]:
+            record.pop("single_image")
         if not record["media_destination"]:
             record.pop("media_destination")
         else:

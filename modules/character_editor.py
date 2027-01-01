@@ -1,4 +1,4 @@
-"""Character turnaround generation and project-library discovery for the desktop editor."""
+"""Single-image and turnaround generation and project-library discovery for Character Editor."""
 
 import json
 import math
@@ -42,10 +42,18 @@ def character_project_paths(project_file):
 
 
 def view_prompt(character, view, *, use_reference=None):
-    """Combine identity, angle and optional reference-image continuity instructions."""
+    """Compose a single subject or turnaround prompt with optional reference guidance."""
     if view not in VIEWS:
         raise ValueError(f"Choose one of the character views: {', '.join(VIEWS)}.")
     identity = "\n".join(part for part in (character.name, character.description, character.generation_prompt) if part)
+    if character.single_image:
+        if view != "Front":
+            raise ValueError("Single image mode uses only the primary image.")
+        reference = ("Preserve the subject's shape, proportions, materials and distinguishing features "
+                     "from the supplied image. " if use_reference else "")
+        return (f"{identity}\n\nCreate one reference image showing the entire subject. "
+                f"{reference}Use a clear composition and a plain background. "
+                "Show one view without text, labels or watermarks.").strip()
     if use_reference is None:
         use_reference = view != "Front"
     reference = ("Match the supplied reference image exactly in identity, clothing, colors, proportions, "
@@ -108,12 +116,13 @@ def character_image_has_detail(image):
     return image.has_visible_detail()
 
 
-def _check_generated_view(view, image):
+def _check_generated_view(view, image, *, single_image=False):
     if not character_image_has_detail(image):
+        label = "image" if single_image else f"{view.lower()} view"
         if image.blurred:
-            raise ValueError(f"Venice reported that the {view.lower()} view was blurred. "
+            raise ValueError(f"Venice reported that the {label} was blurred. "
                              "The result has no visible detail.")
-        raise ValueError(f"Venice returned a {view.lower()} view with no visible detail. "
+        raise ValueError(f"Venice returned a {label} with no visible detail. "
                          "Choose another model or import a reference image.")
     return image
 
@@ -126,10 +135,10 @@ def _edit_character_view(reference, prompt, edit_model, api_key, aspect_ratio, s
 
 def generate_character_view(character, view, reference, edit_model, api_key, *, aspect_ratio="9:16",
                             safe_mode=False, budget=None):
-    """Generate one front, side or back view from a decoded reference image or image path.
+    """Generate a single image or one turnaround view from a decoded reference or image path.
 
-    Character identity text is optional. The request includes the required viewing
-    direction and instructions to preserve the supplied reference's appearance.
+    Character identity text is optional. Turnarounds include the viewing direction.
+    Both layouts include instructions to preserve the supplied reference's appearance.
     Return the generated EditImage without modifying the character definition.
     """
     if not has_venice_credentials(api_key):
@@ -140,26 +149,26 @@ def generate_character_view(character, view, reference, edit_model, api_key, *, 
         raise ValueError("The reference image has no visible detail. Choose a different image.")
     prompt = view_prompt(character, view, use_reference=True)
     image = _edit_character_view(reference, prompt, edit_model, api_key, aspect_ratio, safe_mode, budget)
-    return _check_generated_view(view, image)
+    return _check_generated_view(view, image, single_image=character.single_image)
 
 
 def generate_character_views(character, text_model, edit_model, api_key, *, aspect_ratio="9:16",
                              existing=None, on_view=None, front_only=False, resolution=None,
                              safe_mode=False, front_prompt=None, budget=None):
-    """Generate a front, side and back view, using the same front reference for both edits.
+    """Generate one image or a turnaround, using the same front reference for both edits.
 
-    With front_only=True, request just the front and return only that view.
+    With single_image or front_only=True, return only the primary image under "Front".
     A supplied front_prompt replaces the composed text for the front request.
     Existing decoded images can be supplied to complete an incomplete turnaround.
     A supplied front reference allows completion without identity text or a text model.
     The optional on_view(view, image) callback receives each newly completed view,
     allowing the caller to retain successful results even if a later request fails.
-    Return a dictionary of the three view names and their decoded EditImage values.
+    Return a dictionary of the requested view names and their decoded EditImage values.
     """
-    targets = ("Front",) if front_only else tuple(VIEWS)
+    targets = ("Front",) if character.single_image or front_only else tuple(VIEWS)
     images = {view: image for view, image in (existing or {}).items() if view in targets}
     if "Front" not in images and front_prompt is not None and not front_prompt.strip():
-        raise ValueError("Enter a generation prompt for the front view.")
+        raise ValueError("Enter a generation prompt for the image.")
     if "Front" not in images and front_prompt is None and (not character.name.strip() or not (
             character.description.strip() or character.generation_prompt.strip())):
         raise ValueError("Enter a character name and a description or generation prompt.")
@@ -184,7 +193,7 @@ def generate_character_views(character, text_model, edit_model, api_key, *, aspe
         else:
             image = _edit_character_view(images["Front"], prompts[view], edit_model, api_key, aspect_ratio,
                                          safe_mode, budget)
-        images[view] = _check_generated_view(view, image)
+        images[view] = _check_generated_view(view, image, single_image=character.single_image)
         if on_view:
             on_view(view, image)
     return images

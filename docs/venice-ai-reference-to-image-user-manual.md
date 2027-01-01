@@ -32,8 +32,8 @@ with the same name.
 
 Use **Character Editor…** to create or revise a character. Save it in the
 editor, then select it with **Add Character…**. Each character needs at
-least one saved view. The app uses the latest description and combines
-available front, side and back views into a single reference sheet. Each
+least one saved view. The app uses the latest description and sends a
+**Single image** directly. Multiple active views form a reference sheet. Each
 character occupies one image slot.
 
 Use **Add Image…** for local PNG, JPEG or WebP files. Use **MediaMan…** to

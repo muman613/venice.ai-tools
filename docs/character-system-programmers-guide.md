@@ -27,7 +27,8 @@ The user can switch libraries before choosing **New Character**.
 
 1. `CharacterEditorWindow._new_character()` starts a draft with the selected
    scope. The name is required at save time. The description, generation
-   prompt and three reference views are optional.
+   prompt and reference images are optional. **Single image** selects one
+   active reference for an object or character.
 2. **Save Character** uploads pending views for a MediaMan destination and calls
    `update_character(self.original, self._draft(), self.library_path)`.
    For a new draft, `self.original` is `None`. The `library_path` property
@@ -135,7 +136,10 @@ single front view might look like this in `characters.json`.
 ]
 ```
 
-The JSON omits `scope`. `Character.from_dict()` accepts
+The optional `"single_image": true` field selects the single-image layout.
+In this layout, `image_path` is the only active reference. The editor retains
+any side and back paths for a later switch to three views. The library omits
+the flag for turnarounds. The JSON omits `scope`. `Character.from_dict()` accepts
 older records with just one reference and defaults missing fields to empty
 strings. `load_characters(path)` resolves local image paths to absolute paths and
 returns records with the default global scope, even for a project file.
@@ -189,7 +193,9 @@ calling it directly.
 The editor uses `TextImageModel.uncensored` and `EditModel.uncensored` to
 label the two selectors. Preferences and generation requests use the model ID.
 
-**Generate Front** calls `generate_character_views()` with `front_only=True`
+**Generate Image** uses the same primary image field with an object-friendly
+prompt. `generate_character_views()` returns only `"Front"` when
+`character.single_image` is true. **Generate Front** calls `generate_character_views()` with `front_only=True`
 and stages only the front image. **Generate Missing Views** reuses the
 available views with visible detail. `estimate_character_costs()` prices the
 front, the complete turnaround and the missing views from the selected models.
@@ -208,7 +214,8 @@ character’s name and description. For reference-based requests,
 `Character.reference_image(directory=None, *, parent=None)` returns one path per character.
 
 - With no views, it returns `None`. The description can still guide generation.
-- With one view, it returns the original image path.
+- With one active view, it returns the original image path. This includes
+  single-image records with retained side or back files.
 - With multiple views, it builds a JPEG sheet in front, side, back order,
   omitting absent views. The cache under `images/.reference-sheets/` uses
   the view names and image contents, so changing a source produces a new sheet.
