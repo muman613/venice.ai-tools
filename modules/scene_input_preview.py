@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from modules import mediaman
 from modules.image_edit_gui import ImagePreview, open_in_image_viewer
 from modules.title_preview import video_preview_image
-from modules.video_project import reference_image_tag, uses_character_elements
+from modules.video_project import is_wan_reference_model, reference_image_tag, uses_character_elements
 
 
 def _read_image(path):
@@ -205,8 +205,11 @@ class SceneInputPreview(QScrollArea):
             return images
 
         captions = ["First frame of saved clip" if chained else "Start frame", "Last frame"]
+        frame_reference = chained and is_wan_reference_model(reference_model)
         if chained:
             captions.insert(0, "Start frame · Opening image" if first_scene else "Start frame · Previous scene")
+        if frame_reference:
+            captions[0] = "@Image1 · Previous frame"
         paths = [opening] if chained and first_scene else []
         thumbnail = self._thumbnail(captions[0]) if chained else None
         frame_row = _ImageRow(self, captions, frames, paths=paths, thumbnail=thumbnail)
@@ -235,8 +238,9 @@ class SceneInputPreview(QScrollArea):
                 paths.insert(0, None)
             thumbnail = None
             if reference_model:
-                # The start frame is a separate input and never occupies a character slot.
-                tag = reference_image_tag(reference_model, len(self.input_rows) + 1 - int(chained), elements=elements)
+                # Wan counts its frame as an image. A dedicated starting frame has no reference index.
+                index = len(self.input_rows) + 1 - int(chained and not frame_reference)
+                tag = reference_image_tag(reference_model, index, elements=elements)
                 thumbnail = self._thumbnail(f"{tag} · {character.display_name}")
             row = _ImageRow(self, captions, lambda directory, source=character:
                             _character_images(source, directory, sheet=not elements),

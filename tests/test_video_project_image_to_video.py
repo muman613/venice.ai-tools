@@ -23,6 +23,63 @@ except ImportError:
 class ImageToVideoProjectTests(unittest.TestCase):
     """Exercise Venice request payloads and restart behavior with real frames."""
 
+    def test_wan_previous_frame_is_an_ordered_reference(self):
+        """Use the last decoded frame as @Image1 without sending an unsupported image_url."""
+        script = Path(__file__).resolve().parents[1] / "venice-ai-video-project.py"
+        spec = importlib.util.spec_from_file_location("wan_reference_project", script)
+        project = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(project)
+        metadata = {"id": "wan-3-0-reference-to-video", "type": "video", "model_spec": {
+            "uncensored": True, "constraints": {"model_type": "image-to-video", "durations": ["2s", "5s"],
+                                               "resolutions": ["720p"], "aspect_ratios": ["16:9"]},
+        }}
+        option = project.video.model_option(metadata)
+        self.assertTrue(option.uncensored)
+        self.assertEqual(project.model_kind(metadata), "reference")
+        self.assertEqual(project.reference_limit(option), 10)
+        scenes = [project.Scene(1, 5, "Opening"), project.Scene(2, 5, "Walk", ["Mara"], use_previous_frame=True)]
+        with tempfile.TemporaryDirectory() as directory:
+            paths = project.ProjectPaths(Path(directory)).create()
+            first = project.scene_clip_path(paths, "Test", 1)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=432x244:r=10:d=4.8",
+                            "-f", "lavfi", "-i", "color=blue:s=432x244:r=10:d=0.2", "-filter_complex",
+                            "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "mpeg4", str(first)], check=True)
+            portrait = paths.images / "front.png"
+            Image.new("RGB", (320, 320), "red").save(portrait)
+            cast = [project.Character("Mara", image_path=str(portrait))]
+            worker = project.ProjectGenerationWorker(
+                "unused", scenes, cast, "", paths, "Test", "", True, option, "reference", "720p", "16:9")
+            self.addCleanup(worker.session.close)
+            failures = []
+            worker.failed.connect(failures.append)
+            with patch.object(worker, "post_json", side_effect=[{"quote": 1}, {"queue_id": "mock"}]) as post, \
+                    patch.object(worker, "poll_video_job", side_effect=lambda **kw: shutil.copyfile(first, kw["output_path"])), \
+                    patch.object(worker, "stitch_segments"), patch.object(project, "normalize_video_1080p"), \
+                    patch.object(project, "mux_project_audio", side_effect=lambda *_a, **_k: shutil.copyfile(first, worker.output_file)):
+                worker.run()
+            self.assertEqual(failures, [])
+            self.assertEqual(post.call_count, 2)
+            payload = post.call_args.args[1]
+            self.assertNotIn("image_url", payload)
+            self.assertNotIn("exact first frame", payload["prompt"])
+            self.assertIn("from @Image1", payload["prompt"])
+            self.assertIn("Mara. Match identity and appearance to @Image2", payload["prompt"])
+            frame, character = payload["reference_image_urls"]
+            image = QImage.fromData(base64.b64decode(frame.split(",", 1)[1]))
+            self.assertGreater(image.pixelColor(0, 0).blue(), 240)
+            self.assertEqual(character, worker.image_to_data_url(portrait))
+            quotes, images, reusable = project.render_quote_requests(
+                paths, "Test", scenes, cast, "", worker.scene_renderers, "", None)
+            self.assertEqual((quotes, images), ([], []))
+            self.assertEqual(set(reusable), {1, 2})
+            scenes[1].use_previous_frame = False
+            self.assertNotIn("from @Image1", project.project_scene_prompt("", scenes[1], cast, option.model_id, "reference"))
+            scenes[1].use_previous_frame = True
+            cast.extend(project.Character(str(n), image_path=str(portrait)) for n in range(9))
+            scenes[1].character_names = [character.name for character in cast]
+            with self.assertRaisesRegex(ValueError, "at most 9"):
+                project.reference_scene_characters(scenes[1:], cast, option)
+
     def test_reference_continuation_sends_frame_and_ordered_character_views(self):
         """Send the saved clip's last frame alongside separate Kling elements and track their cache identity."""
         script = Path(__file__).resolve().parents[1] / "venice-ai-video-project.py"
