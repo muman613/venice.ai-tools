@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from modules import mediaman
 from modules.image_edit_gui import ImagePreview, open_in_image_viewer
 from modules.title_preview import video_preview_image
-from modules.video_project import reference_image_tag
+from modules.video_project import reference_image_tag, uses_character_elements
 
 
 def _read_image(path):
@@ -30,7 +30,7 @@ def _safe_image(operation, *args):
         return str(exc)
 
 
-def _character_images(character, directory):
+def _character_images(character, directory, *, sheet=True):
     # Stage each remote view once for both the individual previews and the sheet.
     images = []
     for _, path in character.reference_views:
@@ -38,7 +38,7 @@ def _character_images(character, directory):
             images.append(_safe_image(lambda: _read_image(mediaman.download(None, path, directory))))
         else:
             images.append(_read_image(path))
-    if len(images) > 1:
+    if sheet and len(images) > 1:
         if all(isinstance(image, QImage) for image in images):
             images.insert(0, _safe_image(lambda: _read_image(character.reference_image(directory))))
         else:
@@ -223,20 +223,23 @@ class SceneInputPreview(QScrollArea):
                 _safe_image(video_preview_image, path) if path.suffix.lower() == ".mp4" else _read_image(path)
                 for path in assets.values()
             ], paths=[path if path.suffix.lower() != ".mp4" else None for path in assets.values()]))
+        elements = uses_character_elements(reference_model)
         for character in characters:
             views = character.reference_views
             if not views:
                 continue
             captions = [f"{character.display_name} · {view.title()}" for view, _ in views]
             paths = [None if mediaman.remote(path) else path for _, path in views]
-            if len(views) > 1:
+            if len(views) > 1 and not elements:
                 captions.insert(0, f"{character.display_name} · Contact sheet")
                 paths.insert(0, None)
             thumbnail = None
             if reference_model:
-                tag = reference_image_tag(reference_model, len(self.input_rows) + 1)
+                # The start frame is a separate input and never occupies a character slot.
+                tag = reference_image_tag(reference_model, len(self.input_rows) + 1 - int(chained), elements=elements)
                 thumbnail = self._thumbnail(f"{tag} · {character.display_name}")
-            row = _ImageRow(self, captions, lambda directory, source=character: _character_images(source, directory),
+            row = _ImageRow(self, captions, lambda directory, source=character:
+                            _character_images(source, directory, sheet=not elements),
                             paths=paths, thumbnail=thumbnail)
             if thumbnail is not None:
                 self.input_rows.append(row)

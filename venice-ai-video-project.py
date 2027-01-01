@@ -132,6 +132,7 @@ from modules.video_project import (
     stitch_mixed_clips,
     supported_scene_durations,
     trim_overlong_video,
+    uses_character_elements,
 )
 
 
@@ -180,6 +181,9 @@ def project_scene_prompt(overall_style, scene, characters, model_id, kind):
 
 def project_render_prompt(option, segment, *, image_mode, has_source, reference_count):
     """Build the queued scene prompt, fitting automatic continuity guidance to the model limit."""
+    if uses_character_elements(option.model_id):
+        # The scene description already names each element. Flat image tags would refer to different inputs.
+        reference_count = 0
     full_prompt = video.VeniceVideoWorker.compose_segment_prompt(
         segment, model_id=option.model_id, has_source=has_source, reference_count=reference_count,
     )
@@ -202,18 +206,28 @@ def project_render_prompt(option, segment, *, image_mode, has_source, reference_
     return segment.description
 
 
+def reference_limit(option):
+    """Count character slots separately from a starting frame on element-based models."""
+    limit = option.max_reference_images
+    return min(limit or 4, 4) if uses_character_elements(option.model_id) else limit
+
+
 def reference_scene_characters(scenes, characters, option):
     """Validate pending reference scenes and return the image-bearing characters by selection key."""
     available = {character.selection_key: character for character in characters if character.reference_views}
     selected = {}
     missing = []
-    limit = option.max_reference_images
+    limit = reference_limit(option)
     for scene in scenes:
         keys = set(scene.character_names).intersection(available)
         if not keys:
             missing.append(scene.number)
         if limit and len(keys) > limit:
             raise ValueError(f"Scene {scene.number} exceeds the model's limit of {limit} character images.")
+        if uses_character_elements(option.model_id):
+            for key in keys:
+                if not available[key].image_path:
+                    raise ValueError(f"Scene {scene.number}: add a front view for {available[key].display_name}.")
         selected.update((key, available[key]) for key in keys)
     if missing:
         numbers = ", ".join(map(str, missing))
@@ -468,12 +482,31 @@ class SceneRenderer(NamedTuple):
     option: object = None
     durations: tuple = ()
 
-    def clip_path(self, paths, slug, scene, prompt, previous, source):
+    @property
+    def supports_reference_frame(self):
+        """Allow combined inputs for documented models or explicit catalog capabilities."""
+        if self.kind != "reference" or "grok" in self.model_id.lower():
+            return False
+        constraints = self.option.constraints if self.option else {}
+        return uses_character_elements(self.model_id) or any(
+            constraints.get(key) is True for key in ("supportsStartImage", "supportsStartFrame", "start_image")
+        )
+
+    def chained(self, scene):
+        """Return whether this shot requires an opening image or the preceding final frame."""
+        return self.kind == "image" or (self.kind == "reference" and scene.use_previous_frame and scene.number > 1)
+
+    def clip_path(self, paths, slug, scene, prompt, previous, source, characters=()):
         """Return the expected clip, or None until the required input becomes available."""
-        if self.kind != "image":
+        if not self.chained(scene):
             return scene_clip_path(paths, slug, scene.number, self.cache_framing)
         if not previous and (scene.number != 1 or not source):
             return None
+        if self.kind == "reference":
+            # A changed portrait must invalidate the continuation, even when its description is unchanged.
+            selected = {character.selection_key: character for character in characters}
+            identities = [selected[key].reference_identity() for key in scene.character_names if key in selected]
+            prompt = json.dumps(("reference-continuation", prompt, identities))
         clips = ImageSceneClips(paths, slug, "" if previous else source,
                                 self.model_id, self.resolution, self.aspect_ratio)
         return clips.path_for(scene, prompt, previous)
@@ -486,13 +519,17 @@ def scene_prompts(scenes, characters, style, renderers):
     ) for scene in scenes}
 
 
-def inventory_scene_clips(paths, slug, scenes, renderers, prompts, source=None, *, trim=None):
+def inventory_scene_clips(paths, slug, scenes, renderers, prompts, source=None, *, trim=None, characters=()):
     """Validate reusable clips, following each image scene's immediate predecessor."""
     reusable, missing, invalid = {}, [], []
     for scene in scenes:
         renderer = renderers[scene.number]
         previous = reusable.get(scene.number - 1)
-        path = renderer.clip_path(paths, slug, scene, prompts[scene.number], previous, source)
+        try:
+            path = renderer.clip_path(paths, slug, scene, prompts[scene.number], previous, source, characters)
+        except (OSError, ValueError):
+            missing.append(scene)
+            continue
         if not path or not path.is_file():
             missing.append(scene)
             continue
@@ -524,6 +561,8 @@ def validate_scene_inputs(scenes, characters, renderers, prompts, *, require_pro
         renderer = renderers[scene.number]
         if not renderer.option:
             raise ValueError(f"Scene {scene.number}: refresh models and select an available video model.")
+        if scene.use_previous_frame and (scene.number == 1 or not renderer.supports_reference_frame):
+            raise ValueError(f"Scene {scene.number}: choose a compatible reference model or clear Use previous frame.")
         validate_video_framing(renderer.option, renderer.resolution, renderer.aspect_ratio)
         if scene.duration_seconds not in renderer.durations:
             raise ValueError(f"Scene {scene.number}: adjust the model or segment limit for "
@@ -552,7 +591,7 @@ def render_quote_requests(paths, slug, scenes, characters, style, renderers, sta
             source = cached_opening_image(path)
             if not source:
                 images.append(("opening image", payload))
-    reusable, _, _ = inventory_scene_clips(paths, slug, scenes, renderers, prompts, source)
+    reusable, _, _ = inventory_scene_clips(paths, slug, scenes, renderers, prompts, source, characters=characters)
     pending = [scene for scene in scenes if scene.number not in reusable]
     validate_scene_inputs(pending, characters, renderers, prompts, require_prompt=False)
     for scene in pending:
@@ -964,14 +1003,49 @@ class ProjectGenerationWorker(ProjectMediaWorker):
     def validate_pending_scenes(self, scenes, prompts, workspace=None):
         """Validate pending scenes and prepare their character reference paths before billing."""
         references = validate_scene_inputs(scenes, self.characters, self.scene_renderers, prompts)
-        return {key: character.reference_image(workspace) for key, character in references.items()}
+        self.element_views = {}
+        sheets = {}
+        for scene in scenes:
+            renderer = self.scene_renderers[scene.number]
+            if renderer.kind != "reference":
+                continue
+            for key in scene.character_names:
+                if key not in references:
+                    continue
+                character = references[key]
+                if uses_character_elements(renderer.model_id):
+                    if key not in self.element_views:
+                        self.element_views[key] = character.staged_reference_views(workspace)
+                elif key not in sheets:
+                    sheets[key] = character.reference_image(workspace)
+        return sheets
+
+    def _reference_inputs(self, scene, sheets):
+        self.reference_files = []
+        self.model_settings.pop("elements", None)
+        if self.model_kind_value != "reference":
+            return []
+        if uses_character_elements(self.video_model):
+            elements = []
+            for key in scene.character_names:
+                if key not in self.element_views:
+                    continue
+                views = [self.image_to_data_url(path) for _, path in self.element_views[key]]
+                element = {"frontal_image_url": views[0]}
+                if len(views) > 1:
+                    element["reference_image_urls"] = views[1:]
+                elements.append(element)
+            self.model_settings["elements"] = elements
+            return []
+        self.reference_files = [sheets[key] for key in scene.character_names if key in sheets]
+        return [self.image_to_data_url(path) for path in self.reference_files]
 
     def _select_renderer(self, scene):
         renderer = self.scene_renderers[scene.number]
         self.video_option = renderer.option
         self.video_model = renderer.model_id
         self.model_kind_value = renderer.kind
-        self.generation_mode = video.IMAGE_TO_VIDEO_MODE if renderer.kind == "image" else video.TEXT_TO_VIDEO_MODE
+        self.generation_mode = video.IMAGE_TO_VIDEO_MODE if renderer.chained(scene) else video.TEXT_TO_VIDEO_MODE
         self.video_resolution = renderer.resolution
         self.video_aspect_ratio = renderer.aspect_ratio
 
@@ -1028,7 +1102,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
             self.progress.emit(0, "Checking existing scene clips...")
             segment_files, _, invalid = inventory_scene_clips(
                 self.project_paths, self.project_name, self.scenes, self.scene_renderers, prompts, opening,
-                trim=self.trim_scene_clip,
+                trim=self.trim_scene_clip, characters=self.characters,
             )
             for scene, path, exc in invalid:
                 self.progress.emit(len(segment_files), f"Scene {scene.number}: regenerating {path.name} ({exc}).")
@@ -1055,7 +1129,7 @@ class ProjectGenerationWorker(ProjectMediaWorker):
                 self._select_renderer(scene)
                 previous = segment_files.get(scene.number - 1)
                 output_path = renderer.clip_path(self.project_paths, self.project_name, scene,
-                                                 prompts[scene.number], previous, opening)
+                                                 prompts[scene.number], previous, opening, self.characters)
                 if output_path is None:
                     raise RuntimeError(f"Scene {scene.number} is missing its starting frame.")
                 output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1069,20 +1143,12 @@ class ProjectGenerationWorker(ProjectMediaWorker):
                         self.extract_final_frame(previous, continuation_frame, exact=True)
                         source_data_url = self.image_to_data_url(continuation_frame)
                     self.check_cancelled()
-                reference_paths = [
-                    character_references[name]
-                    for name in scene.character_names
-                    if name in character_references
-                ]
-                reference_urls = []
-                if self.model_kind_value == "reference":
-                    reference_urls = [self.image_to_data_url(path) for path in reference_paths]
+                reference_urls = self._reference_inputs(scene, character_references)
                 segment = video.Segment(
                     number=scene.number,
                     duration_seconds=scene.duration_seconds,
                     description=prompts[scene.number],
                 )
-                self.reference_files = reference_paths if reference_urls else []
                 self.billing_state.emit(True)
                 try:
                     self.generate_video_segment(
@@ -1597,6 +1663,11 @@ class ProjectWindow(QMainWindow):
         self.scene_model_combo.setMinimumContentsLength(18)
         self.scene_model_combo.setToolTip("An Image-to-video scene starts from the preceding clip's last frame.")
         self.scene_model_combo.currentIndexChanged.connect(self.scene_model_changed)
+        self.use_previous_frame = QCheckBox("Use previous frame")
+        self.use_previous_frame.setToolTip(
+            "Send the preceding clip’s last frame together with this scene’s character references."
+        )
+        self.use_previous_frame.toggled.connect(self.previous_frame_changed)
         self.duration_combo = QComboBox()
         self.duration_combo.currentIndexChanged.connect(self.scene_editor_changed)
         self.scene_prompt_edit = QTextEdit()
@@ -1844,6 +1915,7 @@ class ProjectWindow(QMainWindow):
         scene_right_layout = QVBoxLayout(scene_right)
         scene_right_layout.addWidget(QLabel("Scene model"))
         scene_right_layout.addWidget(self.scene_model_combo)
+        scene_right_layout.addWidget(self.use_previous_frame)
         scene_right_layout.addWidget(QLabel("Selected scene duration"))
         scene_right_layout.addWidget(self.duration_combo)
         scene_right_layout.addWidget(QLabel("Scene prompt"))
@@ -2325,7 +2397,7 @@ class ProjectWindow(QMainWindow):
                 for scene in self.scenes:
                     self.player_scene.addItem(f"Scene {scene.number} — {scene.duration_seconds}s")
                 self.player_scene.setCurrentIndex(self.scene_list.currentRow())
-            if not self.ready_scene_paths and any(self.scene_renderer(scene).kind == "image" for scene in self.scenes):
+            if not self.ready_scene_paths and any(self.scene_renderer(scene).chained(scene) for scene in self.scenes):
                 self.scan_existing_scene_clips(log_results=False)
             self.preview_selected_scene()
             return
@@ -2496,7 +2568,7 @@ class ProjectWindow(QMainWindow):
             return
         scene = self.scenes[row]
         renderer = self.scene_renderer(scene)
-        chained = renderer.kind == "image"
+        chained = renderer.chained(scene)
         source = self.starting_image_edit.text().strip() if self.uses_image_model() else ""
         opening = Path(source).expanduser() if source else None
         previous = None
@@ -2538,9 +2610,12 @@ class ProjectWindow(QMainWindow):
         if reusable:
             fields.append("Saved clip will be reused")
         if kind == "reference":
+            if renderer.chained(scene):
+                fields.append("Previous frame + character references")
             count = self._reference_count(scene)
-            limit = option.max_reference_images if option else 0
-            fields.append(f"Reference images {count} / {limit}" if limit else f"Reference images {count}")
+            limit = reference_limit(option) if option else 0
+            label = "Elements" if uses_character_elements(renderer.model_id) else "Reference images"
+            fields.append(f"{label} {count} / {limit}" if limit else f"{label} {count}")
             if not reusable and limit and count > limit:
                 fields.append("Over the model limit. Remove a character or choose another model.")
             elif not reusable and not count:
@@ -2558,7 +2633,7 @@ class ProjectWindow(QMainWindow):
 
     def _available_preview_characters(self, scene):
         renderer = self.scene_renderer(scene)
-        limit = renderer.option.max_reference_images if renderer.option and renderer.kind == "reference" else 0
+        limit = reference_limit(renderer.option) if renderer.option and renderer.kind == "reference" else 0
         full = limit > 0 and self._reference_count(scene) >= limit
         return [character for character in self.characters
                 if character.selection_key not in scene.character_names and not (full and character.reference_views)]
@@ -2603,7 +2678,7 @@ class ProjectWindow(QMainWindow):
             segment = video.Segment(scene.number, scene.duration_seconds, description)
             try:
                 prompt = project_render_prompt(
-                    option, segment, image_mode=kind == "image", has_source=kind == "image",
+                    option, segment, image_mode=renderer.chained(scene), has_source=renderer.chained(scene),
                     reference_count=self._reference_count(scene) if kind == "reference" else 0,
                 )
             except ValueError as exc:
@@ -2659,7 +2734,7 @@ class ProjectWindow(QMainWindow):
             self.player_status.setText("Select a scene to preview.")
             return
         scene_number = self.scenes[row].number
-        if self.scene_renderer(self.scenes[row]).kind == "image":
+        if self.scene_renderer(self.scenes[row]).chained(self.scenes[row]):
             clip = self.ready_scene_paths.get(scene_number)
         else:
             try:
@@ -2867,7 +2942,7 @@ class ProjectWindow(QMainWindow):
             return
         if not self.ensure_api_key():
             return
-        continuations = [self.scene_renderer(scene).kind == "image" for scene in self.scenes[1:]]
+        continuations = [self.scene_renderer(scene).chained(scene) for scene in self.scenes[1:]]
         if any(continuations) and not all(continuations):
             for window, continues in zip(windows[1:], continuations):
                 window["continues_previous"] = continues
@@ -2941,6 +3016,7 @@ class ProjectWindow(QMainWindow):
         if row < 0 or len(self.scenes) <= 1:
             return
         self.scenes.pop(row)
+        self.scenes[0].use_previous_frame = False
         self.ready_scene_paths.clear()
         for index, scene in enumerate(self.scenes, 1):
             scene.number = index
@@ -3047,7 +3123,9 @@ class ProjectWindow(QMainWindow):
                     source = self.cached_project_opening_image(renderers[self.scenes[0].number].aspect_ratio)
             except (OSError, ValueError):
                 source = None
-        reusable, missing, invalid = inventory_scene_clips(paths, slug, self.scenes, renderers, prompts, source)
+        reusable, missing, invalid = inventory_scene_clips(
+            paths, slug, self.scenes, renderers, prompts, source, characters=self.characters
+        )
         self.ready_scene_paths = reusable
         self.refresh_scene_list_preserving_row()
         pending = [scene for scene in self.scenes if scene.number not in reusable]
@@ -3104,7 +3182,7 @@ class ProjectWindow(QMainWindow):
             if self.scene_characters.item(index).checkState() == Qt.Checked
         ]
         if duration != scene.duration_seconds or (
-                self.scene_renderer(scene).kind == "image"
+                self.scene_renderer(scene).chained(scene)
                 and (prompt, characters) != (scene.prompt, scene.character_names)):
             self._invalidate_scene_chain(row)
         scene.duration_seconds = duration
@@ -3114,7 +3192,7 @@ class ProjectWindow(QMainWindow):
     def _invalidate_scene_chain(self, row):
         self.ready_scene_paths.pop(self.scenes[row].number, None)
         for successor in self.scenes[row + 1:]:
-            if self.scene_renderer(successor).kind != "image":
+            if not self.scene_renderer(successor).chained(successor):
                 break
             self.ready_scene_paths.pop(successor.number, None)
 
@@ -3273,6 +3351,28 @@ class ProjectWindow(QMainWindow):
                 if self.scene_model_combo.findData(model_id) < 0:
                     self.scene_model_combo.addItem(f"{model_id} (saved)", model_id)
                 self.scene_model_combo.setCurrentIndex(self.scene_model_combo.findData(model_id))
+        self._update_previous_frame()
+
+    def _update_previous_frame(self):
+        row = self.current_scene_index
+        scene = self.scenes[row] if 0 <= row < len(self.scenes) else None
+        renderer = self.scene_renderer(scene) if scene else None
+        available = bool(row > 0 and renderer and renderer.supports_reference_frame)
+        with QSignalBlocker(self.use_previous_frame):
+            self.use_previous_frame.setVisible(available or bool(scene and scene.use_previous_frame))
+            self.use_previous_frame.setChecked(bool(scene and scene.use_previous_frame))
+            self.use_previous_frame.setEnabled(available or self.use_previous_frame.isChecked())
+
+    def previous_frame_changed(self, checked):
+        """Change only this scene's frame dependency and invalidate its dependent clips."""
+        row = self.current_scene_index
+        if not 0 <= row < len(self.scenes):
+            return
+        self.scenes[row].use_previous_frame = checked
+        self._invalidate_scene_chain(row)
+        self._update_previous_frame()
+        self.refresh_scene_list_preserving_row()
+        self.schedule_estimate_refresh()
 
     def scene_model_changed(self):
         """Save the selected model and choose a supported duration for this scene alone."""
@@ -3291,7 +3391,11 @@ class ProjectWindow(QMainWindow):
             if ratio not in option.aspect_ratios:
                 ratio = "auto" if "auto" in option.aspect_ratios else next(iter(option.aspect_ratios), None)
             scene.renderer = {"model_id": model_id, "kind": kind, "resolution": resolution, "aspect_ratio": ratio}
-        durations = self.scene_renderer(scene).durations
+        renderer = self.scene_renderer(scene)
+        if not renderer.supports_reference_frame:
+            scene.use_previous_frame = False
+        self._update_previous_frame()
+        durations = renderer.durations
         if durations and scene.duration_seconds not in durations:
             scene.duration_seconds = durations[-1]
         self.set_scene_duration_choices(scene.duration_seconds)
@@ -3352,6 +3456,9 @@ class ProjectWindow(QMainWindow):
         """Use a different model's defaults when choosing it in the editor."""
         model_data = self.model_combo.currentData()
         self.saved_model_kind = model_data[1] if model_data else ""
+        for scene in self.scenes:
+            if not scene.renderer and scene.use_previous_frame and not self.scene_renderer(scene).supports_reference_frame:
+                scene.use_previous_frame = False
         if self.render_settings is not None:
             self.renderer_options.set_model(model_data[0] if model_data else None)
             self.render_settings = self.renderer_options.settings()
@@ -3587,7 +3694,8 @@ class ProjectWindow(QMainWindow):
             "starting_image_path": stored_project_path(self.starting_image_edit.text(), root),
             "overall_style": self.style_edit.toPlainText(),
             "planning_brief": self.planning_brief,
-            "scenes": [{key: value for key, value in asdict(scene).items() if value is not None}
+            "scenes": [{key: value for key, value in asdict(scene).items()
+                        if value is not None and (key != "use_previous_frame" or value)}
                        for scene in self.scenes],
             "music_video": {
                 "lyrics_text": lyrics_text,
