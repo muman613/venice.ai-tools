@@ -65,6 +65,108 @@ class CharacterEditorTests(unittest.TestCase):
             QTest.qWait(10)
         self.fail("Character editor request did not finish")
 
+    def test_single_image_generation_uses_object_prompt(self):
+        """Create an object with one request and reuse its reference without pose instructions."""
+        chair = Character("Oak chair", "Curved back and brass studs", generation_prompt="Soft studio light",
+                          single_image=True)
+        with (patch("modules.character_editor.generate_text_image", return_value=self.images[0]) as generate,
+              patch("modules.character_editor.edit_image", return_value=self.images[1]) as edit):
+            views = generate_character_views(chair, self.text_model, None, "test-key")
+            self.assertEqual(views, {"Front": self.images[0]})
+            generate.assert_called_once()
+            edit.assert_not_called()
+            prompt = generate.call_args.args[1]
+            self.assertIn("Oak chair", prompt)
+            self.assertIn("Curved back", prompt)
+            self.assertIn("Soft studio light", prompt)
+            self.assertNotIn("standing pose", prompt)
+            self.assertNotIn("front view", prompt)
+            generate_character_view(chair, "Front", self.images[0], self.edit_model, "test-key")
+            self.assertIn("materials", edit.call_args.args[1])
+            self.assertNotIn("torso", edit.call_args.args[1])
+            with self.assertRaisesRegex(ValueError, "Single image"):
+                generate_character_view(chair, "Side", self.images[0], self.edit_model, "test-key")
+            edit.assert_called_once()
+
+    @patch.dict(os.environ, {"VENICE_CREDENTIAL_SOURCE": "environment"})
+    def test_single_image_editor_saves_and_restores_view_mode(self):
+        """Use one preview and one price, preserving inactive angles when the layout changes."""
+        app = QApplication.instance() or QApplication([])
+        settings = QSettings(str(self.root / "settings.ini"), QSettings.IniFormat)
+        with (patch("modules.character_editor_gui.get_venice_api_key", return_value="test-key"),
+              patch("modules.character_editor_gui.QSettings", return_value=settings)):
+            window = CharacterEditorWindow(global_library=self.global_file)
+        self.addCleanup(window.close)
+        window.show()
+        window.new_button.click()
+        window.name_edit.setText("Desk")
+        window.description_edit.setPlainText("Walnut table with tapered legs")
+        window.single_image.click()
+        model = TextImageModel("test", "Test", pricing={"generation": {"usd": 0.06}})
+        window._models_loaded(([model], [self.edit_model]))
+        window.edit_model.setEditText("")
+        self.assertEqual(window.cost_label.text(), "Image $0.0600")
+        self.assertEqual(window.generate_front_button.text(), "Generate Image")
+        self.assertTrue(window.generate_button.isHidden())
+        self.assertTrue(window.complete_button.isHidden())
+        self.assertTrue(window.view_groups["Side"].isHidden())
+        self.assertTrue(window.view_groups["Back"].isHidden())
+        with patch("modules.character_editor.generate_text_image", return_value=self.images[0]) as generate:
+            window.generate_front_button.click()
+            self._wait_for_request(window)
+            generate.assert_called_once()
+        window.save_button.click()
+        window.reload_button.click()
+        self.assertTrue(window.single_image.isChecked())
+        self.assertFalse(window.previews["Front"].source.isNull())
+        desk, = load_characters(self.global_file)
+        self.assertTrue(desk.single_image)
+        self.assertEqual(desk.reference_image(), Path(desk.image_path))
+        window.single_image.click()
+        window._stage_image("Side", self.images[1])
+        window._stage_image("Back", self.images[2])
+        window.single_image.click()
+        window.save_button.click()
+        desk, = load_characters(self.global_file)
+        self.assertEqual(desk.reference_views, [("front", Path(desk.image_path))])
+        self.assertEqual(desk.reference_image(), Path(desk.image_path))
+        prompt = build_scene_prompt("", Scene(1, 5, "Open drawer", ["Desk"]), [desk], "reference")
+        self.assertIn("@Image1", prompt)
+        self.assertNotIn("sheet", prompt)
+        window.single_image.click()
+        self.assertFalse(window.previews["Side"].source.isNull())
+        self.assertFalse(window.previews["Back"].source.isNull())
+        window.save_button.click()
+        self.assertEqual(len(load_characters(self.global_file)[0].reference_views), 3)
+        self.assertNotIn("single_image", json.loads(self.global_file.read_text())[0])
+        app.processEvents()
+
+    def test_single_image_import_and_mediaman_upload(self):
+        """Import without generation and publish only the active image under the chosen filename."""
+        app = QApplication.instance() or QApplication([])
+        settings = QSettings(str(self.root / "settings.ini"), QSettings.IniFormat)
+        source = self.images[0].save(self.root / "chair.png")
+        side = self.images[1].save(self.root / "side.png")
+        save_characters([Character("Chair", side_image_path=str(side), single_image=True)], self.global_file)
+        destination = "mediaman:https://media.example/cast/props#Chair.png"
+        receipt = "mediaman:https://media.example/v1/resources/" + "a" * 32 + "#Chair.png"
+        with (patch("modules.character_editor_gui.get_venice_api_key", return_value=""),
+              patch("modules.character_editor_gui.QSettings", return_value=settings),
+              patch("modules.character_editor_gui.QFileDialog.getOpenFileName", return_value=(str(source), "")),
+              patch.object(mediaman, "pick", return_value=[destination]),
+              patch.object(mediaman, "upload", return_value=receipt) as upload):
+            window = CharacterEditorWindow(global_library=self.global_file)
+            self.addCleanup(window.close)
+            window.view_actions["Front"][0].click()
+            window.storage_button.click()
+            window.save_button.click()
+            upload.assert_called_once()
+            self.assertEqual(upload.call_args.args[1], destination)
+            chair, = load_characters(self.global_file)
+            self.assertEqual(chair.reference_views, [("front", receipt)])
+            self.assertTrue(Path(chair.side_image_path).is_file())
+            app.processEvents()
+
     def test_three_views_use_one_front_reference(self):
         """Generate the front by text and transform that same source into both other angles."""
         front = self.images[0]

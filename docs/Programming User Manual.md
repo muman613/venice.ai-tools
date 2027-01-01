@@ -1060,11 +1060,11 @@ This module manages global and project-local character descriptions and referenc
 
 ### Data classes
 
-`Character(name, description="", image_path="", generation_prompt="", side_image_path="", back_image_path="", scope="global", media_destination="")` is a mutable dataclass representing a reusable character identity. `image_path` occupies the front view in the Character Editor. The side and back references and generation prompt are optional. `Character.from_dict(value)` restores the persisted fields and accepts legacy single-image records. `scope` is runtime metadata and is excluded from the library JSON. The optional `media_destination` specifies a MediaMan folder and PNG base name for uploads.
+`Character(name, description="", image_path="", generation_prompt="", side_image_path="", back_image_path="", scope="global", media_destination="", single_image=False)` is a mutable dataclass representing a reusable identity. With `single_image=True`, only `image_path` is active. Side and back paths are retained for the three-view layout. `Character.from_dict(value)` restores saved fields and defaults older records to the three-view layout. The library JSON omits `scope` and omits `single_image` when false. The optional `media_destination` specifies a MediaMan folder and PNG filename.
 
 - `selection_key` is the legacy plain character name for global characters and `project:<name>` for project-local characters. The project builders store these keys in the existing `character_names` list.
 - `display_name` returns the plain name for global characters, or the name with a `(Project)` suffix for project-local characters.
-- `reference_views` returns configured `(view, source)` pairs in front, side, back order. A source is a local `Path` or a MediaMan reference string.
+- `reference_views` returns active `(view, source)` pairs in front, side, back order. A source is a local `Path` or a MediaMan reference string. A single image uses the `front` key.
 - `reference_sheet_instruction` returns a prompt instruction identifying the views of a single character when multiple views are configured, or an empty string for zero or one view.
 - `reference_source()` returns the character for deferred MediaMan loading or the result of `reference_image()` for local views.
 - `reference_identity()` returns ordered view identities using remote server and ID pairs or local image hashes.
@@ -1100,14 +1100,14 @@ Source files [modules/character_editor.py](../modules/character_editor.py) and
 | Signature | Behavior |
 | --- | --- |
 | `VIEWS` | Ordered mapping of `Front`, `Side` and `Back` to the three character image-path fields. |
-| `VIEW_DIRECTIONS` | Required angle instructions for each single-view generation. |
+| `VIEW_DIRECTIONS` | Required angle instructions for turnaround views. |
 | `character_project_paths(project_file)` | Validates a supported video, slideshow, Suno or Reference to Image project document and returns its `ProjectPaths`. Video Generator uses the JSON parent. Video Project Builder can have a separately recorded media root. |
-| `view_prompt(character, view, *, use_reference=None)` | Combines the character name, description and authored generation prompt with the required angle and full-body composition. When `use_reference=True`, includes reference-image continuity instructions for any angle. The default includes continuity instructions for side and back views. |
+| `view_prompt(character, view, *, use_reference=None)` | Combines name, description and generation prompt. In single-image mode, `Front` describes the entire subject without pose or angle instructions. Turnarounds use the requested viewing direction. `use_reference=True` adds reference continuity guidance. |
 | `generation_settings(model, aspect_ratio, *, resolution=None, safe_mode=False)` | Validates framing and returns text-image settings. An explicit tier selects resolution sizing. Otherwise the editor uses automatic sizing with the advertised default or first tier. Quality uses the model default or `high`. |
 | `estimate_character_costs(text_model, edit_model, aspect_ratio, missing, *, resolution=None)` | Returns `(front, total, remaining)` in USD using the front request's sizing and the default edit price. `missing` is an iterable of distinct view names. Each unavailable estimate is `None`. |
 | `character_image_has_detail(image)` | Returns a boolean for a decoded `EditImage`. Checks local color variation in a thumbnail against a blurred copy to detect flat colors and smooth gradients. |
-| `generate_character_view(character, view, reference, edit_model, api_key, *, aspect_ratio="9:16", safe_mode=False, budget=None)` | Generates one front, side or back view using the supplied `EditImage` or image path. Optional character text and the requested orientation enter the image-edit prompt. Returns the generated `EditImage`. |
-| `generate_character_views(character, text_model, edit_model, api_key, *, aspect_ratio="9:16", existing=None, on_view=None, front_only=False, resolution=None, safe_mode=False, front_prompt=None, budget=None)` | Returns a mapping of view names to validated `EditImage` objects. The default generates a front from text and uses it for both edits. With `front_only=True`, only `Front` is returned and `edit_model` may be `None`. `existing` supplies decoded images to reuse. With an existing front, other views can be generated without a text model or identity text. `on_view(view, image)` runs after each newly completed request. |
+| `generate_character_view(character, view, reference, edit_model, api_key, *, aspect_ratio="9:16", safe_mode=False, budget=None)` | Generates one image from an `EditImage` or image path. Use `Front` for a single image or the requested direction for a turnaround. Returns the generated `EditImage`. |
+| `generate_character_views(character, text_model, edit_model, api_key, *, aspect_ratio="9:16", existing=None, on_view=None, front_only=False, resolution=None, safe_mode=False, front_prompt=None, budget=None)` | Returns a mapping of view names to validated `EditImage` objects. The default generates a front from text and uses it for both edits. With `character.single_image` or `front_only=True`, only `Front` is returned and `edit_model` may be `None`. `existing` supplies decoded images to reuse. With an existing front, other views can be generated without a text model or identity text. `on_view(view, image)` runs after each newly completed request. |
 
 `resolution` applies to the front. `safe_mode` is sent explicitly for both
 generation and edits. A nonempty `front_prompt` overrides the composed front
@@ -1130,7 +1130,9 @@ and cleans up the temporary images after the request worker finishes.
 updates both selectors together. The editor stores the selected IDs in
 QSettings and passes the model objects to the generation functions. It
 updates the estimates when the selected models, aspect ratio or draft views
-change. **Generate Front** uses the current text and stages only the front.
+change. **Single image** displays one price and one preview. **Generate Image**
+stages only the primary image. **Save image to MediaMan…** uses the chosen
+filename directly. **Generate Front** uses the current text and stages only the front.
 **Generate Missing Views** treats empty, unreadable local and blank views as missing.
 It pauses when an existing MediaMan view is unavailable. **Save Character** uploads
 the staged PNGs for a configured destination and retains confirmed IDs in the draft

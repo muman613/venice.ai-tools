@@ -1,8 +1,9 @@
 # Venice AI Character Editor
 
 The Character Editor is a standalone workspace for reusable character designs.
-Create a name, description and visual generation prompt, generate a matching
-front, side and back view from text or reference images, and refine any of the three images using the existing
+Create one image for an object or a matching set of front, side and back
+views for a character. Generate from text or reference images and refine
+the results using the existing
 [Image Editor](venice-ai-image-edit-user-manual.md).
 
 ![Character Editor showing a project-local character with front, side and back views](../images/character-editor/01-turnaround.png)
@@ -80,6 +81,32 @@ in those projects after renaming. In Video Generator, use **Characters → Choos
 files. A concurrent change to the selected character is reported at save time.
 Reload to review the newer version before editing it again.
 
+### Use a single image for an object
+
+1. Choose **New Character**. Enter a name such as *Oak chair* and check
+   **Single image** beside **Name**. The editor shows one preview.
+2. Choose **Import…** to use an existing PNG, JPEG or WebP file. You can
+   also choose **MediaMan…** to select a stored image. For a new design,
+   enter a description such as *Honey oak chair with a slatted back, tapered
+   legs and brass studs*. Add the desired angle and style to **Generation
+   prompt**.
+3. For text generation, choose **Refresh Models**, select a text-to-image
+   model and check the **Image** estimate. **Generate Image** makes one
+   request with instructions to show the entire subject. Check **Use prompt
+   as written** to send just the generation prompt. **Generate from Image…**
+   uses the image-to-image model to create a version from a reference.
+4. Inspect the result with **Full Screen** or refine it with **Edit…**.
+   Choose **Save Character**. The library remembers the layout and the
+   reference apps use the single image directly.
+
+![Oak chair in Single image mode with one preview and a single generation estimate](../images/character-editor/04-single-image.png)
+
+If you check **Single image** on an existing turnaround, the front becomes
+the active image. The editor retains the side and back images so you can
+restore them by clearing the checkbox. Only the active image is used for
+reference requests. Older entries open in the three-view layout so you can
+still complete their missing angles.
+
 ## 3. Generate the turnaround
 
 1. Select **Refresh Models** beside the API key to update both model lists.
@@ -129,7 +156,7 @@ Use **Import…** to replace it, or choose another model and generate a new view
 The editor rejects a blank generated view before replacing the draft. If a
 new front is blank, generation stops before the side and back requests.
 
-An existing single-image character appears in the **Front view** pane. When
+With the three-view layout, an existing lone image appears in the **Front view** pane. When
 multiple views are available, the video, slideshow, Reference to Image and Image Generator
 applications combine them into one reference sheet for reference-based generation.
 
@@ -176,6 +203,10 @@ your MediaMan user token. The picker uses GNOME Keyring. Choose **MediaMan…**
 in the front, side or back pane, select a file to preview it, check it and
 choose **Use selected**. The editor downloads the image for the draft and keeps
 its server and resource ID in the local character definition.
+
+In **Single image** mode, choose **Save image to MediaMan…** and specify a
+PNG filename such as `Oak-chair.png`. **Save Character** uploads only that
+image using the chosen name.
 
 To store generated views, select **Save views to MediaMan…** and choose a
 writable folder and a PNG base name. For example, `Mara.png` requests
@@ -243,7 +274,7 @@ save to that library. The project organizer preserves the character directory
 and its contents. Existing projects can save private characters without
 changing their project JSON format.
 
-Character records store names, descriptions, generation prompts and up to three
+Character records store names, descriptions, generation prompts, the single-image setting and up to three
 image references. Local images are copied into the corresponding library and
 stored using relative references. MediaMan views use the server and resource
 ID. Copying a character to another library preserves those references. Existing
