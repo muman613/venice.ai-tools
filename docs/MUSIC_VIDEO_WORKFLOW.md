@@ -172,7 +172,9 @@ the selected model's supported clip lengths. It saves the project as
    **Reference-to-video**, select at least one character with an image in
    every new scene. For continuous shots without character references, choose
    **Image-to-video** on **Project** and leave **Starting image** blank.
-   Choose **Plan Scene Prompts…** and add a **Planning brief** if needed. Use **Song
+   To continue a particular shot, choose an **Image-to-video** model under
+   **Scene model** for the following scene. It starts from the preceding
+   clip's final frame. Choose **Plan Scene Prompts…** and add a **Planning brief** if needed. Use **Song
    time** for an SRT timed from the song and **Video time** when the SRT
    includes the opening title.
 5. Select **Plan Prompts** to replace all prompts using the current scene lengths.

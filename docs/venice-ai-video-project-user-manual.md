@@ -152,9 +152,10 @@ is replaced by a new generation. The application asks before replacing an
 existing final project MP4. The editable JSON project is automatically saved
 immediately before generation.
 
-Image-to-video clips are stored in `video/scenes/image-to-video`. The app reuses
-the valid sequence from the first scene onward. Changing the starting image or
-editing a scene regenerates the affected scene and the scenes that follow it.
+Image-to-video clips are stored in `video/scenes/image-to-video`. The app checks
+the model, framing, duration, prompt and input frame for each clip. Replacing
+an earlier clip invalidates its Image-to-video continuations up to the next
+independent shot. Appending a scene leaves earlier cache keys intact.
 Generated starting images are saved under `images/` and reused when the opening
 image request matches. The starting-image field stays blank in automatic mode.
 
@@ -212,7 +213,45 @@ when supported, along with the longest advertised clip length. New projects
 keep the generated frame dimensions in the final export, including title cards.
 
 The default model name shown before a successful refresh is only a placeholder.
-You must refresh and select a live model before generation.
+Refresh the catalog to select a live model for each new clip.
+
+### Continue a rendered scene with another model
+
+Suppose scene 1 is a finished 30-second Reference-to-video shot. You can
+keep it and extend the action with a shorter Image-to-video clip.
+
+1. Open the project and choose **Refresh Models** on **Project**. Keep the
+   existing project model and the saved scene MP4 in `video/scenes/`.
+2. On **Scenes & Characters**, choose **Add Scene**. Select the new scene
+   and choose an **Image-to-video** model under **Scene model**. The first
+   scene keeps its original settings.
+3. Choose **Selected scene duration** and describe the next action in
+   **Scene prompt**. For example, *Continue toward the lighthouse. The beam
+   sweeps across the waves as the boat drifts into the harbor.*
+
+![Scene 1 has a saved 30-second clip. Scene 2 uses a 10-second Image-to-video model.](../images/video-project/scene-model.png)
+
+4. In **Preview**, check that scene 1 says **Saved clip will be reused**.
+   Select scene 2 and check **Start frame · Previous scene**. This is the
+   final decoded frame of scene 1. You can inspect it before rendering scene 2.
+5. Choose **Estimate Cost**, then **Start Generation**. Confirm replacement of
+   the assembled MP4 if prompted. With both the opening and title already
+   available, only the new clip needs generation. The builder sends the last
+   frame of scene 1 as the image input for scene 2, then joins the clips.
+
+**Project default** inherits the model and limits from **Project**. An
+explicit **Scene model** choice is saved with that scene. The builder uses the
+project resolution and aspect ratio where supported and picks compatible
+values otherwise. If the current duration is unsupported, the selector
+starts at the new model’s longest duration. Check the resulting settings in
+**Preview**. When models produce different sizes, the assembled video fits
+both clips to the first clip’s frame size, adding padding where needed.
+
+For an extension, write only the new prompt. **Plan Scene Prompts…** replaces
+the whole plan and can cause earlier scenes to render again. If a preceding
+clip is missing, the builder must render it before the continuation can start.
+The model controls the motion after the handoff, so compare the actual first
+frame of the new clip with the supplied start frame in **Preview**.
 
 ## 5. Write the overall style and scene prompts
 
@@ -526,7 +565,7 @@ The wizard writes `<project>.venice-video-project.json` in the named project fol
 
 The project file records the project name, project directory, soundtrack path
 and measured duration, audio choice,
-selected model and renderer settings, starting image, overall style, planning brief, all scene data, lyrics and
+default model and renderer settings, scene model overrides, starting image, overall style, planning brief, all scene data, lyrics and
 processing paths, title-card settings, and subtitle font/size. Version-2
 resource paths inside the project are saved relative to the project root.
 Existing version-1 JSON files continue to load and are upgraded when next saved.
@@ -588,8 +627,7 @@ The scene quote logged when generation starts is also reported in USD.
 Before selecting **Start Generation**, confirm that:
 
 - The project has a valid name and output directory.
-- Every scene has a prompt.
-- A live model is selected and supports every scene duration.
+- Each new scene has a prompt and a live model supporting its duration.
 - Referenced audio and image files still exist. Leave **Starting image** blank
   to generate the opening frame automatically.
 - Each new Reference-to-video scene has at least one character image and stays
@@ -609,8 +647,9 @@ The application then processes each scene in order:
    within one second of the planned duration.
 2. Otherwise, compose the full prompt from the overall style, selected characters, and
    scene prompt.
-3. Supply the starting frame for Image-to-video or upload applicable character
-   references for Reference-to-video.
+3. For Image-to-video, use the opening image for scene 1 or extract the
+   preceding clip's last frame. For Reference-to-video, upload the selected
+   character references.
 4. Queue the scene with Venice and poll until it completes.
 5. Download and validate the scene MP4 in `video/scenes`.
 6. Join all scene files with FFmpeg.
@@ -673,9 +712,9 @@ The text initially visible in the model box is not a loaded model record. Use
 
 ### A scene duration is unsupported
 
-Select another model or change that scene to one of the durations advertised by
-the model. For Image-to-video, **Rebuild from Audio** updates the full scene plan
-to match the selected model.
+Choose a different **Scene model** or change **Selected scene duration** to a
+supported value. **Rebuild from Audio** uses the project default for the timing
+plan. Check the duration of each scene with a model override afterward.
 
 ### FFmpeg or FFprobe is missing
 

@@ -165,8 +165,9 @@ image catalogs.
 The project can generate an opening still or video title with its own selected
 Venice model.
 
-In image-to-video mode, the final frame of one scene becomes the starting frame
-of the next, helping build continuity across a longer sequence. Each new
+Each scene can inherit the project model or choose its own. An image-to-video
+continuation starts from the final frame of the preceding clip, including a
+saved reference-to-video or text-to-video shot. Each new
 reference-to-video scene requires an image from a selected character.
 Individual scene files are retained so valid footage can
 be reused when revisiting a production.
